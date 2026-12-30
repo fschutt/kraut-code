@@ -138,6 +138,12 @@ pub fn detect_provider_from_key(key: &str) -> Option<&'static str> {
         Some("chutes")
     } else if k.starts_with("tgp_v1_") {
         Some("together")
+    } else if k.starts_with("oc_sk_") {
+        Some("opencode")
+    } else if k.starts_with("nvapi-") {
+        Some("nvidia")
+    } else if k.starts_with("ghp_") || k.starts_with("github_pat_") {
+        Some("github")
     } else if k.starts_with("sk-proj-") || k.starts_with("sk-svcacct-") {
         Some("openai")
     } else if k.starts_with("sk-") && k.len() >= 32 {
@@ -631,6 +637,15 @@ mod tests {
             detect_provider_from_key("hf_abcdef123456"),
             Some("huggingface")
         );
+        assert_eq!(
+            detect_provider_from_key("oc_sk_abcdef123456"),
+            Some("opencode")
+        );
+        assert_eq!(
+            detect_provider_from_key("nvapi-abcdef123456"),
+            Some("nvidia")
+        );
+        assert_eq!(detect_provider_from_key("ghp_abcdef123456"), Some("github"));
         assert_eq!(
             detect_provider_from_key("sk-proj-abcdef1234567890"),
             Some("openai")

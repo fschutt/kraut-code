@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/fschutt/kraut-code?style=flat-square&color=eb7226)](https://github.com/fschutt/kraut-code/releases) [![CI](https://img.shields.io/github/actions/workflow/status/fschutt/kraut-code/ci.yml?branch=main&style=flat-square)](https://github.com/fschutt/kraut-code/actions) [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 
-Kraut Code (`kraut`) is a single-binary agentic coding tool written in Rust with [`ratatui`](https://ratatui.rs) that lives in your terminal, understands your codebase, and keeps compatibility with Claude Code settings, flags, hooks, MCP configs, and JSONL sessions -- with OpenCode-style multi-provider support (27 built-in providers including local/EU/ZDR/TEE hosts) and OS keyring API key management.
+Kraut Code (`kraut`) is a single-binary agentic coding tool written in Rust with [`ratatui`](https://ratatui.rs) that lives in your terminal, understands your codebase, and keeps compatibility with Claude Code settings, flags, hooks, MCP configs, and JSONL sessions -- with OpenCode-style multi-provider support (30 built-in providers including local/EU/ZDR/TEE hosts) and OS keyring API key management.
 
 **Learn more at [krautcode.app](https://krautcode.app)**.
 
@@ -38,7 +38,7 @@ For prebuilt binaries and release notes, see [GitHub Releases](https://github.co
     kraut                                     # interactive TUI
     kraut -p "explain this repo"              # headless print mode
     kraut -p "hi" --output-format stream-json # streaming NDJSON output
-    kraut providers                           # list all 27 built-in providers
+    kraut providers                           # list all 30 built-in providers
     kraut usage --retro                       # monthly spend & JSONL cost retro
     kraut archive --list                      # inspect session disk usage
     kraut backup --pick --dry-run             # private GitHub/GitLab session backup
