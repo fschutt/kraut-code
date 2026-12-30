@@ -28,6 +28,7 @@ pub fn render_modal(
             kind,
             provider,
             message,
+            warnings,
             selected,
             key_input,
             entering_key,
@@ -37,6 +38,7 @@ pub fn render_modal(
             *kind,
             provider,
             message,
+            warnings,
             *selected,
             key_input,
             *entering_key,
@@ -1531,12 +1533,14 @@ fn render_api_error_modal(
     kind: ApiErrorKind,
     provider: &str,
     message: &str,
+    warnings: &[String],
     selected: usize,
     key_input: &str,
     entering_key: bool,
     theme: &Theme,
 ) -> Option<(u16, u16)> {
-    let rect = centered_modal_rect(area, 82, 76, 56, 18);
+    let extra_h = warnings.len().min(3) as u16;
+    let rect = centered_modal_rect(area, 84, 78, 66, 22 + extra_h);
     frame.render_widget(Clear, rect);
 
     let title = format!(" {} ({}) ", kind.title(), provider);
@@ -1560,12 +1564,19 @@ fn render_api_error_modal(
         truncate_chars(message, max_w),
         Style::default().fg(theme.fg_muted),
     )));
+    for w in warnings.iter().take(3) {
+        lines.push(Line::from(Span::styled(
+            truncate_chars(&format!("⚠ {w}"), max_w),
+            Style::default().fg(theme.warning),
+        )));
+    }
     lines.push(Line::from(""));
 
     if entering_key {
         let masked = "•".repeat(key_input.chars().count());
+        let cursor_y = inner.y + lines.len() as u16 + 2;
         lines.push(Line::from(Span::styled(
-            format!("Paste API key for '{provider}' (stored in OS keyring):"),
+            "Paste a new API token here — stored securely in your OS keyring:",
             Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
         )));
         lines.push(Line::from(""));
@@ -1574,20 +1585,42 @@ fn render_api_error_modal(
             Span::styled(masked.clone(), Style::default().fg(theme.fg)),
         ]));
         lines.push(Line::from(""));
+        if !key_input.trim().is_empty() {
+            let preview = kraut_config::mask_key(key_input);
+            if let Some(detected) = kraut_config::detect_provider_from_key(key_input) {
+                let note = if detected != provider {
+                    format!(
+                        "Detected: {detected} ({preview}) — will save to '{detected}' & switch provider!"
+                    )
+                } else {
+                    format!("Detected: {detected} ({preview}) — matches '{provider}'")
+                };
+                lines.push(Line::from(Span::styled(
+                    truncate_chars(&note, max_w),
+                    Style::default().fg(theme.success),
+                )));
+            } else {
+                lines.push(Line::from(Span::styled(
+                    format!("Will store {preview} for '{provider}' in OS keyring."),
+                    Style::default().fg(theme.fg_muted),
+                )));
+            }
+            lines.push(Line::from(""));
+        }
         lines.push(Line::from(Span::styled(
             " enter save to keyring · esc back",
             Style::default().fg(theme.fg_dim),
         )));
         frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
         let cx = inner.x + 4 + (masked.chars().count() as u16).min(inner.width.saturating_sub(5));
-        return Some((cx, inner.y + 4));
+        return Some((cx, cursor_y.min(inner.y + inner.height.saturating_sub(1))));
     }
 
     let options = [
         (
             "1",
-            format!("Login / paste API key for '{provider}'"),
-            "Save securely in OS keyring",
+            "Paste new API token (auto-detects provider & saves to keyring)".to_string(),
+            "e.g. sk-ant-... -> anthropic, sk-or-... -> openrouter, AIza... -> gemini",
         ),
         (
             "2",
@@ -1601,10 +1634,15 @@ fn render_api_error_modal(
         ),
         (
             "4",
+            "Manage keys (/keys) — active, stale & loose keys".to_string(),
+            "Inspect keyring, spot plaintext keys on disk/env & prune stale tokens",
+        ),
+        (
+            "5",
             "Open provider setup (/providers)".to_string(),
             "Env vars, privacy notes & keyring info",
         ),
-        ("5", "Dismiss".to_string(), "Return to prompt"),
+        ("6", "Dismiss".to_string(), "Return to prompt"),
     ];
 
     for (i, (num, label, desc)) in options.iter().enumerate() {
@@ -1628,7 +1666,7 @@ fn render_api_error_modal(
 
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        " ↑/↓ or 1-5 select · enter confirm · esc dismiss",
+        " ↑/↓ or 1-6 select · enter confirm · esc dismiss",
         Style::default().fg(theme.fg_dim),
     )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);

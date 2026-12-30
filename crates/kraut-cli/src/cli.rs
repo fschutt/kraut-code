@@ -1072,12 +1072,15 @@ pub enum EngineCommands {
 pub enum AuthCommands {
     /// Sign in or store an API key in the OS keyring
     Login {
-        /// Provider ID or alias (default: anthropic; e.g. openai, openrouter, gemini, hf)
-        #[arg(long = "provider", default_value = "anthropic")]
-        provider: String,
-        /// API key to store in OS keyring
+        /// Provider ID or alias (auto-detected from key prefix when omitted)
+        #[arg(long = "provider")]
+        provider: Option<String>,
+        /// API key to store in OS keyring (auto-detects provider from prefix, e.g. sk-ant-)
         #[arg(long = "key")]
         key: Option<String>,
+        /// Optional key label for storing multiple keys per provider
+        #[arg(long = "label")]
+        label: Option<String>,
         /// Use Claude subscription (default)
         #[arg(long = "claudeai")]
         claudeai: bool,
@@ -1096,6 +1099,30 @@ pub enum AuthCommands {
         /// Provider ID or alias to remove (default: anthropic)
         #[arg(long = "provider", default_value = "anthropic")]
         provider: String,
+    },
+    /// Scan keyring keys, detect loose plaintext keys, and flag stale or mismatched keys
+    Scan {
+        /// Output as JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+    /// Import a loose plaintext key (env/file) into the OS keyring with provider auto-detection
+    Import {
+        /// Source to import (e.g. env:ANTHROPIC_API_KEY, file:~/.config/kraut/key)
+        #[arg(long = "source")]
+        source: Option<String>,
+        /// Override auto-detected provider
+        #[arg(long = "provider")]
+        provider: Option<String>,
+        /// Delete the plaintext key file after safely storing it in the OS keyring
+        #[arg(long = "remove-file")]
+        remove_file: bool,
+    },
+    /// Remove keys marked stale/invalid from the OS keyring
+    Prune {
+        /// Preview which stale keys would be removed without deleting
+        #[arg(long = "dry-run")]
+        dry_run: bool,
     },
     /// Show authentication status
     Status {

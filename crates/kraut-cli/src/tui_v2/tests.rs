@@ -339,28 +339,32 @@ fn api_error_modal_classifies_and_saves_key() {
     let mut s = sample_state(false);
     s.active_modal = Some(ActiveModal::ApiErrorModal {
         kind: ApiErrorKind::Auth,
-        provider: "anthropic".into(),
+        provider: "openai".into(),
         message: "API error 401: invalid x-api-key".into(),
+        warnings: vec!["Plaintext key found: file:~/.config/kraut/key".into()],
         selected: 0,
         key_input: String::new(),
         entering_key: false,
     });
     let screen = render_to_string(&mut s, 88, 24);
     assert!(screen.contains("Authentication / API Key Required"));
-    assert!(screen.contains("Login / paste API key"));
-    assert!(screen.contains("Rate-limit / usage options"));
+    assert!(screen.contains("Paste new API token"));
+    assert!(screen.contains("Manage keys (/keys)"));
+    assert!(screen.contains("Plaintext key found"));
 
-    // Enter opens masked key input; typing + Enter emits SaveApiKey.
+    // Enter opens masked key input; pasting an sk-ant- key auto-routes to anthropic!
     let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    for c in "sk-test-123".chars() {
+    for c in "sk-ant-test-123456".chars() {
         let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
+    let key_screen = render_to_string(&mut s, 88, 24);
+    assert!(key_screen.contains("Detected: anthropic"));
     let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
         cmds,
         vec![TuiCommand::SaveApiKey {
             provider: "anthropic".into(),
-            key: "sk-test-123".into(),
+            key: "sk-ant-test-123456".into(),
         }]
     );
     assert!(s.active_modal.is_none());

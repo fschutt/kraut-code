@@ -4,7 +4,12 @@ pub mod providers;
 pub mod settings;
 pub mod trust;
 
-pub use keyring_store::{delete_api_key, get_api_key, list_configured_providers, set_api_key};
+pub use keyring_store::{
+    DiscoveredKey, KeyStatus, StoredKeyMeta, delete_api_key, delete_labeled_key,
+    detect_provider_from_key, discover_loose_keys, get_api_key, import_loose_key, key_fingerprint,
+    list_all_key_meta, list_configured_providers, list_keys_for_provider, mark_key_healthy,
+    mark_key_stale, mask_key, prune_stale_keys, save_labeled_key, set_active_key, set_api_key,
+};
 pub use mcp::{McpConfig, McpServerConfig};
 pub use providers::{
     BUILTIN_PROVIDERS, ProviderCategory, ProviderConfig, ProviderDescriptor, ProviderKind,

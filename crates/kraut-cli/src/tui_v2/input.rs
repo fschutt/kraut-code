@@ -503,8 +503,12 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     KeyCode::Enter => {
                         let trimmed = key_input.trim().to_string();
                         if !trimmed.is_empty() {
+                            // Auto-route pasted key to the right provider when prefix is known.
+                            let target_provider = kraut_config::detect_provider_from_key(&trimmed)
+                                .map(str::to_string)
+                                .unwrap_or_else(|| provider.clone());
                             cmds.push(TuiCommand::SaveApiKey {
-                                provider: provider.clone(),
+                                provider: target_provider,
                                 key: trimmed,
                             });
                             close = true;
@@ -519,7 +523,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     _ => {}
                 }
             } else {
-                const OPTION_COUNT: usize = 5;
+                const OPTION_COUNT: usize = 6;
                 let trigger = |idx: usize,
                                state: &mut TuiState,
                                provider: &str,
@@ -546,6 +550,13 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                         3 => {
                             let _ = kind;
                             cmds.push(TuiCommand::SubmitSlash {
+                                command: "keys".into(),
+                                args: provider.to_string(),
+                            });
+                            true
+                        }
+                        4 => {
+                            cmds.push(TuiCommand::SubmitSlash {
                                 command: "providers".into(),
                                 args: provider.to_string(),
                             });
@@ -562,7 +573,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     KeyCode::Down | KeyCode::Char('j') => {
                         *selected = (*selected + 1).min(OPTION_COUNT - 1);
                     }
-                    KeyCode::Char(d @ '1'..='5') => {
+                    KeyCode::Char(d @ '1'..='6') => {
                         let idx = (d as u8 - b'1') as usize;
                         close = trigger(idx, state, provider, entering_key, &mut cmds);
                     }
@@ -571,7 +582,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     }
                     _ => {}
                 }
-                if matches!(key.code, KeyCode::Enter | KeyCode::Char('1'..='5'))
+                if matches!(key.code, KeyCode::Enter | KeyCode::Char('1'..='6'))
                     && state.active_modal.is_some()
                 {
                     // Replaced by ModelPicker / UsageModal — don't overwrite with ApiErrorModal.

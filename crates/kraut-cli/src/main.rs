@@ -1049,17 +1049,32 @@ async fn run_interactive_tui(
                     let _ = ev_tx.send(TuiEvent::SetTheme(t));
                 }
                 TuiCommand::SaveApiKey { provider, key } => {
-                    match kraut_config::set_api_key(&provider, &key) {
+                    let target = kraut_config::detect_provider_from_key(&key)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| provider.clone());
+                    let masked = kraut_config::mask_key(&key);
+                    match kraut_config::set_api_key(&target, &key) {
                         Ok(()) => {
+                            let mut switched_note = String::new();
+                            let mut c = cfg.lock().await;
+                            if c.provider_id != target {
+                                c.provider_id = target.clone();
+                                let display = provider_display_name(&registry, &target);
+                                let _ = ev_tx.send(TuiEvent::SetModel {
+                                    display_name: c.model.clone(),
+                                    provider: display,
+                                });
+                                switched_note = format!(" (auto-switched provider to '{target}')");
+                            }
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                 format!(
-                                    "Saved API key for '{provider}' in OS keyring. Re-send your prompt to retry."
+                                    "Saved {masked} for '{target}' in OS keyring{switched_note}. Re-send your prompt to retry."
                                 ),
                             )));
                         }
                         Err(e) => {
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                format!("Failed to store API key for '{provider}': {e}"),
+                                format!("Failed to store API key for '{target}': {e}"),
                             )));
                         }
                     }
@@ -1213,13 +1228,15 @@ async fn run_interactive_tui(
                         Ok(p) => p,
                         Err(e) => {
                             let msg = e.to_string();
+                            let warnings = build_key_warnings(&c.provider_id, &settings);
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                format!("{msg} — opening login / provider options."),
+                                format!("{msg} — opening login / key manager."),
                             )));
                             let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
                                 kind: kraut_cli_classify_error(&msg),
                                 provider: c.provider_id.clone(),
                                 message: msg,
+                                warnings,
                                 selected: 0,
                                 key_input: String::new(),
                                 entering_key: false,
@@ -1240,12 +1257,14 @@ async fn run_interactive_tui(
                     let usage_arc = Arc::clone(&usage_total);
                     let tc_arc = Arc::clone(&turn_count);
                     let tx = ev_tx.clone();
+                    let settings_clone = settings.clone();
 
                     let handle = tokio::spawn(async move {
                         let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<AgentEvent>();
                         let ui_tx = tx.clone();
                         let model_for_cost = c.model.clone();
                         let provider_for_err = c.provider_id.clone();
+                        let settings_for_err = settings_clone.clone();
                         let u_arc = Arc::clone(&usage_arc);
                         let t_arc = Arc::clone(&tc_arc);
                         let bridge = tokio::spawn(async move {
@@ -1313,6 +1332,16 @@ async fn run_interactive_tui(
                                     }
                                     AgentEvent::Error { message } => {
                                         let kind = kraut_cli_classify_error(&message);
+                                        if kind == tui_v2::ApiErrorKind::Auth {
+                                            kraut_config::mark_key_stale(
+                                                &provider_for_err,
+                                                &message,
+                                            );
+                                        }
+                                        let warnings = build_key_warnings(
+                                            &provider_for_err,
+                                            &settings_for_err,
+                                        );
                                         let default_sel = match kind {
                                             tui_v2::ApiErrorKind::RateLimit => 2,
                                             _ => 0,
@@ -1325,6 +1354,7 @@ async fn run_interactive_tui(
                                                 kind,
                                                 provider: provider_for_err.clone(),
                                                 message,
+                                                warnings,
                                                 selected: default_sel,
                                                 key_input: String::new(),
                                                 entering_key: false,
@@ -1332,6 +1362,7 @@ async fn run_interactive_tui(
                                         ));
                                     }
                                     AgentEvent::TurnComplete { .. } => {
+                                        kraut_config::mark_key_healthy(&provider_for_err);
                                         let _ = ui_tx.send(TuiEvent::SetBusy(false));
                                     }
                                     _ => {}
@@ -1380,6 +1411,10 @@ async fn run_interactive_tui(
                         {
                             let msg = e.to_string();
                             let kind = kraut_cli_classify_error(&msg);
+                            if kind == tui_v2::ApiErrorKind::Auth {
+                                kraut_config::mark_key_stale(&c.provider_id, &msg);
+                            }
+                            let warnings = build_key_warnings(&c.provider_id, &settings_clone);
                             let default_sel = match kind {
                                 tui_v2::ApiErrorKind::RateLimit => 2,
                                 _ => 0,
@@ -1390,6 +1425,7 @@ async fn run_interactive_tui(
                                 kind,
                                 provider: c.provider_id.clone(),
                                 message: msg,
+                                warnings,
                                 selected: default_sel,
                                 key_input: String::new(),
                                 entering_key: false,
@@ -1734,22 +1770,101 @@ async fn handle_tui_slash(
         }
         "login" => {
             let provider = cfg.lock().await.provider_id.clone();
+            let warnings = build_key_warnings(&provider, settings);
             let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
                 kind: tui_v2::ApiErrorKind::Auth,
                 provider,
-                message: "Store an API key in your OS keyring or switch provider/model.".into(),
+                message:
+                    "Paste a new API token to store in your OS keyring (auto-detects provider)."
+                        .into(),
+                warnings,
                 selected: 0,
                 key_input: String::new(),
                 entering_key: false,
             }));
         }
+        "keys" => {
+            let stored = kraut_config::list_all_key_meta();
+            let loose = kraut_config::discover_loose_keys(settings);
+            let mut items: Vec<KeyValueItem> = Vec::new();
+            for k in stored {
+                let role = if k.active { "active" } else { "standby" };
+                let st = match k.status {
+                    kraut_config::KeyStatus::Active => ItemStatus::Ok,
+                    kraut_config::KeyStatus::Stale => ItemStatus::Warning,
+                    kraut_config::KeyStatus::Invalid => ItemStatus::Error,
+                };
+                items.push(
+                    KeyValueItem::new(
+                        format!("keyring:{} [{}]", k.provider, k.label),
+                        format!("{} · {} · {}", k.masked, role, k.status),
+                    )
+                    .with_status(st)
+                    .with_detail(
+                        k.last_error
+                            .unwrap_or_else(|| "Stored securely in OS keyring.".into()),
+                    ),
+                );
+            }
+            for d in loose {
+                let det = d
+                    .detected_provider
+                    .as_deref()
+                    .unwrap_or(&d.expected_provider);
+                let note = if d.mismatch {
+                    format!(
+                        "MISMATCH! looks like '{det}' key inside '{}'",
+                        d.expected_provider
+                    )
+                } else if d.already_in_keyring {
+                    "Already imported into OS keyring (safe to delete plaintext copy)".into()
+                } else if d.is_plaintext_file {
+                    format!(
+                        "Plaintext file — run: kraut auth import --source {} --remove-file",
+                        d.source
+                    )
+                } else {
+                    format!(
+                        "Loose env var — run: kraut auth import --source {}",
+                        d.source
+                    )
+                };
+                items.push(
+                    KeyValueItem::new(d.source, format!("{} · detected={det}", d.masked))
+                        .with_status(if d.mismatch || d.is_plaintext_file {
+                            ItemStatus::Warning
+                        } else {
+                            ItemStatus::Inactive
+                        })
+                        .with_detail(note),
+                );
+            }
+            if items.is_empty() {
+                items.push(
+                    KeyValueItem::new(
+                        "No API keys stored",
+                        "Run /login or `kraut auth login --key <TOKEN>`",
+                    )
+                    .with_status(ItemStatus::Inactive),
+                );
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "API Key Vault".into(),
+                subtitle: Some(
+                    "CLI: kraut auth scan | kraut auth import | kraut auth prune".into(),
+                ),
+                items,
+            });
+        }
         "rate-limit-options" => {
             let provider = cfg.lock().await.provider_id.clone();
+            let warnings = build_key_warnings(&provider, settings);
             let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
                 kind: tui_v2::ApiErrorKind::RateLimit,
                 provider,
                 message: "Switch model/provider, paste another key, or inspect usage/quotas."
                     .into(),
+                warnings,
                 selected: 2,
                 key_input: String::new(),
                 entering_key: false,
@@ -2026,6 +2141,51 @@ fn from_mode_view(m: PermissionModeView) -> PermissionMode {
 
 fn kraut_cli_classify_error(message: &str) -> tui_v2::ApiErrorKind {
     tui_v2::ApiErrorKind::classify(message)
+}
+
+fn build_key_warnings(provider: &str, settings: &Settings) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let stored = kraut_config::list_keys_for_provider(provider);
+    let stale_count = stored
+        .iter()
+        .filter(|k| k.status != kraut_config::KeyStatus::Active)
+        .count();
+    let active_count = stored.len().saturating_sub(stale_count);
+    if stored.len() > 1 {
+        warnings.push(format!(
+            "{} keys stored for '{provider}' ({active_count} active, {stale_count} stale) — press [4] to choose",
+            stored.len()
+        ));
+    } else if stale_count > 0 {
+        warnings.push(format!(
+            "Active keyring key for '{provider}' is marked stale — paste a new token or run `kraut auth prune`"
+        ));
+    } else if active_count > 0 {
+        warnings.push(format!(
+            "Active key already stored in keyring for '{provider}' ({})",
+            stored[0].masked
+        ));
+    }
+
+    let loose = kraut_config::discover_loose_keys(settings);
+    let mismatches = loose.iter().filter(|d| d.mismatch).count();
+    let plaintext_files = loose.iter().filter(|d| d.is_plaintext_file).count();
+    let unimported = loose.iter().filter(|d| !d.already_in_keyring).count();
+    if mismatches > 0 {
+        warnings.push(format!(
+            "{mismatches} key(s) look mismatched with their env var/file — press [4] to inspect"
+        ));
+    }
+    if plaintext_files > 0 {
+        warnings.push(format!(
+            "{plaintext_files} plaintext key file(s) found on disk — import via `kraut auth import --remove-file`"
+        ));
+    } else if unimported > 0 {
+        warnings.push(format!(
+            "{unimported} loose key(s) in env/settings not yet in OS keyring — press [4] to manage"
+        ));
+    }
+    warnings
 }
 
 fn parse_setting_sources(

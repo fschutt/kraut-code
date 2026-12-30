@@ -514,6 +514,23 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
                         println!("Provider {name}: configured via {src}");
                     }
                 }
+                let stored = kraut_config::list_all_key_meta();
+                let stale = stored
+                    .iter()
+                    .filter(|k| k.status != kraut_config::KeyStatus::Active)
+                    .count();
+                let loose = kraut_config::discover_loose_keys(settings);
+                let plaintext_files = loose.iter().filter(|d| d.is_plaintext_file).count();
+                if stale > 0 {
+                    println!(
+                        "Warning: {stale} stale keyring key(s) — run `kraut auth prune` to clean up."
+                    );
+                }
+                if plaintext_files > 0 {
+                    println!(
+                        "Warning: {plaintext_files} plaintext key file(s) found — run `kraut auth scan` or `kraut auth import --remove-file`."
+                    );
+                }
                 if anthropic_ok.is_err() {
                     std::process::exit(1);
                 }
@@ -534,17 +551,57 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
         Some(AuthCommands::Login {
             provider,
             key,
+            label,
             claudeai,
             console,
             email: _,
             sso,
         }) => {
-            let canonical = kraut_config::canonical_provider_id(provider);
             if let Some(k) = key {
-                kraut_config::set_api_key(&canonical, k).map_err(anyhow::Error::msg)?;
-                println!("Stored API key for '{canonical}' in OS keyring (service: kraut-code).");
+                let detected = kraut_config::detect_provider_from_key(k);
+                let canonical = match provider {
+                    Some(p) => {
+                        let c = kraut_config::canonical_provider_id(p);
+                        if let Some(d) = detected
+                            && d != c
+                        {
+                            eprintln!(
+                                "Warning: key prefix looks like '{d}' (not '{c}'). Saving under '{c}' as requested."
+                            );
+                        }
+                        c
+                    }
+                    None => detected.unwrap_or("anthropic").to_string(),
+                };
+                let existing = kraut_config::list_keys_for_provider(&canonical);
+                let lbl = label.as_deref().unwrap_or("default");
+                if !existing.is_empty() && lbl == "default" {
+                    println!(
+                        "Note: replacing active key '{}' for '{canonical}' (pass --label <name> to keep multiple).",
+                        existing
+                            .iter()
+                            .find(|m| m.active)
+                            .map(|m| m.masked.as_str())
+                            .unwrap_or("existing")
+                    );
+                }
+                kraut_config::save_labeled_key(&canonical, lbl, k, true)
+                    .map_err(anyhow::Error::msg)?;
+                let auto_note = if provider.is_none() && detected.is_some() {
+                    " (auto-detected from prefix)"
+                } else {
+                    ""
+                };
+                println!(
+                    "Stored {} for '{canonical}' [label={lbl}]{auto_note} in OS keyring (service: kraut-code).",
+                    kraut_config::mask_key(k)
+                );
                 return Ok(());
             }
+            let canonical = provider
+                .as_deref()
+                .map(kraut_config::canonical_provider_id)
+                .unwrap_or_else(|| "anthropic".to_string());
             if *claudeai || *sso {
                 println!(
                     "Browser OAuth / Claude subscription login is managed by the official Claude Code CLI.\n\
@@ -555,11 +612,132 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
             } else {
                 println!("Store an API key for '{canonical}' in your OS keyring:");
             }
-            println!("  kraut auth login --provider {canonical} --key <YOUR_KEY>");
+            println!("  kraut auth login --key <YOUR_KEY>   (auto-detects provider from prefix)");
+            println!("  kraut auth scan                     (inspect keyring, stale & loose keys)");
             println!(
-                "  • Or export ANTHROPIC_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / GEMINI_API_KEY"
+                "  kraut auth import --remove-file     (move plaintext keyfiles into keyring)"
             );
-            println!("  • Or save to ~/.config/kraut/key");
+            Ok(())
+        }
+        Some(AuthCommands::Scan { json: as_json }) => {
+            let stored = kraut_config::list_all_key_meta();
+            let loose = kraut_config::discover_loose_keys(settings);
+            if *as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "keyring": stored,
+                        "loose": loose,
+                    }))?
+                );
+                return Ok(());
+            }
+            println!("OS Keyring Keys ({}):", stored.len());
+            if stored.is_empty() {
+                println!("  (none tracked yet — run `kraut auth login --key <TOKEN>`)");
+            }
+            for k in &stored {
+                let role = if k.active { "active" } else { "standby" };
+                println!(
+                    "  • {:<12} [{:<8}] {:<16} {}  ({})",
+                    k.provider, k.label, k.masked, role, k.status
+                );
+                if let Some(err) = &k.last_error {
+                    println!("      last error: {err}");
+                }
+            }
+            println!("\nLoose Keys Outside Keyring ({}):", loose.len());
+            if loose.is_empty() {
+                println!("  ✓ none found in env vars, settings.env, or keyfiles");
+            }
+            for d in &loose {
+                let det = d
+                    .detected_provider
+                    .as_deref()
+                    .unwrap_or(&d.expected_provider);
+                let mut flags = Vec::new();
+                if d.mismatch {
+                    flags.push(format!("MISMATCH: expected '{}'", d.expected_provider));
+                }
+                if d.already_in_keyring {
+                    flags.push("already in keyring".to_string());
+                }
+                if d.is_plaintext_file {
+                    flags.push("plaintext file".to_string());
+                }
+                let flag_str = if flags.is_empty() {
+                    String::new()
+                } else {
+                    format!("  [{}]", flags.join(", "))
+                };
+                println!(
+                    "  • {:<30} {:<16} detected={det}{flag_str}",
+                    d.source, d.masked
+                );
+            }
+            if !loose.is_empty() {
+                println!(
+                    "\nTo move loose keys safely into your OS keyring:\n  kraut auth import --source <SOURCE> [--remove-file]"
+                );
+            }
+            Ok(())
+        }
+        Some(AuthCommands::Import {
+            source,
+            provider,
+            remove_file,
+        }) => {
+            let loose = kraut_config::discover_loose_keys(settings);
+            let target_source = match source {
+                Some(s) => s.clone(),
+                None => {
+                    let Some(first) = loose.iter().find(|d| !d.already_in_keyring) else {
+                        println!("No unimported loose keys found.");
+                        return Ok(());
+                    };
+                    if loose.len() > 1 {
+                        println!("Multiple loose keys found — specify one with --source:");
+                        for d in &loose {
+                            let det = d
+                                .detected_provider
+                                .as_deref()
+                                .unwrap_or(&d.expected_provider);
+                            println!("  • {} ({}, detected={det})", d.source, d.masked);
+                        }
+                        return Ok(());
+                    }
+                    first.source.clone()
+                }
+            };
+            let override_canonical = provider.as_deref().map(kraut_config::canonical_provider_id);
+            let (prov, masked, removed) = kraut_config::import_loose_key(
+                &target_source,
+                override_canonical.as_deref(),
+                settings,
+                *remove_file,
+            )
+            .map_err(anyhow::Error::msg)?;
+            println!("Imported {masked} from '{target_source}' into OS keyring under '{prov}'.");
+            if removed {
+                println!("Removed plaintext key file '{target_source}'.");
+            }
+            Ok(())
+        }
+        Some(AuthCommands::Prune { dry_run }) => {
+            let removed = kraut_config::prune_stale_keys(*dry_run).map_err(anyhow::Error::msg)?;
+            if removed.is_empty() {
+                println!("No stale keys found in OS keyring.");
+                return Ok(());
+            }
+            let prefix = if *dry_run {
+                "[dry-run] Would remove"
+            } else {
+                "Removed"
+            };
+            println!("{prefix} {} stale key(s):", removed.len());
+            for (prov, lbl, masked) in removed {
+                println!("  • {prov} [{lbl}] ({masked})");
+            }
             Ok(())
         }
         Some(AuthCommands::Logout { provider }) => {

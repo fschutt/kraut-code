@@ -647,6 +647,7 @@ pub enum ActiveModal {
         kind: ApiErrorKind,
         provider: String,
         message: String,
+        warnings: Vec<String>,
         selected: usize,
         key_input: String,
         entering_key: bool,
