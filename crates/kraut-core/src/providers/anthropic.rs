@@ -1,4 +1,6 @@
-use super::{ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame};
+use super::{
+    ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame,
+};
 use crate::types::{ContentBlock, Role, Usage};
 use futures::StreamExt;
 use kraut_config::EffortLevel;
@@ -386,7 +388,11 @@ where
                     signature: None,
                 },
                 "tool_use" => BlockBuilder::ToolUse {
-                    id: cb.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    id: cb
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
                     name: cb
                         .get("name")
                         .and_then(Value::as_str)

@@ -1163,22 +1163,57 @@ pub fn next_char_boundary(s: &str, idx: usize) -> usize {
 /// Default built-in slash commands matching Kraut Code & Claude Code ergonomics.
 pub fn default_slash_commands() -> Vec<SlashItem> {
     vec![
-        SlashItem::new("/model", "[provider/model]", "Switch active model", "Session"),
-        SlashItem::new("/effort", "[low|medium|high|xhigh|max]", "Set reasoning effort", "Session"),
-        SlashItem::new("/permissions", "", "View mode & allow/deny/ask rules", "Safety"),
-        SlashItem::new("/theme", "[name]", "Preview and select color theme", "Appearance"),
-        SlashItem::new("/config", "", "Open interactive settings modal", "Appearance"),
+        SlashItem::new(
+            "/model",
+            "[provider/model]",
+            "Switch active model",
+            "Session",
+        ),
+        SlashItem::new(
+            "/effort",
+            "[low|medium|high|xhigh|max]",
+            "Set reasoning effort",
+            "Session",
+        ),
+        SlashItem::new(
+            "/permissions",
+            "",
+            "View mode & allow/deny/ask rules",
+            "Safety",
+        ),
+        SlashItem::new(
+            "/theme",
+            "[name]",
+            "Preview and select color theme",
+            "Appearance",
+        ),
+        SlashItem::new(
+            "/config",
+            "",
+            "Open interactive settings modal",
+            "Appearance",
+        ),
         SlashItem::new("/context", "", "Inspect token context breakdown", "Session"),
         SlashItem::new("/usage", "", "Show token usage and cost stats", "Session"),
         SlashItem::new("/diff", "", "View git diff and session edits", "Code"),
         SlashItem::new("/rewind", "", "Restore files to a checkpoint", "Code"),
         SlashItem::new("/resume", "", "Resume a previous session", "Session"),
         SlashItem::new("/clear", "", "Clear conversation transcript", "Session"),
-        SlashItem::new("/compact", "[instructions]", "Compact conversation history", "Session"),
+        SlashItem::new(
+            "/compact",
+            "[instructions]",
+            "Compact conversation history",
+            "Session",
+        ),
         SlashItem::new("/btw", "<question>", "Ask a quick side question", "Session"),
         SlashItem::new("/mcp", "", "Inspect MCP servers and tools", "Extensions"),
         SlashItem::new("/hooks", "", "Inspect configured hooks", "Extensions"),
-        SlashItem::new("/memory", "", "Inspect project memory/context files", "Extensions"),
+        SlashItem::new(
+            "/memory",
+            "",
+            "Inspect project memory/context files",
+            "Extensions",
+        ),
         SlashItem::new("/skills", "", "List loaded skills", "Extensions"),
         SlashItem::new("/plugin", "", "Manage plugins", "Extensions"),
         SlashItem::new("/tasks", "", "View background tasks", "Runtime"),
@@ -1188,7 +1223,12 @@ pub fn default_slash_commands() -> Vec<SlashItem> {
         SlashItem::new("/status", "", "Show runtime & session status", "Runtime"),
         SlashItem::new("/doctor", "", "Run environment diagnostics", "Runtime"),
         SlashItem::new("/changelog", "", "View recent changes", "Help"),
-        SlashItem::new("/help", "", "Show commands, keys, flags & providers", "Help"),
+        SlashItem::new(
+            "/help",
+            "",
+            "Show commands, keys, flags & providers",
+            "Help",
+        ),
         SlashItem::new("/exit", "", "Exit Kraut Code", "Session"),
     ]
 }
@@ -1197,13 +1237,25 @@ fn default_cli_flags_help() -> Vec<KeyValueItem> {
     vec![
         KeyValueItem::new("--model <model>", "Model alias or provider/model ID"),
         KeyValueItem::new("--effort <level>", "low | medium | high | xhigh | max"),
-        KeyValueItem::new("--permission-mode <mode>", "manual | acceptEdits | auto | plan | dontAsk | bypassPermissions"),
-        KeyValueItem::new("--dangerously-skip-permissions", "Skip trust dialog & permission prompts"),
+        KeyValueItem::new(
+            "--permission-mode <mode>",
+            "manual | acceptEdits | auto | plan | dontAsk | bypassPermissions",
+        ),
+        KeyValueItem::new(
+            "--dangerously-skip-permissions",
+            "Skip trust dialog & permission prompts",
+        ),
         KeyValueItem::new("--continue / -c", "Continue most recent session in cwd"),
         KeyValueItem::new("--resume / -r [id]", "Resume a session by ID or latest"),
         KeyValueItem::new("--fork-session", "Fork resumed session into a new ID"),
-        KeyValueItem::new("--add-dir <path>", "Grant access to an additional directory"),
-        KeyValueItem::new("--restricted", "Disable bypassPermissions and restrict tools"),
+        KeyValueItem::new(
+            "--add-dir <path>",
+            "Grant access to an additional directory",
+        ),
+        KeyValueItem::new(
+            "--restricted",
+            "Disable bypassPermissions and restrict tools",
+        ),
         KeyValueItem::new("--safe-mode", "Load safe minimal configuration"),
         KeyValueItem::new("--debug [filter]", "Enable tracing logs to stderr"),
     ]
@@ -1213,12 +1265,9 @@ fn default_providers_help() -> Vec<KeyValueItem> {
     vec![
         KeyValueItem::new("Anthropic", "ANTHROPIC_API_KEY or ~/.config/kraut/key")
             .with_status(ItemStatus::Inactive),
-        KeyValueItem::new("OpenAI", "OPENAI_API_KEY")
-            .with_status(ItemStatus::Inactive),
-        KeyValueItem::new("Google Gemini", "GEMINI_API_KEY")
-            .with_status(ItemStatus::Inactive),
-        KeyValueItem::new("OpenRouter", "OPENROUTER_API_KEY")
-            .with_status(ItemStatus::Inactive),
+        KeyValueItem::new("OpenAI", "OPENAI_API_KEY").with_status(ItemStatus::Inactive),
+        KeyValueItem::new("Google Gemini", "GEMINI_API_KEY").with_status(ItemStatus::Inactive),
+        KeyValueItem::new("OpenRouter", "OPENROUTER_API_KEY").with_status(ItemStatus::Inactive),
         KeyValueItem::new("Ollama / Local", "http://localhost:11434")
             .with_status(ItemStatus::Inactive),
     ]

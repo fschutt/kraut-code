@@ -29,7 +29,11 @@ type ClientHandle = Arc<Mutex<RunningService<RoleClient, ()>>>;
 ///
 /// Any character other than ASCII alphanumeric, `_`, or `-` is replaced with `_`.
 pub fn format_mcp_tool_name(server: &str, tool: &str) -> String {
-    format!("mcp__{}__{}", sanitize_segment(server), sanitize_segment(tool))
+    format!(
+        "mcp__{}__{}",
+        sanitize_segment(server),
+        sanitize_segment(tool)
+    )
 }
 
 fn sanitize_segment(raw: &str) -> String {
@@ -133,11 +137,8 @@ impl McpRuntime {
                     clients.insert(name.clone(), Arc::new(Mutex::new(client)));
                     for tool in discovered {
                         let input_schema = tool.schema_as_json_value();
-                        let description = tool
-                            .description
-                            .as_deref()
-                            .unwrap_or_default()
-                            .to_string();
+                        let description =
+                            tool.description.as_deref().unwrap_or_default().to_string();
                         let full_name = format_mcp_tool_name(&name, tool.name.as_ref());
                         tools.push(McpToolSpec {
                             full_name,
@@ -180,7 +181,10 @@ impl McpRuntime {
 
     /// Return Anthropic tool schema JSON objects for all discovered MCP tools.
     pub fn tool_definitions(&self) -> Vec<Value> {
-        self.tools.iter().map(McpToolSpec::to_anthropic_schema).collect()
+        self.tools
+            .iter()
+            .map(McpToolSpec::to_anthropic_schema)
+            .collect()
     }
 
     /// Return all discovered MCP tool specs.
@@ -373,10 +377,18 @@ fn flatten_call_tool_result(result: &CallToolResult) -> ToolResult {
         let text = match block {
             ContentBlock::Text(t) => t.text.clone(),
             ContentBlock::Image(img) => {
-                format!("[image: {} ({} bytes base64)]", img.mime_type, img.data.len())
+                format!(
+                    "[image: {} ({} bytes base64)]",
+                    img.mime_type,
+                    img.data.len()
+                )
             }
             ContentBlock::Audio(aud) => {
-                format!("[audio: {} ({} bytes base64)]", aud.mime_type, aud.data.len())
+                format!(
+                    "[audio: {} ({} bytes base64)]",
+                    aud.mime_type,
+                    aud.data.len()
+                )
             }
             ContentBlock::Resource(emb) => match &emb.resource {
                 ResourceContents::TextResourceContents { uri, text, .. } => {
@@ -388,10 +400,11 @@ fn flatten_call_tool_result(result: &CallToolResult) -> ToolResult {
                     blob,
                     ..
                 } => {
-                    let mime = mime_type
-                        .as_deref()
-                        .unwrap_or("application/octet-stream");
-                    format!("[resource blob: {uri} ({mime}, {} bytes base64)]", blob.len())
+                    let mime = mime_type.as_deref().unwrap_or("application/octet-stream");
+                    format!(
+                        "[resource blob: {uri} ({mime}, {} bytes base64)]",
+                        blob.len()
+                    )
                 }
                 _ => "[unsupported embedded resource]".to_string(),
             },

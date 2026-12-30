@@ -70,7 +70,10 @@ fn trust_dialog_renders_at_88x24_and_120x40() {
     for (w, h) in [(88, 24), (120, 40)] {
         let mut s = sample_state(true);
         let screen = render_to_string(&mut s, w, h);
-        assert!(screen.contains("Trust this folder?"), "missing title at {w}x{h}");
+        assert!(
+            screen.contains("Trust this folder?"),
+            "missing title at {w}x{h}"
+        );
         assert!(
             screen.contains("/Users/fschutt/Development/kraut-code"),
             "missing path at {w}x{h}"
@@ -79,7 +82,10 @@ fn trust_dialog_renders_at_88x24_and_120x40() {
             screen.contains("Files here can run code without asking."),
             "missing warning at {w}x{h}"
         );
-        assert!(screen.contains("❯ No, exit"), "default selection should be No, exit");
+        assert!(
+            screen.contains("❯ No, exit"),
+            "default selection should be No, exit"
+        );
         assert!(screen.contains("Yes, I trust this folder"));
         assert!(screen.contains("enter to confirm · esc to cancel"));
     }
@@ -89,7 +95,8 @@ fn trust_dialog_renders_at_88x24_and_120x40() {
 fn main_screen_renders_cleanly_at_88x24_and_120x40() {
     for (w, h) in [(88, 24), (120, 40)] {
         let mut s = sample_state(false);
-        s.entries.push(TranscriptEntry::User("Explain this repo".into()));
+        s.entries
+            .push(TranscriptEntry::User("Explain this repo".into()));
         s.entries.push(TranscriptEntry::Assistant(
             "This is **Kraut Code**, a fast Rust coding agent with `ratatui`.".into(),
         ));
@@ -102,18 +109,27 @@ fn main_screen_renders_cleanly_at_88x24_and_120x40() {
         });
 
         let screen = render_to_string(&mut s, w, h);
-        assert!(screen.contains("Kraut Code v"), "missing app name at {w}x{h}");
+        assert!(
+            screen.contains("Kraut Code v"),
+            "missing app name at {w}x{h}"
+        );
         assert!(
             screen.contains("Sonnet 4.6 with xhigh effort · Anthropic"),
             "missing model/effort header at {w}x{h}"
         );
         assert!(screen.contains("~/Development/kraut-code"));
-        assert!(screen.contains("◉ xhigh · /effort"), "missing effort badge at {w}x{h}");
+        assert!(
+            screen.contains("◉ xhigh · /effort"),
+            "missing effort badge at {w}x{h}"
+        );
         assert!(
             screen.contains("⏵⏵ bypass permissions on (shift+tab to cycle)"),
             "missing footer mode line at {w}x{h}"
         );
-        assert!(screen.contains("────────────────────"), "missing horizontal rule");
+        assert!(
+            screen.contains("────────────────────"),
+            "missing horizontal rule"
+        );
     }
 }
 
@@ -124,7 +140,10 @@ fn slash_popup_renders_at_88x24_and_120x40() {
         s.set_input("/m".into());
         assert!(s.is_slash_popup_open());
         let screen = render_to_string(&mut s, w, h);
-        assert!(screen.contains("Commands"), "missing popup title at {w}x{h}");
+        assert!(
+            screen.contains("Commands"),
+            "missing popup title at {w}x{h}"
+        );
         assert!(screen.contains("/model"), "missing /model match at {w}x{h}");
         assert!(screen.contains("/mcp"), "missing /mcp match at {w}x{h}");
     }
@@ -141,7 +160,10 @@ fn model_picker_renders_at_88x24_and_120x40() {
         });
         let screen = render_to_string(&mut s, w, h);
         assert!(screen.contains("Select Model"), "missing title at {w}x{h}");
-        assert!(screen.contains("ANTHROPIC"), "missing anthropic group at {w}x{h}");
+        assert!(
+            screen.contains("ANTHROPIC"),
+            "missing anthropic group at {w}x{h}"
+        );
         assert!(screen.contains("OPENAI"), "missing openai group at {w}x{h}");
         assert!(screen.contains("●"), "missing connected dot");
         assert!(screen.contains("○"), "missing disconnected dot");
@@ -270,7 +292,12 @@ fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
 
     let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
     assert_eq!(s.mode, PermissionModeView::AcceptEdits);
-    assert_eq!(cmds, vec![TuiCommand::SetPermissionMode(PermissionModeView::AcceptEdits)]);
+    assert_eq!(
+        cmds,
+        vec![TuiCommand::SetPermissionMode(
+            PermissionModeView::AcceptEdits
+        )]
+    );
 
     // Open ThemePicker, move down to preview Dark, then Esc to revert to Kraut
     s.config.theme = ThemeId::Kraut;

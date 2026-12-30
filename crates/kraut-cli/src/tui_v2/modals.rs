@@ -1,4 +1,6 @@
-use crate::tui_v2::render::{effort_color, mode_color, pad_or_truncate, styled_diff_line, truncate_chars};
+use crate::tui_v2::render::{
+    effort_color, mode_color, pad_or_truncate, styled_diff_line, truncate_chars,
+};
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
     ActiveModal, ContextStatKind, EffortLevelView, HelpTab, ItemStatus, PermissionModeView,
@@ -107,14 +109,7 @@ pub fn render_modal(
             streaming,
             submitted,
         } => render_btw_overlay(
-            frame,
-            convo_area,
-            hint_area,
-            question,
-            answer,
-            *streaming,
-            *submitted,
-            theme,
+            frame, convo_area, hint_area, question, answer, *streaming, *submitted, theme,
         ),
     }
 }
@@ -184,7 +179,10 @@ fn render_model_picker(
     let search_line = Line::from(vec![
         Span::styled(" ⌕ ", Style::default().fg(theme.accent)),
         if filter.is_empty() {
-            Span::styled("Search provider or model…", Style::default().fg(theme.fg_dim))
+            Span::styled(
+                "Search provider or model…",
+                Style::default().fg(theme.fg_dim),
+            )
         } else {
             Span::styled(filter.to_string(), Style::default().fg(theme.fg))
         },
@@ -234,10 +232,7 @@ fn render_model_picker(
                                 .fg(theme.accent_secondary)
                                 .add_modifier(Modifier::BOLD),
                         ),
-                        Span::styled(
-                            format!("  ({auth_tag})"),
-                            Style::default().fg(theme.fg_dim),
-                        ),
+                        Span::styled(format!("  ({auth_tag})"), Style::default().fg(theme.fg_dim)),
                     ]),
                 ));
             }
@@ -308,7 +303,8 @@ fn render_model_picker(
         .collect();
     frame.render_widget(Paragraph::new(visible), chunks[1]);
 
-    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    let cursor_x =
+        chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
     Some((cursor_x, chunks[0].y))
 }
 
@@ -467,9 +463,27 @@ fn render_permissions_modal(
             ]));
         }
     } else {
-        push_rule_section(&mut lines, "Allow", &state.permission_rules.allow, theme.success, theme);
-        push_rule_section(&mut lines, "Ask", &state.permission_rules.ask, theme.warning, theme);
-        push_rule_section(&mut lines, "Deny", &state.permission_rules.deny, theme.error, theme);
+        push_rule_section(
+            &mut lines,
+            "Allow",
+            &state.permission_rules.allow,
+            theme.success,
+            theme,
+        );
+        push_rule_section(
+            &mut lines,
+            "Ask",
+            &state.permission_rules.ask,
+            theme.warning,
+            theme,
+        );
+        push_rule_section(
+            &mut lines,
+            "Deny",
+            &state.permission_rules.deny,
+            theme.error,
+            theme,
+        );
     }
 
     frame.render_widget(
@@ -574,7 +588,9 @@ fn render_resume_picker(
             let title_col = pad_or_truncate(&s.title, title_w);
             let meta = format!("{} msgs · {}", s.message_count, s.updated_at);
             let meta_col = truncate_chars(&meta, w.saturating_sub(title_w + 5));
-            let tail1 = " ".repeat(w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()));
+            let tail1 = " ".repeat(
+                w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()),
+            );
 
             lines.push(Line::from(vec![
                 Span::styled(
@@ -606,7 +622,8 @@ fn render_resume_picker(
     let line_scroll = (scroll * 2) as u16;
     frame.render_widget(Paragraph::new(lines).scroll((line_scroll, 0)), chunks[1]);
 
-    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    let cursor_x =
+        chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
     Some((cursor_x, chunks[0].y))
 }
 
@@ -637,17 +654,21 @@ fn render_context_modal(
         .filter(|s| s.kind != ContextStatKind::Free)
         .map(|s| s.tokens)
         .sum();
-    let pct = ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u16;
+    let pct = ((used as f64 / total as f64) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u16;
 
     let mut lines = vec![
         Line::from(""),
         Line::from(vec![
             Span::raw("  "),
             Span::styled(
-                format!("{}/{} tokens ({pct}%)", format_tokens(used), format_tokens(total)),
-                Style::default()
-                    .fg(theme.fg)
-                    .add_modifier(Modifier::BOLD),
+                format!(
+                    "{}/{} tokens ({pct}%)",
+                    format_tokens(used),
+                    format_tokens(total)
+                ),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("  ·  {}", state.model_name),
@@ -808,7 +829,9 @@ fn render_rewind_picker(
             let meta = format!("{} files · {}", cp.files_changed.len(), cp.timestamp);
             let title_col = pad_or_truncate(&title, w.saturating_sub(24).max(16));
             let meta_col = truncate_chars(&meta, w.saturating_sub(title_col.chars().count() + 4));
-            let tail1 = " ".repeat(w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()));
+            let tail1 = " ".repeat(
+                w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()),
+            );
             lines.push(Line::from(vec![
                 Span::styled(
                     if is_sel { " ❯ " } else { "   " },
@@ -836,7 +859,10 @@ fn render_rewind_picker(
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).scroll(((scroll * 2) as u16, 0)), inner);
+    frame.render_widget(
+        Paragraph::new(lines).scroll(((scroll * 2) as u16, 0)),
+        inner,
+    );
 }
 
 /// 8. ConfigModal interactive settings screen.
@@ -859,7 +885,11 @@ fn render_config_modal(
 
     let cfg = &state.config;
     let rows: Vec<(&str, String, &str)> = vec![
-        ("Theme", cfg.theme.display_name().to_string(), "Color palette (/theme)"),
+        (
+            "Theme",
+            cfg.theme.display_name().to_string(),
+            "Color palette (/theme)",
+        ),
         (
             "Fast mode",
             on_off(cfg.fast_mode),
@@ -908,7 +938,8 @@ fn render_config_modal(
         let name_col = pad_or_truncate(name, 20);
         let val_col = pad_or_truncate(value, 18);
         let desc_col = truncate_chars(desc, w.saturating_sub(42));
-        let used = 3 + name_col.chars().count() + val_col.chars().count() + desc_col.chars().count();
+        let used =
+            3 + name_col.chars().count() + val_col.chars().count() + desc_col.chars().count();
         let tail = " ".repeat(w.saturating_sub(used));
 
         lines.push(Line::from(vec![
@@ -962,10 +993,7 @@ fn render_theme_picker(
         let p = id.palette();
         let name = pad_or_truncate(id.display_name(), 18);
         let mark = if is_orig { " (saved)" } else { "" };
-        let desc = truncate_chars(
-            &format!("{}{mark}", id.description()),
-            w.saturating_sub(32),
-        );
+        let desc = truncate_chars(&format!("{}{mark}", id.description()), w.saturating_sub(32));
         let used = 12 + name.chars().count() + desc.chars().count();
         let tail = " ".repeat(w.saturating_sub(used));
 
@@ -997,9 +1025,18 @@ fn render_theme_picker(
         Span::raw("   "),
         Span::styled("Preview: ", Style::default().fg(theme.fg_dim)),
         Span::styled("❯ ", Style::default().fg(theme.user_prompt)),
-        Span::styled("fn main() ", Style::default().fg(theme.code_fg).bg(theme.code_bg)),
-        Span::styled("+added ", Style::default().fg(theme.diff_add_fg).bg(theme.diff_add_bg)),
-        Span::styled("-removed", Style::default().fg(theme.diff_del_fg).bg(theme.diff_del_bg)),
+        Span::styled(
+            "fn main() ",
+            Style::default().fg(theme.code_fg).bg(theme.code_bg),
+        ),
+        Span::styled(
+            "+added ",
+            Style::default().fg(theme.diff_add_fg).bg(theme.diff_add_bg),
+        ),
+        Span::styled(
+            "-removed",
+            Style::default().fg(theme.diff_del_fg).bg(theme.diff_del_bg),
+        ),
     ]));
 
     frame.render_widget(Paragraph::new(lines), inner);
@@ -1016,11 +1053,7 @@ fn render_help_modal(
 ) {
     let rect = centered_modal_rect(area, 86, 98, 78, 28);
     frame.render_widget(Clear, rect);
-    let block = modal_block(
-        "Help",
-        "tab/←/→ switch tab · ↑↓ scroll · esc close",
-        theme,
-    );
+    let block = modal_block("Help", "tab/←/→ switch tab · ↑↓ scroll · esc close", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -1098,9 +1131,7 @@ fn render_help_modal(
                     Span::styled(format!("  {dot} "), Style::default().fg(col)),
                     Span::styled(
                         pad_or_truncate(&item.key, 20),
-                        Style::default()
-                            .fg(theme.fg)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
                         truncate_chars(&item.value, w.saturating_sub(26)),
@@ -1127,7 +1158,13 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
     let lines = vec![
         Line::from(""),
         kv_line("Session ID", &state.session_id, 22, w, theme),
-        kv_line("Model", &format!("{} ({})", state.model_name, state.provider_name), 22, w, theme),
+        kv_line(
+            "Model",
+            &format!("{} ({})", state.model_name, state.provider_name),
+            22,
+            w,
+            theme,
+        ),
         kv_line("Effort", state.effort.as_str(), 22, w, theme),
         Line::from(Span::styled(
             format!("  {}", "─".repeat(w.saturating_sub(4))),
@@ -1135,10 +1172,34 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
         )),
         kv_line("Turns", &u.turn_count.to_string(), 22, w, theme),
         kv_line("Input tokens", &format_tokens(u.input_tokens), 22, w, theme),
-        kv_line("Output tokens", &format_tokens(u.output_tokens), 22, w, theme),
-        kv_line("Cache read tokens", &format_tokens(u.cache_read_tokens), 22, w, theme),
-        kv_line("Cache write tokens", &format_tokens(u.cache_write_tokens), 22, w, theme),
-        kv_line("Total tokens", &format_tokens(u.total_tokens()), 22, w, theme),
+        kv_line(
+            "Output tokens",
+            &format_tokens(u.output_tokens),
+            22,
+            w,
+            theme,
+        ),
+        kv_line(
+            "Cache read tokens",
+            &format_tokens(u.cache_read_tokens),
+            22,
+            w,
+            theme,
+        ),
+        kv_line(
+            "Cache write tokens",
+            &format_tokens(u.cache_write_tokens),
+            22,
+            w,
+            theme,
+        ),
+        kv_line(
+            "Total tokens",
+            &format_tokens(u.total_tokens()),
+            22,
+            w,
+            theme,
+        ),
         kv_line(
             "Estimated cost",
             &format!("${:.4} USD", u.cost_usd),
@@ -1274,7 +1335,8 @@ fn render_list_inspector(
 
     frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
 
-    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    let cursor_x =
+        chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
     Some((cursor_x, chunks[0].y))
 }
 
@@ -1412,7 +1474,10 @@ fn render_btw_overlay(
     let mut lines = vec![Line::from(vec![
         Span::styled("? ", Style::default().fg(theme.accent)),
         if question.is_empty() {
-            Span::styled("Ask a quick side question…", Style::default().fg(theme.fg_dim))
+            Span::styled(
+                "Ask a quick side question…",
+                Style::default().fg(theme.fg_dim),
+            )
         } else {
             Span::styled(question.to_string(), Style::default().fg(theme.fg))
         },
@@ -1467,7 +1532,11 @@ fn status_dot(status: ItemStatus, theme: &Theme) -> (&'static str, ratatui::styl
 }
 
 fn on_off(b: bool) -> String {
-    if b { "on".to_string() } else { "off".to_string() }
+    if b {
+        "on".to_string()
+    } else {
+        "off".to_string()
+    }
 }
 
 fn format_tokens(n: u64) -> String {

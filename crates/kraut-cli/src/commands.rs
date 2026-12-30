@@ -43,7 +43,11 @@ pub async fn handle_subcommand(
                     rec.pid,
                     name,
                     rec.started_at.format("%Y-%m-%d %H:%M"),
-                    rec.prompt.chars().take(48).collect::<String>().replace('\n', " ")
+                    rec.prompt
+                        .chars()
+                        .take(48)
+                        .collect::<String>()
+                        .replace('\n', " ")
                 );
             }
             Ok(())
@@ -220,7 +224,10 @@ pub async fn handle_subcommand(
                 rec.session_id,
                 mgr.read_logs(&rec.id, 40).unwrap_or_default()
             );
-            println!("To continue interactively: kraut --resume={}", rec.session_id);
+            println!(
+                "To continue interactively: kraut --resume={}",
+                rec.session_id
+            );
             Ok(())
         }
         Commands::Logs { id } => {
@@ -264,7 +271,10 @@ pub async fn handle_subcommand(
                     rec.model.as_deref(),
                     rec.worktree.as_deref(),
                 )?;
-                println!("Respawned {} -> {} (pid {})", rec.id, new_rec.id, new_rec.pid);
+                println!(
+                    "Respawned {} -> {} (pid {})",
+                    rec.id, new_rec.id, new_rec.pid
+                );
             }
             Ok(())
         }
@@ -323,7 +333,9 @@ pub async fn handle_subcommand(
         Commands::Daemon { command, .. } => {
             match command.as_ref() {
                 Some(DaemonCommands::Status) => {
-                    println!("Kraut Code daemon is not running (on-demand daemon not yet implemented).");
+                    println!(
+                        "Kraut Code daemon is not running (on-demand daemon not yet implemented)."
+                    );
                 }
                 _ => {
                     println!(
@@ -371,22 +383,14 @@ fn known_providers() -> Vec<(&'static str, &'static [&'static str], &'static str
             &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
             "https://generativelanguage.googleapis.com/v1beta/openai",
         ),
-        (
-            "groq",
-            &["GROQ_API_KEY"],
-            "https://api.groq.com/openai/v1",
-        ),
+        ("groq", &["GROQ_API_KEY"], "https://api.groq.com/openai/v1"),
         ("xai", &["XAI_API_KEY"], "https://api.x.ai/v1"),
         (
             "deepseek",
             &["DEEPSEEK_API_KEY"],
             "https://api.deepseek.com/v1",
         ),
-        (
-            "mistral",
-            &["MISTRAL_API_KEY"],
-            "https://api.mistral.ai/v1",
-        ),
+        ("mistral", &["MISTRAL_API_KEY"], "https://api.mistral.ai/v1"),
         ("ollama", &["OLLAMA_HOST"], "http://localhost:11434/v1"),
     ]
 }
@@ -443,12 +447,13 @@ fn cmd_doctor(
     }
     let detected_providers: Vec<&str> = known_providers()
         .into_iter()
-        .filter_map(|(name, vars, _)| {
-            detect_env_var(vars, settings).map(|_| name)
-        })
+        .filter_map(|(name, vars, _)| detect_env_var(vars, settings).map(|_| name))
         .collect();
     if !detected_providers.is_empty() {
-        println!("Detected provider env vars: {}", detected_providers.join(", "));
+        println!(
+            "Detected provider env vars: {}",
+            detected_providers.join(", ")
+        );
     }
     let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
     println!("MCP servers configured: {}", mcp.mcp_servers.len());
@@ -460,10 +465,7 @@ fn cmd_doctor(
 fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Result<()> {
     match command {
         None | Some(AuthCommands::Status { .. }) => {
-            let text_mode = matches!(
-                command,
-                Some(AuthCommands::Status { text: true, .. })
-            );
+            let text_mode = matches!(command, Some(AuthCommands::Status { text: true, .. }));
             let anthropic_ok = resolve_api_key(settings);
             let mut providers = serde_json::Map::new();
             for (name, vars, _) in known_providers() {
@@ -488,7 +490,10 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
             }
             if text_mode {
                 match &anthropic_ok {
-                    Ok(k) => println!("Authenticated (Anthropic key starts with {})", mask_key_prefix(k)),
+                    Ok(k) => println!(
+                        "Authenticated (Anthropic key starts with {})",
+                        mask_key_prefix(k)
+                    ),
                     Err(e) => println!("Anthropic not authenticated: {e}"),
                 }
                 for (name, vars, _) in known_providers() {
@@ -541,7 +546,9 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
                 println!("Store an API key for '{canonical}' in your OS keyring:");
             }
             println!("  kraut auth login --provider {canonical} --key <YOUR_KEY>");
-            println!("  • Or export ANTHROPIC_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / GEMINI_API_KEY");
+            println!(
+                "  • Or export ANTHROPIC_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / GEMINI_API_KEY"
+            );
             println!("  • Or save to ~/.config/kraut/key");
             Ok(())
         }
@@ -563,7 +570,11 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
     }
 }
 
-fn cmd_config(settings: &Settings, loaded_paths: &[PathBuf], only_paths: bool) -> anyhow::Result<()> {
+fn cmd_config(
+    settings: &Settings,
+    loaded_paths: &[PathBuf],
+    only_paths: bool,
+) -> anyhow::Result<()> {
     if only_paths {
         for p in loaded_paths {
             println!("{}", p.display());
@@ -737,9 +748,9 @@ fn cmd_mcp(command: Option<&McpCommands>, cwd: &Path, cli: &Cli) -> anyhow::Resu
                     url: command_or_url.clone(),
                     headers: parse_kv_pairs(header, ':')?,
                 },
-                other => anyhow::bail!(
-                    "unsupported transport '{other}' (expected: stdio, http, sse)"
-                ),
+                other => {
+                    anyhow::bail!("unsupported transport '{other}' (expected: stdio, http, sse)")
+                }
             };
             let path = mcp_scope_path(cwd, scope.as_deref())?;
             upsert_mcp_server(&path, name, &server_cfg)?;
@@ -766,8 +777,8 @@ fn cmd_mcp(command: Option<&McpCommands>, cwd: &Path, cli: &Cli) -> anyhow::Resu
             let Some(home) = dirs::home_dir() else {
                 anyhow::bail!("cannot resolve home directory");
             };
-            let desktop_cfg = home
-                .join("Library/Application Support/Claude/claude_desktop_config.json");
+            let desktop_cfg =
+                home.join("Library/Application Support/Claude/claude_desktop_config.json");
             if !desktop_cfg.is_file() {
                 anyhow::bail!(
                     "Claude Desktop config not found at {}",
@@ -975,7 +986,10 @@ fn cmd_purge(
         if dry_run {
             println!("Would delete {}", dir.display());
         } else if !yes && path.is_some() {
-            println!("Would delete {} (re-run with --yes to confirm)", dir.display());
+            println!(
+                "Would delete {} (re-run with --yes to confirm)",
+                dir.display()
+            );
         } else {
             std::fs::remove_dir_all(dir)?;
             println!("Deleted {}", dir.display());
@@ -1148,11 +1162,15 @@ fn cmd_plugin(command: &PluginCommands, _cwd: &Path, settings: &Settings) -> any
                 Ok(())
             }
             MarketplaceCommands::Add { source, .. } => {
-                println!("Plugin marketplace management is not yet implemented in Kraut Code (source: {source}).");
+                println!(
+                    "Plugin marketplace management is not yet implemented in Kraut Code (source: {source})."
+                );
                 Ok(())
             }
             MarketplaceCommands::Remove { name, .. } => {
-                println!("Plugin marketplace management is not yet implemented in Kraut Code (name: {name}).");
+                println!(
+                    "Plugin marketplace management is not yet implemented in Kraut Code (name: {name})."
+                );
                 Ok(())
             }
             MarketplaceCommands::Update { .. } => {
@@ -1161,7 +1179,9 @@ fn cmd_plugin(command: &PluginCommands, _cwd: &Path, settings: &Settings) -> any
             }
         },
         _ => {
-            println!("This `plugin` subcommand is not yet implemented in Kraut Code. Try `kraut plugin list` or `kraut plugin validate <path>`.");
+            println!(
+                "This `plugin` subcommand is not yet implemented in Kraut Code. Try `kraut plugin list` or `kraut plugin validate <path>`."
+            );
             Ok(())
         }
     }
@@ -1220,7 +1240,9 @@ fn cmd_providers(
         return Ok(());
     }
 
-    println!("Kraut Code Providers  (use `--model <prefix>:<model>` or `kraut providers info <id>`)\n");
+    println!(
+        "Kraut Code Providers  (use `--model <prefix>:<model>` or `kraut providers info <id>`)\n"
+    );
     for cat in [
         kraut_config::ProviderCategory::Frontier,
         kraut_config::ProviderCategory::Local,
@@ -1264,7 +1286,9 @@ fn cmd_providers(
     println!("  • Details & examples:  kraut providers info venice");
     println!("  • Store key securely:  kraut auth login --provider <id> --key <KEY>");
     println!("  • Filter private/EU:   kraut providers --category private");
-    println!("  • Custom endpoints:    ~/.kraut/providers.json  or  ~/.config/opencode/opencode.json");
+    println!(
+        "  • Custom endpoints:    ~/.kraut/providers.json  or  ~/.config/opencode/opencode.json"
+    );
     Ok(())
 }
 
@@ -1276,7 +1300,11 @@ fn cmd_provider_info(
 ) -> anyhow::Result<()> {
     let canonical = kraut_config::canonical_provider_id(raw_id);
     let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
-    let Some(p) = registry.list_providers().into_iter().find(|x| x.id == canonical) else {
+    let Some(p) = registry
+        .list_providers()
+        .into_iter()
+        .find(|x| x.id == canonical)
+    else {
         anyhow::bail!(
             "Unknown provider '{raw_id}'. Run `kraut providers` to list all supported providers."
         );
@@ -1408,7 +1436,10 @@ fn cmd_models(
         );
         return Ok(());
     }
-    println!("  {:<46} {:<24} {}", "MODEL", "PRICE (in/out per 1M)", "HARNESS");
+    println!(
+        "  {:<46} {:<24} {}",
+        "MODEL", "PRICE (in/out per 1M)", "HARNESS"
+    );
     for item in items {
         let id = item["id"].as_str().unwrap_or("");
         let ok = if item["configured"].as_bool().unwrap_or(false) {
@@ -1434,7 +1465,6 @@ fn cmd_models(
     }
     Ok(())
 }
-
 
 fn cmd_backup(
     repo: &str,
@@ -1472,13 +1502,8 @@ fn cmd_backup(
         anyhow::bail!("No matching sessions found to back up.");
     }
 
-    let report = kraut_core::backup_sessions_to_git(
-        git_host.host,
-        repo,
-        &sessions,
-        delete_local,
-        dry_run,
-    )?;
+    let report =
+        kraut_core::backup_sessions_to_git(git_host.host, repo, &sessions, delete_local, dry_run)?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -1513,7 +1538,9 @@ fn cmd_archive(
     let mut sessions = kraut_core::scan_all_sessions();
     if let Some(src) = source_filter {
         let needle = src.trim().to_ascii_lowercase();
-        sessions.retain(|s| s.source.slug() == needle || s.source.label().to_ascii_lowercase().contains(&needle));
+        sessions.retain(|s| {
+            s.source.slug() == needle || s.source.label().to_ascii_lowercase().contains(&needle)
+        });
     }
     if let Some(pref) = id_prefix {
         sessions.retain(|s| s.id.starts_with(pref));
@@ -1522,7 +1549,10 @@ fn cmd_archive(
 
     if list_only {
         if as_json {
-            println!("{}", serde_json::to_string_pretty(&json!({ "overview": ov, "sessions": sessions }))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "overview": ov, "sessions": sessions }))?
+            );
             return Ok(());
         }
         println!(
@@ -1531,7 +1561,10 @@ fn cmd_archive(
             kraut_core::format_bytes(ov.total_bytes)
         );
         for (src, (count, bytes)) in &ov.by_source {
-            println!("  {src:<16} {:>10}  ({count})", kraut_core::format_bytes(*bytes));
+            println!(
+                "  {src:<16} {:>10}  ({count})",
+                kraut_core::format_bytes(*bytes)
+            );
         }
         println!("\nLargest sessions:");
         let mut by_size = sessions.clone();
@@ -1593,7 +1626,13 @@ async fn cmd_engine(cmd: &EngineCommands) -> anyhow::Result<()> {
             if !local_models.is_empty() {
                 println!("Discovered local models ({}):", local_models.len());
                 for m in local_models.iter().take(12) {
-                    println!("  • [{}] {} ({}) -> {}", m.source, m.id, m.kind, m.path.display());
+                    println!(
+                        "  • [{}] {} ({}) -> {}",
+                        m.source,
+                        m.id,
+                        m.kind,
+                        m.path.display()
+                    );
                 }
             }
             match kraut_core::server_status() {

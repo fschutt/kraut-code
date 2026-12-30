@@ -1,4 +1,6 @@
-use super::{ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame};
+use super::{
+    ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame,
+};
 use crate::types::{ContentBlock, Message, Role, Usage};
 use futures::StreamExt;
 use kraut_config::EffortLevel;
@@ -27,7 +29,8 @@ impl OpenAiCompatProvider {
         let provider_id = provider_id.into();
         let endpoint_url = normalize_chat_completions_url(base_url.as_ref());
         let is_azure_host = provider_id == "azure"
-            && (endpoint_url.contains(".openai.azure.com") || endpoint_url.contains("api-version="));
+            && (endpoint_url.contains(".openai.azure.com")
+                || endpoint_url.contains("api-version="));
         let use_azure_key_header = match bearer_auth_override {
             Some(true) => false,
             Some(false) => is_azure_host,
@@ -166,7 +169,8 @@ pub fn build_openai_messages(system: &str, messages: &[Message]) -> Vec<Value> {
                             }
                         }
                         ContentBlock::ToolUse { id, name, input } => {
-                            let arguments = serde_json::to_string(input).unwrap_or_else(|_| "{}".to_string());
+                            let arguments =
+                                serde_json::to_string(input).unwrap_or_else(|_| "{}".to_string());
                             tool_calls.push(json!({
                                 "id": id,
                                 "type": "function",
@@ -232,7 +236,8 @@ pub fn build_openai_tools(tools: &[Value]) -> Vec<Value> {
     tools
         .iter()
         .map(|t| {
-            if t.get("type").and_then(Value::as_str) == Some("function") && t.get("function").is_some()
+            if t.get("type").and_then(Value::as_str) == Some("function")
+                && t.get("function").is_some()
             {
                 return t.clone();
             }
@@ -265,7 +270,10 @@ pub fn build_openai_body(provider_id: &str, req: &StreamRequest<'_>) -> Value {
             || req.model.to_ascii_lowercase().contains("gemini"))
         && let Some(sys) = messages.first_mut()
         && sys.get("role").and_then(Value::as_str) == Some("system")
-        && let Some(text) = sys.get("content").and_then(Value::as_str).map(str::to_string)
+        && let Some(text) = sys
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::to_string)
     {
         sys["content"] = json!([
             {
@@ -432,7 +440,11 @@ where
         }
     }
 
-    if let Some(choice) = val.get("choices").and_then(Value::as_array).and_then(|c| c.first()) {
+    if let Some(choice) = val
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+    {
         if let Some(fr) = choice.get("finish_reason").and_then(Value::as_str) {
             let normalized = match fr {
                 "tool_calls" | "function_call" => "tool_use",
@@ -464,7 +476,10 @@ where
 
             if let Some(tool_calls) = delta.get("tool_calls").and_then(Value::as_array) {
                 for (pos, tc) in tool_calls.iter().enumerate() {
-                    let idx = tc.get("index").and_then(Value::as_u64).unwrap_or(pos as u64) as usize;
+                    let idx = tc
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(pos as u64) as usize;
                     let entry = state.tool_calls.entry(idx).or_default();
                     if let Some(id) = tc.get("id").and_then(Value::as_str)
                         && !id.is_empty()

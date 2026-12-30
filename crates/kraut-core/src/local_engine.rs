@@ -574,8 +574,8 @@ pub fn detect_hardware() -> HardwareInfo {
     let llama_server_path = find_executable("llama-server", &llama_extras);
 
     let managed_mlx = venv_mlx_server_path(&venv_dir(&runtime_dir()));
-    let unsloth_mlx = dirs::home_dir()
-        .map(|h| venv_mlx_server_path(&h.join(".unsloth/studio/unsloth_studio")));
+    let unsloth_mlx =
+        dirs::home_dir().map(|h| venv_mlx_server_path(&h.join(".unsloth/studio/unsloth_studio")));
     let mlx_server_path = if managed_mlx.is_file() {
         Some(managed_mlx)
     } else if let Some(p) = unsloth_mlx.filter(|p| p.is_file()) {
@@ -1457,7 +1457,10 @@ pub fn discover_local_models() -> Vec<DiscoveredLocalModel> {
             "unsloth",
             home.join(".unsloth").join("studio").join("models"),
         ),
-        ("hf-cache", home.join(".cache").join("huggingface").join("hub")),
+        (
+            "hf-cache",
+            home.join(".cache").join("huggingface").join("hub"),
+        ),
         ("lmstudio", home.join(".lmstudio").join("models")),
     ];
 
@@ -1500,7 +1503,10 @@ fn scan_local_model_dir(
                 kind: "gguf".to_string(),
             });
         } else if p.is_dir() {
-            if matches!(name.as_str(), "venv" | "lib" | "bin" | "node_modules" | ".git" | "cache") {
+            if matches!(
+                name.as_str(),
+                "venv" | "lib" | "bin" | "node_modules" | ".git" | "cache"
+            ) {
                 continue;
             }
             if source == "hf-cache" && name.starts_with("models--") {
@@ -1601,7 +1607,10 @@ where
     if let Some(existing) = server_status()
         && existing.model == model_label
         && client
-            .get(format!("{}/models", existing.base_url.trim_end_matches('/')))
+            .get(format!(
+                "{}/models",
+                existing.base_url.trim_end_matches('/')
+            ))
             .send()
             .await
             .is_ok_and(|r| r.status().is_success())
@@ -1795,12 +1804,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let gguf = dir.join("demo.gguf");
         std::fs::write(&gguf, b"GGUF").unwrap();
-        assert_eq!(resolve_local_model_path(&gguf.display().to_string()), Some(gguf));
+        assert_eq!(
+            resolve_local_model_path(&gguf.display().to_string()),
+            Some(gguf)
+        );
 
         let hf_dir = dir.join("my-model");
         std::fs::create_dir_all(&hf_dir).unwrap();
         std::fs::write(hf_dir.join("config.json"), b"{}").unwrap();
-        assert_eq!(resolve_local_model_path(&hf_dir.display().to_string()), Some(hf_dir));
+        assert_eq!(
+            resolve_local_model_path(&hf_dir.display().to_string()),
+            Some(hf_dir)
+        );
 
         assert!(resolve_local_model_path("ant:opus").is_none());
         let _ = std::fs::remove_dir_all(&dir);

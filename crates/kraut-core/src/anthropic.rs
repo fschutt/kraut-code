@@ -247,7 +247,10 @@ where
             }
         }
         "content_block_start" => {
-            let idx = val.get("index").and_then(Value::as_u64).unwrap_or(blocks.len() as u64) as usize;
+            let idx = val
+                .get("index")
+                .and_then(Value::as_u64)
+                .unwrap_or(blocks.len() as u64) as usize;
             let cb = val.get("content_block").unwrap_or(&Value::Null);
             let builder = match cb.get("type").and_then(Value::as_str).unwrap_or("") {
                 "thinking" => BlockBuilder::Thinking {
@@ -255,7 +258,11 @@ where
                     signature: None,
                 },
                 "tool_use" => BlockBuilder::ToolUse {
-                    id: cb.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    id: cb
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
                     name: cb
                         .get("name")
                         .and_then(Value::as_str)
@@ -274,7 +281,10 @@ where
             let idx = val.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
             let delta = val.get("delta").unwrap_or(&Value::Null);
             if let Some(block) = blocks.get_mut(idx) {
-                match (delta.get("type").and_then(Value::as_str).unwrap_or(""), block) {
+                match (
+                    delta.get("type").and_then(Value::as_str).unwrap_or(""),
+                    block,
+                ) {
                     ("text_delta", BlockBuilder::Text(t)) => {
                         if let Some(s) = delta.get("text").and_then(Value::as_str) {
                             t.push_str(s);

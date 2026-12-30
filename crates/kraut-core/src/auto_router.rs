@@ -570,10 +570,8 @@ pub fn select_from_pool_with_complexity(
     override_effort: Option<EffortLevel>,
     source_note: &str,
 ) -> AutoRouteDecision {
-    let mut ranked: Vec<(&String, ModelRanking)> = candidates
-        .iter()
-        .map(|c| (c, rank_model(c)))
-        .collect();
+    let mut ranked: Vec<(&String, ModelRanking)> =
+        candidates.iter().map(|c| (c, rank_model(c))).collect();
     ranked.sort_by(|a, b| b.1.strength_score().cmp(&a.1.strength_score()));
 
     let (chosen, default_effort, reason) = match complexity {
@@ -664,7 +662,12 @@ pub fn select_from_pool(candidates: &[String], prompt: &str) -> AutoRouteDecisio
 pub fn format_rankings_table() -> String {
     let mut rows: Vec<&ModelRanking> = MODEL_RANKINGS
         .iter()
-        .filter(|r| !matches!(r.pattern, "opus" | "sonnet" | "haiku" | "fable" | "glm-5.3" | "deepseek-reasoner"))
+        .filter(|r| {
+            !matches!(
+                r.pattern,
+                "opus" | "sonnet" | "haiku" | "fable" | "glm-5.3" | "deepseek-reasoner"
+            )
+        })
         .collect();
     rows.sort_by(|a, b| b.strength_score().cmp(&a.strength_score()));
 
@@ -679,7 +682,9 @@ pub fn format_rankings_table() -> String {
         ));
     }
     out.push_str("\nUsage: kraut --model ant:auto:opus,sonnet,haiku\n");
-    out.push_str("Rule:  Security, audit, auth, crypto & review tasks ALWAYS pick the strongest model.\n");
+    out.push_str(
+        "Rule:  Security, audit, auth, crypto & review tasks ALWAYS pick the strongest model.\n",
+    );
     out
 }
 
@@ -745,7 +750,10 @@ mod tests {
         assert_eq!(simple.chosen_spec, "ant:haiku");
         assert_eq!(simple.effort, EffortLevel::Low);
 
-        let medium = select_from_pool(&pool, "Please add a helper function that formats dates in ISO 8601 and handles UTC offsets cleanly in utils.rs without touching other files.");
+        let medium = select_from_pool(
+            &pool,
+            "Please add a helper function that formats dates in ISO 8601 and handles UTC offsets cleanly in utils.rs without touching other files.",
+        );
         assert_eq!(medium.complexity, TaskComplexity::Medium);
         assert_eq!(medium.chosen_spec, "ant:sonnet");
         assert_eq!(medium.effort, EffortLevel::Medium);

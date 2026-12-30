@@ -89,15 +89,18 @@ impl ProviderRegistry {
     pub fn default_model_for(&self, provider_id: &str) -> Option<String> {
         let canonical = canonical_provider_id(provider_id);
         if let Some(cfg) = self.providers_file.get(&canonical) {
-            if let Some(m) = cfg.default_model.as_deref().filter(|s| !s.trim().is_empty()) {
+            if let Some(m) = cfg
+                .default_model
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
                 return Some(m.to_string());
             }
             if let Some(m) = cfg.models.first() {
                 return Some(m.clone());
             }
         }
-        builtin_provider(&canonical)
-            .and_then(|d| d.sample_models.first().map(|s| (*s).to_string()))
+        builtin_provider(&canonical).and_then(|d| d.sample_models.first().map(|s| (*s).to_string()))
     }
 
     /// List all built-in and custom providers along with configuration status.
@@ -224,9 +227,8 @@ impl ProviderRegistry {
             .and_then(|c| c.base_url.clone())
             .or_else(|| desc.map(|d| d.default_base_url.to_string()));
 
-        let headers: BTreeMap<String, String> = custom_cfg
-            .map(|c| c.headers.clone())
-            .unwrap_or_default();
+        let headers: BTreeMap<String, String> =
+            custom_cfg.map(|c| c.headers.clone()).unwrap_or_default();
 
         let key = resolve_provider_key(desc, custom_cfg, &self.settings);
 

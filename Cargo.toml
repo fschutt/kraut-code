@@ -5,6 +5,7 @@ members = [
     "crates/kraut-core",
     "crates/kraut-cli",
 ]
+exclude = ["crates/kraut-gui"]
 # `crates/kraut-gui` is kept as an independent manifest so CLI builds/tests never
 # have to clone or compile Azul unless explicitly requested:
 #   cargo build --release --manifest-path crates/kraut-gui/Cargo.toml

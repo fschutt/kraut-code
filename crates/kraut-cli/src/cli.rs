@@ -1606,9 +1606,7 @@ pub struct RemoteControlArgs {
 #[derive(Debug, Subcommand)]
 pub enum DaemonCommands {
     /// Run the supervisor in the foreground
-    Run {
-        json_path: Option<PathBuf>,
-    },
+    Run { json_path: Option<PathBuf> },
     /// Show daemon pid, version, uptime
     Status,
     /// Tail the daemon log
@@ -1779,8 +1777,7 @@ mod tests {
         let cli_upgrade = Cli::try_parse_from(["kraut", "upgrade"]).expect("parse upgrade failed");
         assert!(matches!(cli_upgrade.command, Some(Commands::Update)));
 
-        let cli_rc =
-            Cli::try_parse_from(["kraut", "rc", "-v", "-c"]).expect("parse rc failed");
+        let cli_rc = Cli::try_parse_from(["kraut", "rc", "-v", "-c"]).expect("parse rc failed");
         assert!(matches!(cli_rc.command, Some(Commands::RemoteControl(_))));
 
         let cli_daemon =

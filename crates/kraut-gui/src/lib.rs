@@ -62,7 +62,11 @@ impl AppState {
     fn refresh(&mut self) {
         self.sessions = scan_all_sessions();
         self.overview = compute_disk_overview(&self.sessions);
-        self.selected_idx = if self.sessions.is_empty() { None } else { Some(0) };
+        self.selected_idx = if self.sessions.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
         self.preview_text = self
             .selected_idx
             .and_then(|i| self.sessions.get(i))
@@ -319,10 +323,18 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     let f_items: [(&str, Option<SessionSource>, CallbackType); 6] = [
         ("All", None, on_filter_all),
         ("Claude", Some(SessionSource::ClaudeCode), on_filter_claude),
-        ("AGY", Some(SessionSource::Antigravity), on_filter_antigravity),
+        (
+            "AGY",
+            Some(SessionSource::Antigravity),
+            on_filter_antigravity,
+        ),
         ("Gemini", Some(SessionSource::GeminiCli), on_filter_gemini),
         ("Codex", Some(SessionSource::Codex), on_filter_codex),
-        ("OpenCode", Some(SessionSource::OpenCode), on_filter_opencode),
+        (
+            "OpenCode",
+            Some(SessionSource::OpenCode),
+            on_filter_opencode,
+        ),
     ];
     for (lbl, src, cb) in f_items {
         let active = state.filter == src;
@@ -457,9 +469,8 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
         let mut hdr = Dom::create_div();
         hdr.set_css("padding: 10px 16px; border-bottom: 1px solid #1e2b21;");
-        let mut h_title = Dom::create_p_with_text(
-            format!("{} — {}", sel.source.label(), sel.title).as_str(),
-        );
+        let mut h_title =
+            Dom::create_p_with_text(format!("{} — {}", sel.source.label(), sel.title).as_str());
         h_title.set_css("font-size: 13px; font-weight: bold; color: #f0f8f0; margin: 0 0 2px 0;");
         hdr.add_child(h_title);
         let mut h_meta = Dom::create_p_with_text(

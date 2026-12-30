@@ -56,7 +56,8 @@ impl ModelUsageTotals {
     }
 
     fn cache_tokens(&self) -> u64 {
-        self.cache_read_tokens.saturating_add(self.cache_write_tokens)
+        self.cache_read_tokens
+            .saturating_add(self.cache_write_tokens)
     }
 }
 
@@ -232,7 +233,7 @@ fn sort_totals_desc(rows: &mut [ModelUsageTotals]) {
 
 fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
     if summary.total_turns == 0 {
-        return format!("No usage recorded yet.\nLog: {}", path.display());
+        return format!("No usage recorded yet.\nLog: {}\n", path.display());
     }
 
     let all_time_tokens = summary
@@ -358,7 +359,8 @@ mod tests {
 
     impl TempDirGuard {
         fn new(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("kraut-usage-test-{label}-{}", Uuid::new_v4()));
+            let dir =
+                std::env::temp_dir().join(format!("kraut-usage-test-{label}-{}", Uuid::new_v4()));
             std::fs::create_dir_all(&dir).expect("create temp test dir");
             Self(dir)
         }
@@ -420,7 +422,17 @@ mod tests {
 
         let t1 = Utc.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap();
         let t2 = Utc.with_ymd_and_hms(2026, 12, 30, 11, 0, 0).unwrap();
-        let r1 = make_record(t1, "s1", "anthropic", "claude-sonnet-4", 100, 50, 20, 10, 0.01);
+        let r1 = make_record(
+            t1,
+            "s1",
+            "anthropic",
+            "claude-sonnet-4",
+            100,
+            50,
+            20,
+            10,
+            0.01,
+        );
         let r2 = make_record(t2, "s2", "openai", "gpt-5", 200, 80, 0, 0, 0.02);
 
         log.record(&r1).expect("record first");
@@ -576,7 +588,10 @@ mod tests {
             .map(|r| (r.provider.as_str(), r.model.as_str(), r.turns, r.cost_usd))
             .collect();
         assert_eq!(model_order.len(), 5);
-        assert_eq!((model_order[0].0, model_order[0].1, model_order[0].2), ("anthropic", "opus", 2));
+        assert_eq!(
+            (model_order[0].0, model_order[0].1, model_order[0].2),
+            ("anthropic", "opus", 2)
+        );
         assert_close(model_order[0].3, 0.75);
         assert_eq!((model_order[1].0, model_order[1].1), ("openai", "gpt-5"));
         assert_close(model_order[1].3, 0.40);
@@ -640,8 +655,10 @@ mod tests {
         let log = UsageLog::with_path(path);
 
         let now = Utc::now();
-        log.record(&make_record(now, "a", "openai", "gpt-5", 100, 50, 0, 0, 0.25))
-            .unwrap();
+        log.record(&make_record(
+            now, "a", "openai", "gpt-5", 100, 50, 0, 0, 0.25,
+        ))
+        .unwrap();
         log.record(&make_record(
             now - Duration::days(10),
             "b",

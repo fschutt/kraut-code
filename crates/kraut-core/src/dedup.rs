@@ -40,7 +40,10 @@ impl ReadDedupCache {
     ) -> Option<String> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let meta = std::fs::metadata(&canonical).ok();
-        let size = meta.as_ref().map(|m| m.len()).unwrap_or(output.len() as u64);
+        let size = meta
+            .as_ref()
+            .map(|m| m.len())
+            .unwrap_or(output.len() as u64);
         let mtime = meta.and_then(|m| m.modified().ok());
         let content_hash = fnv1a_64(output.as_bytes());
         let lines = output.lines().count();
@@ -113,7 +116,11 @@ mod tests {
         std::fs::write(&tmp, "hello\nworld\n").unwrap();
 
         let mut cache = ReadDedupCache::new();
-        assert!(cache.check_or_record(&tmp, 1, 100, "1\thello\n2\tworld").is_none());
+        assert!(
+            cache
+                .check_or_record(&tmp, 1, 100, "1\thello\n2\tworld")
+                .is_none()
+        );
         let stub = cache.check_or_record(&tmp, 1, 100, "1\thello\n2\tworld");
         assert!(stub.is_some());
         assert!(stub.unwrap().contains("Unchanged since earlier Read"));
@@ -123,11 +130,19 @@ mod tests {
 
         // Invalidate simulates Edit/Write.
         cache.invalidate_path(&tmp);
-        assert!(cache.check_or_record(&tmp, 1, 100, "1\thello\n2\tworld").is_none());
+        assert!(
+            cache
+                .check_or_record(&tmp, 1, 100, "1\thello\n2\tworld")
+                .is_none()
+        );
 
         // Content change also misses.
         std::fs::write(&tmp, "hello\nchanged\n").unwrap();
-        assert!(cache.check_or_record(&tmp, 1, 100, "1\thello\n2\tchanged").is_none());
+        assert!(
+            cache
+                .check_or_record(&tmp, 1, 100, "1\thello\n2\tchanged")
+                .is_none()
+        );
 
         let _ = std::fs::remove_file(&tmp);
     }

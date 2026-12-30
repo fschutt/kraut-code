@@ -177,7 +177,12 @@ pub async fn execute_tool(
     }
 }
 
-fn resolve_path(raw: &str, cwd: &Path, allowed_dirs: &[PathBuf], restricted: bool) -> Result<PathBuf, String> {
+fn resolve_path(
+    raw: &str,
+    cwd: &Path,
+    allowed_dirs: &[PathBuf],
+    restricted: bool,
+) -> Result<PathBuf, String> {
     let p = Path::new(raw);
     let abs = if p.is_absolute() {
         p.to_path_buf()
@@ -247,10 +252,7 @@ async fn tool_read(
         .and_then(Value::as_u64)
         .unwrap_or(1)
         .max(1) as usize;
-    let limit = input
-        .get("limit")
-        .and_then(Value::as_u64)
-        .unwrap_or(2000) as usize;
+    let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(2000) as usize;
     let lines: Vec<String> = content
         .lines()
         .enumerate()
@@ -625,6 +627,9 @@ fn make_diff(path: &Path, old: &str, new: &str) -> String {
     TextDiff::from_lines(old, new)
         .unified_diff()
         .context_radius(2)
-        .header(&format!("a/{}", path.display()), &format!("b/{}", path.display()))
+        .header(
+            &format!("a/{}", path.display()),
+            &format!("b/{}", path.display()),
+        )
         .to_string()
 }

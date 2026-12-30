@@ -170,7 +170,9 @@ impl CheckpointManager {
             .position(|c| c.id == id_or_turn)
             .or_else(|| {
                 let turn_num = id_or_turn.parse::<usize>().ok()?;
-                self.checkpoints.iter().position(|c| c.turn_index == turn_num)
+                self.checkpoints
+                    .iter()
+                    .position(|c| c.turn_index == turn_num)
             })
             .ok_or_else(|| {
                 io::Error::new(
@@ -244,9 +246,12 @@ impl CheckpointManager {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         self.session_id = payload.session_id;
         self.checkpoints = payload.checkpoints;
-        self.next_turn_index = payload
-            .next_turn_index
-            .max(self.checkpoints.last().map(|c| c.turn_index + 1).unwrap_or(1));
+        self.next_turn_index = payload.next_turn_index.max(
+            self.checkpoints
+                .last()
+                .map(|c| c.turn_index + 1)
+                .unwrap_or(1),
+        );
         self.active_turn = None;
         Ok(())
     }

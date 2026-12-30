@@ -115,10 +115,16 @@ pub fn scan_all_sessions() -> Vec<UnifiedSession> {
     };
     let mut out = Vec::new();
     scan_claude_projects(&home.join(".claude").join("projects"), &mut out);
-    scan_antigravity(&home.join(".gemini").join("antigravity").join("brain"), &mut out);
+    scan_antigravity(
+        &home.join(".gemini").join("antigravity").join("brain"),
+        &mut out,
+    );
     scan_gemini_cli(&home.join(".gemini").join("tmp"), &mut out);
     scan_codex(&home.join(".codex").join("sessions"), &mut out);
-    scan_opencode(&home.join(".local").join("share").join("opencode"), &mut out);
+    scan_opencode(
+        &home.join(".local").join("share").join("opencode"),
+        &mut out,
+    );
 
     // Largest or newest first? Newest first in sidebar feels natural; disk overview sorts by size.
     out.sort_by(|a, b| b.modified.cmp(&a.modified));
@@ -320,13 +326,18 @@ fn extract_jsonl_preview(path: &Path) -> Option<String> {
                     if let Some(s) = c.as_str() {
                         Some(s.to_string())
                     } else if let Some(arr) = c.as_array() {
-                        arr.iter()
-                            .find_map(|b| b.get("text").and_then(|t| t.as_str()).map(str::to_string))
+                        arr.iter().find_map(|b| {
+                            b.get("text").and_then(|t| t.as_str()).map(str::to_string)
+                        })
                     } else {
                         None
                     }
                 })
-                .or_else(|| val.get("content").and_then(|c| c.as_str()).map(str::to_string));
+                .or_else(|| {
+                    val.get("content")
+                        .and_then(|c| c.as_str())
+                        .map(str::to_string)
+                });
             if let Some(t) = text {
                 let clean: String = t.trim().replace('\n', " ").chars().take(64).collect();
                 if !clean.is_empty() {
@@ -404,7 +415,11 @@ pub fn read_session_preview(session: &UnifiedSession, max_chars: usize) -> Strin
                         })
                     })
                 })
-                .or_else(|| val.get("content").and_then(|c| c.as_str()).map(str::to_string))
+                .or_else(|| {
+                    val.get("content")
+                        .and_then(|c| c.as_str())
+                        .map(str::to_string)
+                })
                 .unwrap_or_default();
             if !body.trim().is_empty() {
                 out.push_str(&format!("[{role}] {}\n\n", body.trim()));
@@ -597,7 +612,9 @@ fn add_jsonl_extracting_media(
 
     for line_res in reader.lines() {
         let line = line_res?;
-        if line.contains("base64") && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&line) {
+        if line.contains("base64")
+            && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&line)
+        {
             extract_images_in_value(&mut val, seen_media, &mut pending_media, stats);
             rewritten.push_str(&serde_json::to_string(&val)?);
         } else {
@@ -660,8 +677,9 @@ fn extract_images_in_value(
                         pending_media.push((media_path.clone(), decoded));
                     } else {
                         stats.duplicate_images_deduped += 1;
-                        stats.base64_bytes_saved =
-                            stats.base64_bytes_saved.saturating_add(decoded.len() as u64);
+                        stats.base64_bytes_saved = stats
+                            .base64_bytes_saved
+                            .saturating_add(decoded.len() as u64);
                     }
                     map.insert("type".into(), serde_json::json!("image_ref"));
                     map.insert(

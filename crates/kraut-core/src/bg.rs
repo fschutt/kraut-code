@@ -203,13 +203,11 @@ impl BgManager {
         {
             return Some(prefix_id.clone());
         }
-        records
-            .into_iter()
-            .find(|r| {
-                r.name
-                    .as_deref()
-                    .is_some_and(|n| n.to_ascii_lowercase().contains(&needle_lower))
-            })
+        records.into_iter().find(|r| {
+            r.name
+                .as_deref()
+                .is_some_and(|n| n.to_ascii_lowercase().contains(&needle_lower))
+        })
     }
 
     /// Reads logs for the matching background agent. Passing `tail_lines == 0` returns the full file.
@@ -478,7 +476,10 @@ mod tests {
         assert_eq!(manager.find(&rec.id).map(|r| r.id), Some(rec.id.clone()));
         assert_eq!(manager.find(short_id).map(|r| r.id), Some(rec.id.clone()));
         assert_eq!(manager.find("worker").map(|r| r.id), Some(rec.id.clone()));
-        assert_eq!(manager.find("DEMO-WORKER").map(|r| r.id), Some(rec.id.clone()));
+        assert_eq!(
+            manager.find("DEMO-WORKER").map(|r| r.id),
+            Some(rec.id.clone())
+        );
         assert!(manager.find("nonexistent").is_none());
 
         wait_for_log_contains(&manager, &rec.id, "line3", Duration::from_secs(3));
@@ -505,7 +506,9 @@ mod tests {
         }
         assert!(exited, "expected short process to transition to Exited");
 
-        let removed = manager.remove("worker", false).expect("remove exited agent");
+        let removed = manager
+            .remove("worker", false)
+            .expect("remove exited agent");
         assert_eq!(removed.id, rec.id);
         assert!(!dir.join(format!("{}.json", rec.id)).exists());
         assert!(!rec.log_path.exists());
@@ -551,7 +554,9 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].status, BgStatus::Stopped);
 
-        let removed = manager.remove(&rec.id, false).expect("remove stopped agent");
+        let removed = manager
+            .remove(&rec.id, false)
+            .expect("remove stopped agent");
         assert_eq!(removed.id, rec.id);
         assert!(manager.list().is_empty());
 

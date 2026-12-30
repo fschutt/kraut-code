@@ -307,15 +307,17 @@ impl Settings {
                     source,
                 })?;
                 loaded_paths.push(p.clone());
-                serde_json::from_str(&text).map_err(|source| ConfigError::Json { path: p, source })?
+                serde_json::from_str(&text)
+                    .map_err(|source| ConfigError::Json { path: p, source })?
             };
             deep_merge(&mut merged, val);
         }
 
-        let settings: Settings = serde_json::from_value(merged).map_err(|source| ConfigError::Json {
-            path: PathBuf::from("<merged-settings>"),
-            source,
-        })?;
+        let settings: Settings =
+            serde_json::from_value(merged).map_err(|source| ConfigError::Json {
+                path: PathBuf::from("<merged-settings>"),
+                source,
+            })?;
         Ok((settings, loaded_paths))
     }
 
@@ -558,7 +560,10 @@ mod tests {
         deep_merge(&mut base, overlay);
         assert_eq!(base["model"], "opus");
         assert_eq!(base["customClaudeKey"], true);
-        assert_eq!(base["permissions"]["allow"], serde_json::json!(["Read", "Edit"]));
+        assert_eq!(
+            base["permissions"]["allow"],
+            serde_json::json!(["Read", "Edit"])
+        );
         assert_eq!(
             base["permissions"]["deny"],
             serde_json::json!(["Bash(rm -rf *)"])

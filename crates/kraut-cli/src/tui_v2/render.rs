@@ -211,10 +211,7 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(
-                    " · {} · {} · focus",
-                    state.model_name, state.provider_name
-                ),
+                format!(" · {} · {} · focus", state.model_name, state.provider_name),
                 Style::default().fg(theme.fg_dim),
             ),
         ]);
@@ -227,9 +224,7 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
             Span::raw("  "),
             Span::styled(
                 state.app_name.clone(),
-                Style::default()
-                    .fg(theme.fg)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!(" v{}", state.app_version),
@@ -238,7 +233,10 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
         ]),
         Line::from(vec![
             Span::raw("  "),
-            Span::styled(state.model_name.clone(), Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                state.model_name.clone(),
+                Style::default().fg(theme.fg_muted),
+            ),
             Span::styled(" with ", Style::default().fg(theme.fg_dim)),
             Span::styled(
                 format!("{} effort", state.effort),
@@ -279,9 +277,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                             ),
                             Span::styled(
                                 (*line).to_string(),
-                                Style::default()
-                                    .fg(theme.fg)
-                                    .add_modifier(Modifier::BOLD),
+                                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
                             ),
                         ]));
                     } else {
@@ -358,9 +354,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                     Span::styled(format!("  {dot} "), Style::default().fg(dot_color)),
                     Span::styled(
                         header,
-                        Style::default()
-                            .fg(theme.fg)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
                     ),
                 ]));
 
@@ -395,7 +389,10 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                     }
                     if diff.len() > max_diff {
                         lines.push(Line::from(Span::styled(
-                            format!("    … +{} more diff lines (/diff to view all)", diff.len() - max_diff),
+                            format!(
+                                "    … +{} more diff lines (/diff to view all)",
+                                diff.len() - max_diff
+                            ),
                             Style::default().fg(theme.fg_dim),
                         )));
                     }
@@ -430,10 +427,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
 
     if state.busy {
         let sp = SPINNER_FRAMES[state.tick % SPINNER_FRAMES.len()];
-        let label = state
-            .status_message
-            .as_deref()
-            .unwrap_or("Thinking…");
+        let label = state.status_message.as_deref().unwrap_or("Thinking…");
         lines.push(Line::from(vec![
             Span::styled(format!("  {sp} "), Style::default().fg(theme.accent)),
             Span::styled(
@@ -453,11 +447,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
         .iter()
         .map(|l| {
             let w = l.width();
-            if w == 0 {
-                1
-            } else {
-                w.div_ceil(wrap_w)
-            }
+            if w == 0 { 1 } else { w.div_ceil(wrap_w) }
         })
         .sum();
 
@@ -491,10 +481,7 @@ fn render_markdown_light(text: &str, theme: &Theme, out: &mut Vec<Line<'static>>
             if in_code_block && !lang.is_empty() {
                 out.push(Line::from(vec![
                     Span::raw("  "),
-                    Span::styled(
-                        format!("┌ {lang}"),
-                        Style::default().fg(theme.fg_dim),
-                    ),
+                    Span::styled(format!("┌ {lang}"), Style::default().fg(theme.fg_dim)),
                 ]));
             } else {
                 let marker = if in_code_block { "┌" } else { "└" };
@@ -533,8 +520,14 @@ fn render_markdown_light(text: &str, theme: &Theme, out: &mut Vec<Line<'static>>
         }
 
         let mut spans: Vec<Span<'static>> = vec![Span::raw("  ")];
-        let content = if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-            spans.push(Span::styled("• ", Style::default().fg(theme.accent_secondary)));
+        let content = if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            spans.push(Span::styled(
+                "• ",
+                Style::default().fg(theme.accent_secondary),
+            ));
             rest
         } else {
             raw_line
@@ -581,10 +574,7 @@ fn parse_inline_markdown(line: &str, theme: &Theme, spans: &mut Vec<Span<'static
             if let Some(rel) = find_double_star(&chars[i + 2..]) {
                 flush(&mut buf, spans, base_style);
                 let bold: String = chars[i + 2..i + 2 + rel].iter().collect();
-                spans.push(Span::styled(
-                    bold,
-                    base_style.add_modifier(Modifier::BOLD),
-                ));
+                spans.push(Span::styled(bold, base_style.add_modifier(Modifier::BOLD)));
                 i = i + 4 + rel;
                 continue;
             }
@@ -652,7 +642,10 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Them
         effort_str.to_string(),
         Style::default().fg(theme.fg_muted),
     ));
-    spans.push(Span::styled(" · /effort ", Style::default().fg(theme.fg_dim)));
+    spans.push(Span::styled(
+        " · /effort ",
+        Style::default().fg(theme.fg_dim),
+    ));
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -702,7 +695,8 @@ fn render_prompt_input(
         .scroll((scroll_y as u16, 0));
     frame.render_widget(paragraph, area);
 
-    let screen_x = area.x + prefix_w + (cur_col as u16).min(area.width.saturating_sub(prefix_w + 1));
+    let screen_x =
+        area.x + prefix_w + (cur_col as u16).min(area.width.saturating_sub(prefix_w + 1));
     let screen_y = area.y + (cur_row - scroll_y) as u16;
     if screen_y < area.y + area.height {
         Some((screen_x, screen_y))
@@ -770,7 +764,10 @@ fn render_slash_popup(
     let shown = (total - start).min(max_visible);
     let popup_h = (shown as u16) + 2;
     let popup_w = hint_area.width.clamp(24, 84);
-    let x = hint_area.x.saturating_add(1).min(hint_area.x + hint_area.width.saturating_sub(popup_w));
+    let x = hint_area
+        .x
+        .saturating_add(1)
+        .min(hint_area.x + hint_area.width.saturating_sub(popup_w));
     let y = hint_area.y.saturating_sub(popup_h);
 
     let popup_area = Rect::new(x, y, popup_w, popup_h);
@@ -819,11 +816,7 @@ fn render_slash_popup(
         let desc_display = truncate_chars(&item.description, desc_max);
 
         let prefix = if is_sel { " ❯ " } else { "   " };
-        let cmd_fg = if is_sel {
-            theme.accent
-        } else {
-            theme.fg
-        };
+        let cmd_fg = if is_sel { theme.accent } else { theme.fg };
         let desc_fg = if is_sel {
             theme.selection_fg
         } else {
@@ -860,16 +853,10 @@ fn render_slash_popup(
 
 pub fn styled_diff_line(dl: &DiffLine, theme: &Theme, indent: &str) -> Line<'static> {
     let style = match dl.kind {
-        DiffLineKind::FileHeader => Style::default()
-            .fg(theme.fg)
-            .add_modifier(Modifier::BOLD),
+        DiffLineKind::FileHeader => Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
         DiffLineKind::HunkHeader => Style::default().fg(theme.diff_hunk_fg),
-        DiffLineKind::Added => Style::default()
-            .fg(theme.diff_add_fg)
-            .bg(theme.diff_add_bg),
-        DiffLineKind::Removed => Style::default()
-            .fg(theme.diff_del_fg)
-            .bg(theme.diff_del_bg),
+        DiffLineKind::Added => Style::default().fg(theme.diff_add_fg).bg(theme.diff_add_bg),
+        DiffLineKind::Removed => Style::default().fg(theme.diff_del_fg).bg(theme.diff_del_bg),
         DiffLineKind::Context => Style::default().fg(theme.fg_muted),
     };
     Line::from(vec![

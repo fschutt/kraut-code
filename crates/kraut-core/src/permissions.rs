@@ -57,7 +57,11 @@ impl PermissionEngine {
 
     pub fn evaluate(&self, tool_name: &str, input: &Value) -> PermissionDecision {
         // Explicit deny rules always win.
-        if self.deny_rules.iter().any(|r| rule_matches(r, tool_name, input)) {
+        if self
+            .deny_rules
+            .iter()
+            .any(|r| rule_matches(r, tool_name, input))
+        {
             return PermissionDecision::Deny;
         }
 
@@ -66,7 +70,11 @@ impl PermissionEngine {
             return PermissionDecision::Allow;
         }
 
-        if self.ask_rules.iter().any(|r| rule_matches(r, tool_name, input)) {
+        if self
+            .ask_rules
+            .iter()
+            .any(|r| rule_matches(r, tool_name, input))
+        {
             return match self.mode {
                 PermissionMode::DontAsk => PermissionDecision::Deny,
                 _ => PermissionDecision::Ask,
@@ -74,7 +82,10 @@ impl PermissionEngine {
         }
 
         if self.session_allows.contains(tool_name)
-            || self.allow_rules.iter().any(|r| rule_matches(r, tool_name, input))
+            || self
+                .allow_rules
+                .iter()
+                .any(|r| rule_matches(r, tool_name, input))
         {
             return PermissionDecision::Allow;
         }
@@ -133,10 +144,7 @@ pub fn rule_matches(rule: &str, tool_name: &str, input: &Value) -> bool {
             return false;
         }
         let target = if tool_name.eq_ignore_ascii_case("Bash") {
-            input
-                .get("command")
-                .and_then(Value::as_str)
-                .unwrap_or("")
+            input.get("command").and_then(Value::as_str).unwrap_or("")
         } else {
             input
                 .get("file_path")

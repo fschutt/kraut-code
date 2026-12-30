@@ -26,7 +26,9 @@ pub async fn run_hooks(
         if let Some(pat) = m.matcher.as_deref()
             && !pat.is_empty()
             && pat != "*"
-            && !pat.split('|').any(|p| p.trim().eq_ignore_ascii_case(tool_name))
+            && !pat
+                .split('|')
+                .any(|p| p.trim().eq_ignore_ascii_case(tool_name))
         {
             continue;
         }

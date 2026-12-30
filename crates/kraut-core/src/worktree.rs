@@ -171,7 +171,10 @@ pub fn launch_in_tmux(
         .with_context(|| format!("failed to invoke tmux for session '{session}'"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("tmux failed to start session '{session}': {}", stderr.trim());
+        bail!(
+            "tmux failed to start session '{session}': {}",
+            stderr.trim()
+        );
     }
     Ok(())
 }
@@ -254,7 +257,10 @@ fn resolve_repo_root(cwd: &Path) -> anyhow::Result<PathBuf> {
     }
     let root = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if root.is_empty() {
-        bail!("git returned an empty repository root for '{}'", cwd.display());
+        bail!(
+            "git returned an empty repository root for '{}'",
+            cwd.display()
+        );
     }
     Ok(PathBuf::from(root))
 }

@@ -68,15 +68,13 @@ fn check_gh() -> Option<DetectedGitHost> {
     if !out.status.success() {
         return None;
     }
-    let account = combined
-        .lines()
-        .find_map(|l| {
-            let trimmed = l.trim();
-            if let Some(rest) = trimmed.split("account ").nth(1) {
-                return rest.split_whitespace().next().map(str::to_string);
-            }
-            None
-        });
+    let account = combined.lines().find_map(|l| {
+        let trimmed = l.trim();
+        if let Some(rest) = trimmed.split("account ").nth(1) {
+            return rest.split_whitespace().next().map(str::to_string);
+        }
+        None
+    });
     Some(DetectedGitHost {
         host: GitHost::GitHub,
         account,
@@ -85,7 +83,10 @@ fn check_gh() -> Option<DetectedGitHost> {
 }
 
 fn check_glab() -> Option<DetectedGitHost> {
-    let out = Command::new("glab").args(["auth", "status"]).output().ok()?;
+    let out = Command::new("glab")
+        .args(["auth", "status"])
+        .output()
+        .ok()?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -110,10 +111,7 @@ fn check_glab() -> Option<DetectedGitHost> {
 
 /// Ensure a **private** backup repository exists on GitHub (`gh`) or GitLab (`glab`)
 /// and return its local staging clone path under `~/.kraut/git-backup/<repo>`.
-pub fn ensure_private_backup_repo(
-    host: GitHost,
-    repo_name: &str,
-) -> anyhow::Result<PathBuf> {
+pub fn ensure_private_backup_repo(host: GitHost, repo_name: &str) -> anyhow::Result<PathBuf> {
     let stage_root = dirs::home_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join(".kraut")
@@ -286,7 +284,13 @@ fn backup_one_session(
         }
         let sibling_dir = session.path.with_extension("");
         if sibling_dir.is_dir() {
-            copy_dir_unpacking(&sibling_dir, &dest_dir.join("sub"), repo_dir, seen_media, report)?;
+            copy_dir_unpacking(
+                &sibling_dir,
+                &dest_dir.join("sub"),
+                repo_dir,
+                seen_media,
+                report,
+            )?;
         }
     } else if session.path.is_dir() {
         copy_dir_unpacking(&session.path, &dest_dir, repo_dir, seen_media, report)?;
@@ -298,7 +302,10 @@ fn backup_one_session(
         .args(["status", "--porcelain"])
         .current_dir(repo_dir)
         .output()?;
-    if !String::from_utf8_lossy(&status_out.stdout).trim().is_empty() {
+    if !String::from_utf8_lossy(&status_out.stdout)
+        .trim()
+        .is_empty()
+    {
         let msg = format!(
             "archive({}): {} ({})",
             session.source.slug(),
@@ -365,7 +372,6 @@ fn unpack_jsonl_to_disk(
     seen_media: &mut HashSet<String>,
     report: &mut GitBackupReport,
 ) -> anyhow::Result<()> {
-    use base64::Engine;
     use std::io::{BufRead, BufReader, Write};
 
     let reader = BufReader::new(std::fs::File::open(src)?);
@@ -382,7 +388,6 @@ fn unpack_jsonl_to_disk(
             writeln!(out, "{line}")?;
         }
     }
-    let _ = base64::engine::general_purpose::STANDARD;
     Ok(())
 }
 
@@ -496,14 +501,9 @@ mod tests {
             modified: chrono::Utc::now(),
             is_dir: false,
         };
-        let rep = backup_sessions_to_git(
-            GitHost::GitHub,
-            "kraut-session-archive",
-            &[s],
-            true,
-            true,
-        )
-        .unwrap();
+        let rep =
+            backup_sessions_to_git(GitHost::GitHub, "kraut-session-archive", &[s], true, true)
+                .unwrap();
         assert_eq!(rep.sessions_pushed, 1);
         assert_eq!(rep.bytes_freed, 4096);
         assert_eq!(rep.sessions_deleted_locally, 0);

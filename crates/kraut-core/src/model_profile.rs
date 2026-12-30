@@ -16,7 +16,10 @@ pub fn profile_for_model(provider_id: &str, model_id: &str) -> ModelHarnessProfi
     let p = provider_id.trim().to_ascii_lowercase();
     let m = model_id.trim().to_ascii_lowercase();
 
-    if p == "anthropic" || m.contains("claude") || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable") {
+    if p == "anthropic"
+        || m.contains("claude")
+        || matches!(m.as_str(), "opus" | "sonnet" | "haiku" | "fable")
+    {
         return ModelHarnessProfile {
             family: "claude",
             recommended_max_tokens: 16_384,

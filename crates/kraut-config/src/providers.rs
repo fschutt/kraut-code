@@ -535,7 +535,10 @@ pub const BUILTIN_PROVIDERS: &[ProviderDescriptor] = &[
         default_base_url: "https://api.tokenfactory.nebius.com/v1",
         env_vars: &["NEBIUS_API_KEY"],
         needs_api_key: true,
-        sample_models: &["deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-Coder-480B-A35B-Instruct"],
+        sample_models: &[
+            "deepseek-ai/DeepSeek-R1",
+            "Qwen/Qwen3-Coder-480B-A35B-Instruct",
+        ],
     },
     ProviderDescriptor {
         id: "chutes",
@@ -736,7 +739,9 @@ impl ProvidersFile {
         let opencode_path = home
             .as_ref()
             .map(|h| h.join(".config").join("opencode").join("opencode.json"));
-        let user_path = home.as_ref().map(|h| h.join(".kraut").join("providers.json"));
+        let user_path = home
+            .as_ref()
+            .map(|h| h.join(".kraut").join("providers.json"));
         let project_path = Some(cwd.join(".kraut").join("providers.json"));
         Self::load_from_paths(
             opencode_path.as_deref(),
@@ -814,7 +819,8 @@ impl ProvidersFile {
             let mut cfg = ProviderConfig::default();
 
             if let Some(npm) = obj.get("npm").and_then(Value::as_str) {
-                cfg.kind = infer_kind_from_npm(npm).or_else(|| builtin_provider(&id).map(|d| d.kind));
+                cfg.kind =
+                    infer_kind_from_npm(npm).or_else(|| builtin_provider(&id).map(|d| d.kind));
             } else {
                 cfg.kind = builtin_provider(&id).map(|d| d.kind);
             }
@@ -921,7 +927,10 @@ impl ProvidersFile {
 
     pub fn save_user(&self) -> std::io::Result<()> {
         let path = Self::user_path().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "could not resolve home directory")
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "could not resolve home directory",
+            )
         })?;
         self.save_to(&path)
     }
@@ -1007,7 +1016,10 @@ pub fn describe_auth_source(
     if let Some(cfg) = custom_cfg {
         if let Some(raw) = cfg.api_key.as_deref() {
             if let Some(var) = extract_env_ref(raw) {
-                if std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty()) {
+                if std::env::var(var)
+                    .ok()
+                    .is_some_and(|v| !v.trim().is_empty())
+                {
                     return Some(format!("env:{var}"));
                 }
             } else if !raw.trim().is_empty() {
@@ -1015,14 +1027,19 @@ pub fn describe_auth_source(
             }
         }
         if let Some(env_name) = cfg.api_key_env.as_deref()
-            && std::env::var(env_name).ok().is_some_and(|v| !v.trim().is_empty())
+            && std::env::var(env_name)
+                .ok()
+                .is_some_and(|v| !v.trim().is_empty())
         {
             return Some(format!("env:{env_name}"));
         }
     }
     if let Some(d) = desc {
         for var in d.env_vars {
-            if std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty()) {
+            if std::env::var(var)
+                .ok()
+                .is_some_and(|v| !v.trim().is_empty())
+            {
                 return Some(format!("env:{var}"));
             }
             if settings.env.get(*var).is_some_and(|v| !v.trim().is_empty()) {
@@ -1422,7 +1439,10 @@ mod tests {
         let parsed = ProvidersFile::parse_opencode_json(&val);
         let cfg = parsed.get("my-openai").expect("provider present");
         assert_eq!(cfg.kind, Some(ProviderKind::Custom));
-        assert_eq!(cfg.base_url.as_deref(), Some("https://proxy.example.com/v1"));
+        assert_eq!(
+            cfg.base_url.as_deref(),
+            Some("https://proxy.example.com/v1")
+        );
         assert_eq!(cfg.api_key_env.as_deref(), Some("MY_PROXY_KEY"));
         assert_eq!(cfg.api_key, None);
         assert_eq!(cfg.headers.get("X-Team").map(String::as_str), Some("core"));

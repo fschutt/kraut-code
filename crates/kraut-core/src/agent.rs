@@ -89,9 +89,8 @@ pub fn build_system_prompt(cfg: &AgentConfig) -> String {
         }
     };
 
-    let mut parts = vec![
-        "You are Kraut Code, a fast, helpful software engineering CLI assistant.".to_string(),
-    ];
+    let mut parts =
+        vec!["You are Kraut Code, a fast, helpful software engineering CLI assistant.".to_string()];
 
     if !cfg.exclude_dynamic_system_prompt_sections {
         parts.push(format!(
@@ -175,7 +174,8 @@ pub async fn run_agent_turn(
     // pick the best model & effort for this prompt (security/review ALWAYS picks strongest!).
     let (routed_model, routed_effort) = if let Some(ref pool) = cfg.auto_pool {
         let decision = select_from_pool(pool, &prompt);
-        let (_, mid) = kraut_config::parse_model_spec(&decision.chosen_spec, Some(&cfg.provider_id));
+        let (_, mid) =
+            kraut_config::parse_model_spec(&decision.chosen_spec, Some(&cfg.provider_id));
         let _ = event_tx.send(AgentEvent::Info {
             message: format!(
                 "auto-router: {} -> {} · effort={} ({})",

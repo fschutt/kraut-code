@@ -1,4 +1,6 @@
-use super::{ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame};
+use super::{
+    ProviderError, StreamDelta, StreamRequest, StreamResponse, ThinkingMode, next_sse_frame,
+};
 use crate::types::{ContentBlock, Message, Role, Usage};
 use futures::StreamExt;
 use reqwest::Client;
@@ -366,7 +368,10 @@ where
     {
         if let Some(parts) = cand.pointer("/content/parts").and_then(Value::as_array) {
             for part in parts {
-                let is_thought = part.get("thought").and_then(Value::as_bool).unwrap_or(false);
+                let is_thought = part
+                    .get("thought")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 if let Some(sig) = part.get("thoughtSignature").and_then(Value::as_str) {
                     state.thought_signature = Some(sig.to_string());
                 }
@@ -381,7 +386,11 @@ where
                         on_delta(StreamDelta::Text(text.to_string()));
                     }
                 } else if let Some(fc) = part.get("functionCall") {
-                    let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                    let name = fc
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
                     let id = fc
                         .get("id")
@@ -447,21 +456,27 @@ mod tests {
                 }
             }
         })];
-        let req = StreamRequest::new("gemini-2.5-pro", "System text", &messages, &tools, EffortLevel::Medium);
+        let req = StreamRequest::new(
+            "gemini-2.5-pro",
+            "System text",
+            &messages,
+            &tools,
+            EffortLevel::Medium,
+        );
         let body = build_gemini_body(&req);
 
         assert_eq!(body["systemInstruction"]["parts"][0]["text"], "System text");
-        assert_eq!(
-            body["tools"][0]["functionDeclarations"][0]["name"],
-            "Bash"
-        );
+        assert_eq!(body["tools"][0]["functionDeclarations"][0]["name"], "Bash");
         assert!(
             body["tools"][0]["functionDeclarations"][0]["parameters"]
                 .get("$schema")
                 .is_none()
         );
         assert_eq!(body["contents"][0]["role"], "model");
-        assert_eq!(body["contents"][0]["parts"][0]["functionCall"]["name"], "Bash");
+        assert_eq!(
+            body["contents"][0]["parts"][0]["functionCall"]["name"],
+            "Bash"
+        );
         assert_eq!(body["contents"][1]["role"], "user");
         assert_eq!(
             body["contents"][1]["parts"][0]["functionResponse"]["name"],
@@ -495,7 +510,10 @@ mod tests {
         assert_eq!(resp.usage.cache_read_input_tokens, 10);
 
         match &resp.content[0] {
-            ContentBlock::Thinking { thinking, signature } => {
+            ContentBlock::Thinking {
+                thinking,
+                signature,
+            } => {
                 assert_eq!(thinking, "Thinking step");
                 assert_eq!(signature.as_deref(), Some("sig123"));
             }

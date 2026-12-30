@@ -84,10 +84,7 @@ pub fn lookup_pricing(provider_id: &str, model_id: &str) -> ModelPricing {
     }
 
     // Anthropic Claude (2026 published list rates)
-    if m.contains("claude-opus-4-6")
-        || m.contains("claude-opus-4-5")
-        || m == "opus"
-        || m == "fable"
+    if m.contains("claude-opus-4-6") || m.contains("claude-opus-4-5") || m == "opus" || m == "fable"
     {
         return ModelPricing {
             input_per_m: 5.0,
@@ -145,10 +142,7 @@ pub fn lookup_pricing(provider_id: &str, model_id: &str) -> ModelPricing {
             estimated: false,
         };
     }
-    if m.contains("glm-5-3")
-        || m.contains("glm-5.3")
-        || m.contains("abliterated-model-large-v2")
-    {
+    if m.contains("glm-5-3") || m.contains("glm-5.3") || m.contains("abliterated-model-large-v2") {
         return ModelPricing {
             input_per_m: 1.75,
             output_per_m: 5.50,
@@ -454,7 +448,14 @@ mod tests {
 
         let local = lookup_pricing("huggingface", "mlx-community/gemma-3-4b-it-4bit");
         assert!(local.is_free());
-        assert_eq!(local.calculate_cost(&Usage { input_tokens: 100_000, output_tokens: 10_000, ..Default::default() }), 0.0);
+        assert_eq!(
+            local.calculate_cost(&Usage {
+                input_tokens: 100_000,
+                output_tokens: 10_000,
+                ..Default::default()
+            }),
+            0.0
+        );
     }
 
     #[test]
@@ -466,6 +467,9 @@ mod tests {
         let cjk = "你好世界欢迎使用代码助手";
         let t_glm = estimate_tokens(cjk, "glm-5.3");
         let t_other = estimate_tokens(cjk, "gpt-4.1");
-        assert!(t_glm < t_other, "expected GLM ({t_glm}) < GPT ({t_other}) for CJK");
+        assert!(
+            t_glm < t_other,
+            "expected GLM ({t_glm}) < GPT ({t_other}) for CJK"
+        );
     }
 }

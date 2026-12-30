@@ -284,7 +284,9 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             Vec::new()
         }
         KeyCode::Char('k') if ctrl => {
-            state.input.truncate(state.cursor_pos.min(state.input.len()));
+            state
+                .input
+                .truncate(state.cursor_pos.min(state.input.len()));
             Vec::new()
         }
         KeyCode::Delete => {
@@ -410,7 +412,8 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
         "/resume" if args.is_empty() => {
             // Fall through to SubmitSlash so main.rs loads fresh sessions before opening modal.
         }
-        "/context" | "/diff" | "/rewind" | "/checkpoint" | "/undo" | "/usage" | "/cost" | "/stats" => {
+        "/context" | "/diff" | "/rewind" | "/checkpoint" | "/undo" | "/usage" | "/cost"
+        | "/stats" => {
             // Fall through to SubmitSlash so main.rs populates real live data before opening modal.
         }
         "/config" | "/settings" => {

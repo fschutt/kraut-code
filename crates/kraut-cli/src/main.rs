@@ -85,19 +85,33 @@ async fn main() -> anyhow::Result<()> {
             cli.undocumented.git_ref.as_deref(),
             cli.undocumented.on_branch.as_deref(),
         )?;
-        eprintln!("Created worktree {} ({}) at {}", wt.name, wt.branch, wt.path.display());
+        eprintln!(
+            "Created worktree {} ({}) at {}",
+            wt.name,
+            wt.branch,
+            wt.path.display()
+        );
         if let Some(ref tmux_opt) = cli.tmux {
             let exe = std::env::current_exe()?;
             let mut cmd_args = vec![exe.display().to_string()];
             for a in std::env::args().skip(1) {
-                if a == "--tmux" || a.starts_with("--tmux=") || a == "-w" || a == "--worktree" || a.starts_with("--worktree=") {
+                if a == "--tmux"
+                    || a.starts_with("--tmux=")
+                    || a == "-w"
+                    || a == "--worktree"
+                    || a.starts_with("--worktree=")
+                {
                     continue;
                 }
                 cmd_args.push(a);
             }
             let classic = matches!(tmux_opt.as_deref(), Some("classic"));
             launch_in_tmux(&wt.name, &wt.path, &cmd_args, classic)?;
-            println!("Launched tmux session '{}' in {}", wt.name, wt.path.display());
+            println!(
+                "Launched tmux session '{}' in {}",
+                wt.name,
+                wt.path.display()
+            );
             return Ok(());
         }
         cwd = wt.path.clone();
@@ -149,8 +163,11 @@ async fn main() -> anyhow::Result<()> {
 
     // Handle `--agents <json-or-file>` and `--agent <name>`.
     let custom_agents = load_custom_agents(cli.agents.as_deref())?;
-    let active_agent =
-        resolve_active_agent(&custom_agents, cli.agent.as_deref(), settings.agent.as_deref());
+    let active_agent = resolve_active_agent(
+        &custom_agents,
+        cli.agent.as_deref(),
+        settings.agent.as_deref(),
+    );
 
     let mut registry = ProviderRegistry::new(&cwd, settings.clone());
 
@@ -186,11 +203,7 @@ async fn main() -> anyhow::Result<()> {
             &ollama_models,
             running_hf.as_deref(),
         );
-        if pool.is_empty() {
-            None
-        } else {
-            Some(pool)
-        }
+        if pool.is_empty() { None } else { Some(pool) }
     } else {
         kraut_core::parse_auto_pool(&raw_model)
     };
@@ -210,7 +223,10 @@ async fn main() -> anyhow::Result<()> {
             kraut_core::EngineProgress::Diag { message } => eprintln!("[DIAG] {message}"),
             kraut_core::EngineProgress::Log { line } => eprintln!("  {line}"),
             kraut_core::EngineProgress::Ready { state } => {
-                eprintln!("[READY] {} ({}) -> {}", state.backend, state.model, state.base_url);
+                eprintln!(
+                    "[READY] {} ({}) -> {}",
+                    state.backend, state.model, state.base_url
+                );
             }
         })
         .await
@@ -227,7 +243,11 @@ async fn main() -> anyhow::Result<()> {
     if let Some(ref pool) = auto_pool
         && cli.verbose
     {
-        eprintln!("Auto-router pool active ({} models): {}", pool.len(), pool.join(", "));
+        eprintln!(
+            "Auto-router pool active ({} models): {}",
+            pool.len(),
+            pool.join(", ")
+        );
     }
 
     // If the user selected `hf:<model>`, start (or reuse) the built-in local inference engine.
@@ -240,7 +260,10 @@ async fn main() -> anyhow::Result<()> {
                 kraut_core::EngineProgress::Diag { message } => eprintln!("[DIAG] {message}"),
                 kraut_core::EngineProgress::Log { line } => eprintln!("  {line}"),
                 kraut_core::EngineProgress::Ready { state } => {
-                    eprintln!("[READY] {} ({}) -> {}", state.backend, state.model, state.base_url);
+                    eprintln!(
+                        "[READY] {} ({}) -> {}",
+                        state.backend, state.model, state.base_url
+                    );
                 }
             })
             .await
@@ -271,7 +294,10 @@ async fn main() -> anyhow::Result<()> {
         eprintln!("Teammate mode: {tm}");
     }
     if (!cli.undocumented.channels.is_empty()
-        || !cli.undocumented.dangerously_load_development_channels.is_empty())
+        || !cli
+            .undocumented
+            .dangerously_load_development_channels
+            .is_empty())
         && cli.verbose
     {
         eprintln!(
@@ -581,7 +607,8 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::bail!("--print requires a prompt argument or stdin input");
             }
             if let Some(pool) = agent_cfg.auto_pool.take() {
-                let decision = kraut_core::auto_router::select_from_pool_async(&pool, &prompt).await;
+                let decision =
+                    kraut_core::auto_router::select_from_pool_async(&pool, &prompt).await;
                 let (pid, mid) = registry.resolve_spec(&decision.chosen_spec);
                 if cli.verbose || cli.output_format == OutputFormat::Text {
                     eprintln!(
@@ -642,7 +669,10 @@ async fn main() -> anyhow::Result<()> {
         cli.undocumented.prefill,
         cli.disable_slash_commands,
         cli.ax_screen_reader,
-        cli.undocumented.watch_artifact.as_deref().map(PathBuf::from),
+        cli.undocumented
+            .watch_artifact
+            .as_deref()
+            .map(PathBuf::from),
         cli.undocumented.watch_artifact_no_autoreact,
     )
     .await
@@ -721,8 +751,7 @@ async fn run_headless(
     let (full_text, cost) = collector.await?;
     if emit_prompt_suggestions
         && output_format == OutputFormat::StreamJson
-        && let Some(suggestion) =
-            kraut_core::suggest_next_prompt(&provider, &cfg, &full_text).await
+        && let Some(suggestion) = kraut_core::suggest_next_prompt(&provider, &cfg, &full_text).await
     {
         println!(
             "{}",
@@ -1054,20 +1083,18 @@ async fn run_interactive_tui(
                         "Resumed session {id}"
                     ))));
                 }
-                TuiCommand::RewindCheckpoint(id) => {
-                    match checkpoints.lock().await.rewind_to(&id) {
-                        Ok(files) => {
-                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
-                                format!("Rewound {} file(s) to checkpoint {id}.", files.len()),
-                            )));
-                        }
-                        Err(e) => {
-                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                format!("Rewind failed: {e}"),
-                            )));
-                        }
+                TuiCommand::RewindCheckpoint(id) => match checkpoints.lock().await.rewind_to(&id) {
+                    Ok(files) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Rewound {} file(s) to checkpoint {id}.", files.len()),
+                        )));
                     }
-                }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Rewind failed: {e}"
+                        ))));
+                    }
+                },
                 TuiCommand::SubmitBtw(question) => {
                     let _ = ev_tx.send(TuiEvent::SetBtwResponse {
                         answer: String::new(),
@@ -1147,7 +1174,8 @@ async fn run_interactive_tui(
                 TuiCommand::SubmitPrompt(prompt) => {
                     let mut c = cfg.lock().await.clone();
                     if let Some(ref pool) = c.auto_pool {
-                        let decision = kraut_core::auto_router::select_from_pool_async(pool, &prompt).await;
+                        let decision =
+                            kraut_core::auto_router::select_from_pool_async(pool, &prompt).await;
                         let (pid, mid) = registry.resolve_spec(&decision.chosen_spec);
                         c.provider_id = pid.clone();
                         c.model = mid.clone();
@@ -1159,10 +1187,11 @@ async fn run_interactive_tui(
                             provider: display,
                         });
                         let _ = ev_tx.send(TuiEvent::SetEffort(to_effort_view(decision.effort)));
-                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                            "auto-router: {} -> {pid}:{mid} · effort={} ({})",
-                            decision.complexity, decision.effort, decision.reason
-                        ))));
+                        let _ =
+                            ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                                "auto-router: {} -> {pid}:{mid} · effort={} ({})",
+                                decision.complexity, decision.effort, decision.reason
+                            ))));
                     }
                     let provider = match registry.build_provider(&c.provider_id, c.betas.clone()) {
                         Ok(p) => p,
@@ -1308,9 +1337,8 @@ async fn run_interactive_tui(
                         )
                         .await
                         {
-                            let _ = tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                e.to_string(),
-                            )));
+                            let _ = tx
+                                .send(TuiEvent::AppendEntry(TranscriptEntry::Error(e.to_string())));
                             let _ = tx.send(TuiEvent::SetBusy(false));
                         }
                         let _ = bridge.await;
@@ -1583,11 +1611,7 @@ async fn handle_tui_slash(
                 .map(|p| {
                     KeyValueItem::new(
                         p.name.clone(),
-                        format!(
-                            "{} cmd(s), {} skill(s)",
-                            p.commands.len(),
-                            p.skills.len()
-                        ),
+                        format!("{} cmd(s), {} skill(s)", p.commands.len(), p.skills.len()),
                     )
                     .with_status(ItemStatus::Ok)
                     .with_detail(p.root.display().to_string())

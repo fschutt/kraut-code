@@ -67,9 +67,11 @@ pub fn resolve_active_agent<'a>(
         .filter(|s| !s.is_empty())
         .or_else(|| settings_agent.map(str::trim).filter(|s| !s.is_empty()))?;
 
-    agents
-        .get(target)
-        .or_else(|| agents.values().find(|a| a.name.eq_ignore_ascii_case(target)))
+    agents.get(target).or_else(|| {
+        agents
+            .values()
+            .find(|a| a.name.eq_ignore_ascii_case(target))
+    })
 }
 
 #[cfg(test)]

@@ -128,10 +128,7 @@ impl SessionStore {
 }
 
 pub fn project_dir(cwd: &Path) -> PathBuf {
-    let encoded = cwd
-        .display()
-        .to_string()
-        .replace(['/', '\\', ':'], "-");
+    let encoded = cwd.display().to_string().replace(['/', '\\', ':'], "-");
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".claude")

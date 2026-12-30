@@ -1331,7 +1331,10 @@ mod tests {
         assert_eq!(find_command("marketplace").unwrap().name, "plugin");
         assert_eq!(find_command("bashes").unwrap().name, "tasks");
         assert_eq!(find_command("provider").unwrap().name, "providers");
-        assert_eq!(find_command("/__remote-workflow").unwrap().name, "__remote-workflow");
+        assert_eq!(
+            find_command("/__remote-workflow").unwrap().name,
+            "__remote-workflow"
+        );
         assert!(find_command("nonexistent-cmd").is_none());
         assert!(find_command("/").is_none());
     }

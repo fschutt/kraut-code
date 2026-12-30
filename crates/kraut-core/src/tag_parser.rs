@@ -44,10 +44,7 @@ pub fn parse_raw_assistant_text(raw: &str, known_tools: &[String]) -> Vec<Conten
         }
 
         match candidate.kind {
-            CandidateKind::Reasoning {
-                tag,
-                content_start,
-            } => {
+            CandidateKind::Reasoning { tag, content_start } => {
                 let close_pat = format!("</{tag}>");
                 let after = &raw[content_start..];
                 let (inner, next_pos) = if let Some(rel_end) = find_ascii_ci(after, &close_pat) {
@@ -67,10 +64,7 @@ pub fn parse_raw_assistant_text(raw: &str, known_tools: &[String]) -> Vec<Conten
                 }
                 pos = next_pos;
             }
-            CandidateKind::ToolJsonOrXml {
-                tag,
-                content_start,
-            } => {
+            CandidateKind::ToolJsonOrXml { tag, content_start } => {
                 let close_pat = format!("</{tag}>");
                 let after = &raw[content_start..];
                 let Some(rel_end) = find_ascii_ci(after, &close_pat) else {
@@ -110,7 +104,9 @@ pub fn parse_raw_assistant_text(raw: &str, known_tools: &[String]) -> Vec<Conten
                 pos = next_pos;
             }
             CandidateKind::XmlInvoke { open_tag_end } => {
-                let Some((call, next_pos)) = parse_single_xml_invoke(raw, candidate.start, open_tag_end, known_tools) else {
+                let Some((call, next_pos)) =
+                    parse_single_xml_invoke(raw, candidate.start, open_tag_end, known_tools)
+                else {
                     let close_pat = "</invoke>";
                     let after = &raw[open_tag_end..];
                     if let Some(rel_end) = find_ascii_ci(after, close_pat) {
@@ -1345,10 +1341,13 @@ And ```tool_call
             ContentBlock::Thinking { thinking, .. } if thinking == "Still thinking about UTF-8: äöü 🚀"
         ));
 
-        let unclosed_tool = r#"Before <tool_call>{"name": "Read", "arguments": {"file_path": "a.rs""#;
+        let unclosed_tool =
+            r#"Before <tool_call>{"name": "Read", "arguments": {"file_path": "a.rs""#;
         let blocks = parse_raw_assistant_text(unclosed_tool, &tools());
         assert_eq!(blocks.len(), 1);
-        assert!(matches!(&blocks[0], ContentBlock::Text { text } if text.starts_with("Before <tool_call>")));
+        assert!(
+            matches!(&blocks[0], ContentBlock::Text { text } if text.starts_with("Before <tool_call>"))
+        );
 
         let malformed = r#"<tool_call>{not valid json}</tool_call>"#;
         let blocks = parse_raw_assistant_text(malformed, &tools());
@@ -1433,7 +1432,10 @@ And ```tool_call
 
     #[test]
     fn needs_text_tool_prompt_matches_local_open_weight_models() {
-        assert!(needs_text_tool_prompt("huggingface", "google/gemma-3-27b-it"));
+        assert!(needs_text_tool_prompt(
+            "huggingface",
+            "google/gemma-3-27b-it"
+        ));
         assert!(needs_text_tool_prompt("ollama", "qwen3-coder:30b"));
         assert!(needs_text_tool_prompt("lmstudio", "my-custom-model"));
         assert!(needs_text_tool_prompt("local", "deepseek-r1:14b"));
@@ -1448,7 +1450,10 @@ And ```tool_call
         assert!(!needs_text_tool_prompt("gemini", "gemini-2.5-pro"));
         assert!(!needs_text_tool_prompt("deepseek", "deepseek-chat"));
         assert!(!needs_text_tool_prompt("openrouter", "qwen/qwen3-coder"));
-        assert!(!needs_text_tool_prompt("local", "some-proprietary-tool-model"));
+        assert!(!needs_text_tool_prompt(
+            "local",
+            "some-proprietary-tool-model"
+        ));
     }
 
     #[test]
@@ -1509,9 +1514,12 @@ And ```tool_call
         let zero_arg = "<tool_call>Read</tool_call>";
         let zblocks = parse_raw_assistant_text(zero_arg, &tools());
         assert_eq!(zblocks.len(), 1);
-        assert!(matches!(&zblocks[0], ContentBlock::ToolUse { name, input, .. } if name == "Read" && input == &json!({})));
+        assert!(
+            matches!(&zblocks[0], ContentBlock::ToolUse { name, input, .. } if name == "Read" && input == &json!({}))
+        );
 
-        let unknown = "<tool_call>UnknownTool<arg_key>a</arg_key><arg_value>b</arg_value></tool_call>";
+        let unknown =
+            "<tool_call>UnknownTool<arg_key>a</arg_key><arg_value>b</arg_value></tool_call>";
         let ublocks = parse_raw_assistant_text(unknown, &tools());
         assert!(matches!(&ublocks[0], ContentBlock::Text { .. }));
     }

@@ -19,6 +19,7 @@ jobs:
   build-release:
     name: Build (${{ matrix.target }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +33,7 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             ext: tar.gz
-          - os: macos-13
+          - os: macos-15
             target: x86_64-apple-darwin
             ext: tar.gz
           - os: windows-latest
@@ -73,6 +74,7 @@ jobs:
   build-gui:
     name: Build unified kraut (CLI + static azul CPU GUI) (${{ matrix.target }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -84,11 +86,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: fschutt/azul
+          ref: 87d202ab540d446d41e9d35417fbef2ca5686bdb
+          path: azul-src
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: Cache Azul generated bindings
+        id: azul-codegen-cache
+        uses: actions/cache@v4
+        with:
+          path: azul-src/target/codegen
+          key: azul-codegen-v1-${{ runner.os }}-87d202ab540d446d41e9d35417fbef2ca5686bdb
+      - name: Generate Azul bindings (azul-doc codegen all)
+        if: steps.azul-codegen-cache.outputs.cache-hit != 'true'
+        working-directory: azul-src
+        run: cargo run --release -p azul-doc codegen all
       - name: Build single unified kraut binary with --features gui (static azul, no GPU)
+        env:
+          AZ_CODEGEN_DIR: ${{ github.workspace }}/azul-src/target/codegen
         run: cargo build --release --bin kraut --features gui --target ${{ matrix.target }}
       - name: Package unified binary
         run: |

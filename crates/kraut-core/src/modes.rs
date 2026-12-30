@@ -521,7 +521,7 @@ mod tests {
                     },
                     ContentBlock::ToolUse {
                         id: "t1".into(),
-                        name: "Read".into(), // 1 token
+                        name: "Read".into(),   // 1 token
                         input: json!({"a":1}), // "{\"a\":1}" = 7 chars -> 2 tokens
                     },
                 ],

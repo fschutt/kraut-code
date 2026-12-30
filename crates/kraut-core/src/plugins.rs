@@ -58,8 +58,12 @@ pub fn load_plugins(dirs: &[PathBuf], skip_mcp: bool) -> (Vec<LoadedPlugin>, Vec
                             children.sort();
                             for child in children {
                                 if let Some(manifest) = find_manifest(&child)
-                                    && let Some(plugin) =
-                                        load_single_plugin(&child, &manifest, skip_mcp, &mut warnings)
+                                    && let Some(plugin) = load_single_plugin(
+                                        &child,
+                                        &manifest,
+                                        skip_mcp,
+                                        &mut warnings,
+                                    )
                                 {
                                     plugins.push(plugin);
                                 }
@@ -227,7 +231,10 @@ pub async fn fetch_plugin_urls(urls: &[String]) -> (Vec<PathBuf>, Vec<String>) {
             .unwrap_or_else(|| format!("plugin-{idx}.zip"));
         let dest = dl_dir.join(file_name);
         if let Err(e) = std::fs::write(&dest, &bytes) {
-            warnings.push(format!("failed to save plugin archive {}: {e}", dest.display()));
+            warnings.push(format!(
+                "failed to save plugin archive {}: {e}",
+                dest.display()
+            ));
             continue;
         }
         paths.push(dest);
