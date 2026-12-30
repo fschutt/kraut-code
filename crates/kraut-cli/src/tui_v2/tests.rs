@@ -413,7 +413,7 @@ fn slash_popup_resizes_cleanly_across_window_sizes() {
             .unwrap_or_else(|| panic!("missing bordered popup top at {w}x{h}"));
         let start = top_line.find('╭').unwrap();
         let end = top_line.find('╮').unwrap();
-        let width = top_line[start..=end].chars().count();
+        let width = top_line[start..end + '╮'.len_utf8()].chars().count();
         assert!(
             width <= w as usize,
             "popup width {width} exceeds terminal width {w}"
