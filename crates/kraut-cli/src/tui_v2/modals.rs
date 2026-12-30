@@ -3,7 +3,7 @@ use crate::tui_v2::render::{
 };
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
-    ActiveModal, ApiErrorKind, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
+    ActiveModal, ApiErrorKind, ArchiveRow, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
     PermissionModeView, PermissionPromptState, TuiState,
 };
 use ratatui::Frame;
@@ -44,6 +44,42 @@ pub fn render_modal(
             *entering_key,
             theme,
         ),
+        ActiveModal::SearchPaymentsModal {
+            provider,
+            brave_key_status,
+            x402_enabled,
+            cdp_url,
+            selected,
+        } => {
+            render_search_payments_modal(
+                frame,
+                full_area,
+                provider,
+                brave_key_status,
+                *x402_enabled,
+                cdp_url,
+                *selected,
+                theme,
+            );
+            None
+        }
+        ActiveModal::ArchiveModal {
+            rows,
+            selected,
+            scroll,
+            status,
+        } => {
+            render_archive_modal(
+                frame,
+                full_area,
+                rows,
+                *selected,
+                *scroll,
+                status.as_deref(),
+                theme,
+            );
+            None
+        }
         ActiveModal::ModelPicker {
             filter,
             selected,
@@ -1671,6 +1707,218 @@ fn render_api_error_modal(
     )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
     None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_search_payments_modal(
+    frame: &mut Frame,
+    area: Rect,
+    provider: &str,
+    brave_key_status: &str,
+    x402_enabled: bool,
+    cdp_url: &str,
+    selected: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 84, 78, 68, 22);
+    frame.render_widget(Clear, rect);
+
+    let block = Block::default()
+        .title(Span::styled(
+            " Search & Agentic Payments (/search) ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme.modal_border))
+        .style(Style::default().bg(theme.modal_bg));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let max_w = inner.width.saturating_sub(2) as usize;
+    let x402_str = if x402_enabled { "enabled" } else { "off" };
+    let mut lines: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            truncate_chars(
+                &format!(
+                    "Active: {provider}  ·  Brave key: {brave_key_status}  ·  x402: {x402_str}"
+                ),
+                max_w,
+            ),
+            Style::default().fg(theme.fg_muted),
+        )),
+        Line::from(Span::styled(
+            truncate_chars(&format!("Chrome CDP: {cdp_url}"), max_w),
+            Style::default().fg(theme.fg_dim),
+        )),
+        Line::from(""),
+    ];
+
+    let options = [
+        (
+            "1",
+            "brave",
+            "Brave Search (default)",
+            "API key from OS keyring / BRAVE_API_KEY, falls back cleanly if unset",
+        ),
+        (
+            "2",
+            "brave-x402",
+            "Brave x402 (agentic payments)",
+            "$0.005/query USDC on Base — no account or API key required",
+        ),
+        (
+            "3",
+            "cdp",
+            "Local Chrome CDP",
+            "Probe local DevTools endpoint (127.0.0.1:9222) + DDG fallback",
+        ),
+        (
+            "4",
+            "duckduckgo",
+            "DuckDuckGo HTML (free fallback)",
+            "Keyless, zero payment, zero setup",
+        ),
+        (
+            "5",
+            "key",
+            "Paste Brave API key (store in OS keyring)",
+            "Saved under service 'kraut-code', account 'brave'",
+        ),
+        ("6", "off", "Disable WebSearch", "Turn off web search tool"),
+    ];
+
+    for (i, (num, id, label, desc)) in options.iter().enumerate() {
+        let is_sel = i == selected;
+        let is_active = *id == provider;
+        let prefix = if is_sel { "❯ " } else { "  " };
+        let badge = if is_active { " ●" } else { "" };
+        let fg = if is_sel { theme.accent } else { theme.fg };
+        let style = if is_sel {
+            Style::default().fg(fg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(fg)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{prefix}[{num}] "), style),
+            Span::styled(format!("{label}{badge}"), style),
+        ]));
+        lines.push(Line::from(vec![
+            Span::raw("      "),
+            Span::styled((*desc).to_string(), Style::default().fg(theme.fg_dim)),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        " ↑/↓ or 1-6 select · enter save · esc close",
+        Style::default().fg(theme.fg_dim),
+    )));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_archive_modal(
+    frame: &mut Frame,
+    area: Rect,
+    rows: &[ArchiveRow],
+    selected: usize,
+    scroll: usize,
+    status: Option<&str>,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 90, 82, 80, 24);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Session Archive & Disk Usage (/archive)",
+        "↑/↓ navigate · space toggle · a all/none · enter archive · esc close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 3 || inner.width < 12 {
+        return;
+    }
+    let max_w = inner.width.saturating_sub(2) as usize;
+    let total_bytes: u64 = rows.iter().map(|r| r.size_bytes).sum();
+    let sel_count = rows.iter().filter(|r| r.selected_for_archive).count();
+    let sel_bytes: u64 = rows
+        .iter()
+        .filter(|r| r.selected_for_archive)
+        .map(|r| r.size_bytes)
+        .sum();
+    let summary = format!(
+        "{} session(s) · total {} · selected {sel_count} ({})",
+        rows.len(),
+        kraut_core::format_bytes(total_bytes),
+        kraut_core::format_bytes(sel_bytes),
+    );
+
+    let mut lines: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            truncate_chars(&summary, max_w),
+            Style::default().fg(theme.fg_muted),
+        )),
+        Line::from(Span::styled(
+            "─".repeat(inner.width as usize),
+            Style::default().fg(theme.rule),
+        )),
+    ];
+
+    let footer_rows = usize::from(status.is_some());
+    let visible_rows = (inner.height as usize)
+        .saturating_sub(2 + footer_rows)
+        .max(1);
+    if rows.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No local sessions found.",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        for (i, row) in rows.iter().enumerate().skip(scroll).take(visible_rows) {
+            let is_cur = i == selected;
+            let cursor = if is_cur { "❯" } else { " " };
+            let check = if row.selected_for_archive {
+                "[x]"
+            } else {
+                "[ ]"
+            };
+            let meta = format!(
+                "{:>8} {:>3}%  {:<12} ",
+                row.size_label, row.pct_share, row.source_label
+            );
+            let title_budget = max_w.saturating_sub(7 + meta.chars().count());
+            let fg = if is_cur {
+                theme.accent
+            } else if row.selected_for_archive {
+                theme.fg
+            } else {
+                theme.fg_muted
+            };
+            let style = if is_cur {
+                Style::default().fg(fg).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(fg)
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!("{cursor} {check} "), style),
+                Span::styled(meta, Style::default().fg(theme.accent_secondary)),
+                Span::styled(truncate_chars(&row.title, title_budget), style),
+            ]));
+        }
+    }
+
+    if let Some(msg) = status {
+        lines.push(Line::from(Span::styled(
+            truncate_chars(msg, max_w),
+            Style::default().fg(theme.success),
+        )));
+    }
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

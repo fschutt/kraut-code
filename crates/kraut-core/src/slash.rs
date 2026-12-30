@@ -345,6 +345,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         SlashAction::LocalAction,
     ),
     cmd(
+        "archive",
+        &["backup"],
+        SlashCategory::Session,
+        "Inspect session disk sizes and archive selected chats to .zip",
+        None,
+        false,
+        SlashAction::LocalAction,
+    ),
+    cmd(
         "exit",
         &["quit"],
         SlashCategory::Session,
@@ -621,6 +630,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         SlashCategory::ConfigUi,
         "Manage API providers, endpoints, and credentials",
         Some("[name]"),
+        false,
+        SlashAction::OpenModal(ModalKind::Providers),
+    ),
+    cmd(
+        "search",
+        &["payments", "web-search"],
+        SlashCategory::ConfigUi,
+        "Configure web search provider (default: Brave) and x402 agentic payments",
+        None,
         false,
         SlashAction::OpenModal(ModalKind::Providers),
     ),
@@ -1299,14 +1317,14 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 2 Kraut (`providers`, `keys`) = 106 visible; 8 hidden; 114 total.
-        assert_eq!(visible, 106);
+        // 104 Claude Code visible + 4 Kraut (`providers`, `search`, `keys`, `archive`) = 108 visible; 8 hidden; 116 total.
+        assert_eq!(visible, 108);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 114);
+        assert_eq!(all.len(), 116);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
-        assert_eq!(count_cat(SlashCategory::Session), 25);
-        assert_eq!(count_cat(SlashCategory::ConfigUi), 30);
+        assert_eq!(count_cat(SlashCategory::Session), 26);
+        assert_eq!(count_cat(SlashCategory::ConfigUi), 31);
         assert_eq!(count_cat(SlashCategory::AccountInfo), 20);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
         assert_eq!(count_cat(SlashCategory::Skills), 22);
@@ -1368,11 +1386,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 106);
+        assert_eq!(default_list.len(), 108);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 114);
+        assert_eq!(with_hidden.len(), 116);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);

@@ -470,3 +470,115 @@ fn handle_paste_event_strips_newlines_for_key_and_keeps_multiline_for_prompt() {
     handle_paste_event(&mut s, "line one\r\nline two\nline three");
     assert_eq!(s.input, "line one\nline two\nline three");
 }
+
+#[test]
+fn search_payments_modal_renders_and_emits_provider_choice() {
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::SearchPaymentsModal {
+        provider: "brave".into(),
+        brave_key_status: "unset".into(),
+        x402_enabled: false,
+        cdp_url: "http://127.0.0.1:9222".into(),
+        selected: 1,
+    });
+    let screen = render_to_string(&mut s, 88, 24);
+    assert!(screen.contains("Search & Agentic Payments"));
+    assert!(screen.contains("Brave Search (default) ●"));
+    assert!(screen.contains("Brave x402 (agentic payments)"));
+    assert!(screen.contains("$0.005/query USDC on Base"));
+
+    let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        cmds,
+        vec![TuiCommand::SelectSearchProvider("brave-x402".into())]
+    );
+    assert!(s.active_modal.is_none());
+
+    // Pressing '5' opens Brave keyring key input directly.
+    s.active_modal = Some(ActiveModal::SearchPaymentsModal {
+        provider: "brave".into(),
+        brave_key_status: "unset".into(),
+        x402_enabled: false,
+        cdp_url: "http://127.0.0.1:9222".into(),
+        selected: 0,
+    });
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE),
+    );
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::ApiErrorModal {
+            ref provider,
+            entering_key: true,
+            ..
+        }) if provider == "brave"
+    ));
+}
+
+#[test]
+fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
+    use crate::tui_v2::view_model::ArchiveRow;
+
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::ArchiveModal {
+        rows: vec![
+            ArchiveRow {
+                id: "sess-big".into(),
+                source_label: "claude".into(),
+                title: "Big image session".into(),
+                size_bytes: 8_000_000,
+                size_label: "7.6 MB".into(),
+                pct_share: 80,
+                selected_for_archive: false,
+            },
+            ArchiveRow {
+                id: "sess-small".into(),
+                source_label: "gemini".into(),
+                title: "Quick fix".into(),
+                size_bytes: 2_000_000,
+                size_label: "1.9 MB".into(),
+                pct_share: 20,
+                selected_for_archive: false,
+            },
+        ],
+        selected: 0,
+        scroll: 0,
+        status: None,
+    });
+    let screen = render_to_string(&mut s, 90, 24);
+    assert!(screen.contains("Session Archive & Disk Usage"));
+    assert!(screen.contains("7.6 MB"));
+    assert!(screen.contains("80%"));
+    assert!(screen.contains("Big image session"));
+
+    // Enter with nothing selected keeps modal open and shows hint.
+    let empty_cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(empty_cmds.is_empty());
+    assert!(s.active_modal.is_some());
+
+    // Space toggles first row, Enter emits ArchiveSessions(["sess-big"]).
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+    );
+    let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        cmds,
+        vec![TuiCommand::ArchiveSessions(vec!["sess-big".into()])]
+    );
+
+    // 'a' toggles all rows on then off.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+    );
+    let all_cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        all_cmds,
+        vec![TuiCommand::ArchiveSessions(vec![
+            "sess-big".into(),
+            "sess-small".into()
+        ])]
+    );
+}

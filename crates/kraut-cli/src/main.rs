@@ -35,10 +35,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tui_v2::{
-    ActiveModal, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine, EffortLevelView,
-    ItemStatus, KeyValueItem, PermissionChoice, PermissionModeView, PermissionPromptState,
-    PermissionRules, ProviderModelItem, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
-    TuiCommand, TuiEvent, TuiExit, TuiState, UsageStats,
+    ActiveModal, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine,
+    EffortLevelView, ItemStatus, KeyValueItem, PermissionChoice, PermissionModeView,
+    PermissionPromptState, PermissionRules, ProviderModelItem, SessionItem, SlashItem,
+    ToolRunStatus, TranscriptEntry, TuiCommand, TuiEvent, TuiExit, TuiState, UsageStats,
 };
 
 #[tokio::main]
@@ -69,6 +69,14 @@ async fn main() -> anyhow::Result<()> {
     );
     let (mut settings, loaded_paths) =
         Settings::load_merged(&initial_cwd, &sources, cli.settings.as_deref())?;
+    if let Some(mode) = settings
+        .extra
+        .get("search")
+        .and_then(|v| v.get("provider"))
+        .and_then(|v| v.as_str())
+    {
+        kraut_core::tools::set_search_provider(mode);
+    }
 
     if let Some(ref cmd) = cli.command {
         return commands::handle_subcommand(cmd, &initial_cwd, &settings, &loaded_paths, &cli)
@@ -957,7 +965,7 @@ async fn run_interactive_tui(
     initial_state.slash_commands = if disable_slash_commands {
         Vec::new()
     } else {
-        build_slash_items(&loaded_plugins)
+        build_slash_items(&loaded_plugins, &agent_cfg.cwd)
     };
     initial_state.models = build_model_items(&registry);
     initial_state.permission_rules = PermissionRules {
@@ -1154,6 +1162,58 @@ async fn run_interactive_tui(
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
                                 format!("Failed to store API key for '{target}': {e}"),
                             )));
+                        }
+                    }
+                }
+                TuiCommand::SelectSearchProvider(mode) => {
+                    kraut_core::tools::set_search_provider(&mode);
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "search": { "provider": mode }
+                    }));
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Web search provider set to '{mode}' (saved to ~/.kraut/settings.json)."
+                    ))));
+                }
+                TuiCommand::ArchiveSessions(ids) => {
+                    let id_set: std::collections::HashSet<&str> =
+                        ids.iter().map(String::as_str).collect();
+                    let chosen: Vec<_> = kraut_core::scan_all_sessions()
+                        .into_iter()
+                        .filter(|s| id_set.contains(s.id.as_str()))
+                        .collect();
+                    if chosen.is_empty() {
+                        let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
+                            message: "Selected sessions were not found on disk.".into(),
+                        });
+                    } else {
+                        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+                        let dest_zip = kraut_core::default_archive_dir()
+                            .join(format!("kraut-archive-{stamp}.zip"));
+                        match kraut_core::archive_sessions_with_report(&chosen, &dest_zip, true) {
+                            Ok(rep) => {
+                                let msg = format!(
+                                    "Archived {} session(s): {} -> {} ({} img extracted, {} deduped) at {}",
+                                    rep.sessions_archived,
+                                    kraut_core::format_bytes(rep.raw_bytes),
+                                    kraut_core::format_bytes(rep.zip_bytes),
+                                    rep.unique_images_extracted,
+                                    rep.duplicate_images_deduped,
+                                    rep.zip_path.display(),
+                                );
+                                let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
+                                    message: msg.clone(),
+                                });
+                                let _ =
+                                    ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(msg)));
+                            }
+                            Err(e) => {
+                                let msg = format!("Archive failed: {e}");
+                                let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
+                                    message: msg.clone(),
+                                });
+                                let _ =
+                                    ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(msg)));
+                            }
                         }
                     }
                 }
@@ -1674,6 +1734,75 @@ async fn handle_tui_slash(
                 scroll: 0,
             }));
         }
+        "search" | "payments" | "web-search" => {
+            let provider = kraut_core::tools::current_search_provider();
+            let brave_key_status = std::env::var("BRAVE_API_KEY")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(|k| format!("env ({})", kraut_config::mask_key(&k)))
+                .or_else(|| {
+                    kraut_config::get_api_key("brave")
+                        .map(|k| format!("keyring ({})", kraut_config::mask_key(&k)))
+                })
+                .unwrap_or_else(|| "unset".into());
+            let x402_enabled = provider == "brave-x402"
+                || matches!(
+                    std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
+                    Some("1" | "true" | "yes" | "on")
+                )
+                || std::env::var("KRAUT_X402_PAYMENT_HEADER")
+                    .ok()
+                    .is_some_and(|s| !s.trim().is_empty());
+            let cdp_url = std::env::var("KRAUT_CDP_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "http://127.0.0.1:9222".into());
+            let selected = match provider.as_str() {
+                "brave-x402" => 1,
+                "cdp" => 2,
+                "duckduckgo" => 3,
+                "off" | "disabled" => 5,
+                _ => 0,
+            };
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
+                provider,
+                brave_key_status,
+                x402_enabled,
+                cdp_url,
+                selected,
+            }));
+        }
+        "archive" | "backup" => {
+            let mut sessions = kraut_core::scan_all_sessions();
+            sessions.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+            let total: u64 = sessions.iter().map(|s| s.size_bytes).sum();
+            let rows: Vec<ArchiveRow> = sessions
+                .into_iter()
+                .map(|s| {
+                    let pct = if total > 0 {
+                        ((s.size_bytes.saturating_mul(100)) / total).min(100) as u8
+                    } else {
+                        0
+                    };
+                    ArchiveRow {
+                        id: s.id,
+                        source_label: s.source.slug().to_string(),
+                        title: s.title,
+                        size_bytes: s.size_bytes,
+                        size_label: kraut_core::format_bytes(s.size_bytes),
+                        pct_share: pct,
+                        selected_for_archive: false,
+                    }
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ArchiveModal {
+                rows,
+                selected: 0,
+                scroll: 0,
+                status: None,
+            }));
+        }
         "providers" | "provider" => {
             let items: Vec<KeyValueItem> = registry
                 .list_providers()
@@ -2053,7 +2182,7 @@ async fn handle_tui_slash(
     }
 }
 
-fn build_slash_items(plugins: &[kraut_core::LoadedPlugin]) -> Vec<SlashItem> {
+fn build_slash_items(plugins: &[kraut_core::LoadedPlugin], cwd: &Path) -> Vec<SlashItem> {
     let mut items: Vec<SlashItem> = all_commands()
         .iter()
         .filter(|c| !c.hidden)
@@ -2083,6 +2212,14 @@ fn build_slash_items(plugins: &[kraut_core::LoadedPlugin]) -> Vec<SlashItem> {
                 format!("Skill: {}", p.name),
             ));
         }
+    }
+    for s in kraut_core::discover_external_skills(cwd) {
+        items.push(SlashItem::new(
+            format!("/{}", s.name),
+            "",
+            s.description,
+            "Skill (OMP/Pi)".to_string(),
+        ));
     }
     items
 }

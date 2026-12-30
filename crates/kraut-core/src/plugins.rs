@@ -363,6 +363,59 @@ fn load_commands(commands_dir: &Path, warnings: &mut Vec<String>) -> Vec<PluginM
     items
 }
 
+/// Auto-discover external `SKILL.md` files from OMP and Pi directories:
+/// - `~/.omp/skills/`, `~/.omp/plugins/*/skills/`, `~/.pi/skills/`
+/// - `<cwd>/.omp/skills/`, `<cwd>/.pi/skills/`
+/// Deduplicates by skill name (project-local entries take precedence).
+pub fn discover_external_skills(cwd: &Path) -> Vec<PluginMarkdownItem> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        roots.push(home.join(".omp").join("skills"));
+        let omp_plugins = home.join(".omp").join("plugins");
+        if let Ok(rd) = std::fs::read_dir(&omp_plugins) {
+            let mut dirs: Vec<PathBuf> = rd
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            dirs.sort();
+            for p in dirs {
+                roots.push(p.join("skills"));
+                roots.push(p);
+            }
+        }
+        roots.push(home.join(".pi").join("skills"));
+    }
+    roots.push(cwd.join(".omp").join("skills"));
+    roots.push(cwd.join(".pi").join("skills"));
+
+    discover_skills_in_roots(&roots)
+}
+
+fn discover_skills_in_roots(roots: &[PathBuf]) -> Vec<PluginMarkdownItem> {
+    let mut by_name: std::collections::BTreeMap<String, PluginMarkdownItem> =
+        std::collections::BTreeMap::new();
+    let mut warnings = Vec::new();
+    for root in roots {
+        for item in load_skills(root, &mut warnings) {
+            by_name.insert(item.name.clone(), item);
+        }
+        // Also support a direct SKILL.md placed right inside a plugin folder.
+        let direct = root.join("SKILL.md");
+        if direct.is_file() {
+            let fallback = root
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("skill")
+                .to_string();
+            if let Some(item) = read_markdown_item(&direct, &fallback, &mut warnings) {
+                by_name.insert(item.name.clone(), item);
+            }
+        }
+    }
+    by_name.into_values().collect()
+}
+
 fn load_skills(skills_dir: &Path, warnings: &mut Vec<String>) -> Vec<PluginMarkdownItem> {
     if !skills_dir.is_dir() {
         return Vec::new();
@@ -631,6 +684,35 @@ mod tests {
         assert_eq!(zp.len(), 1);
         assert_eq!(zp[0].name, "zipped-demo");
         let _ = std::fs::remove_dir_all(&zp[0].root);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discovers_external_omp_and_pi_skills_with_project_override() {
+        let root = make_temp_dir("external-skills");
+        let global_dir = root.join("global-omp-skills");
+        let proj_dir = root.join("project-omp-skills");
+
+        write_file(
+            &global_dir.join("review/SKILL.md"),
+            "---\nname: omp-review\ndescription: Global review\n---\nGlobal body.",
+        );
+        write_file(
+            &global_dir.join("deploy/SKILL.md"),
+            "---\nname: omp-deploy\ndescription: Global deploy\n---\nDeploy body.",
+        );
+        write_file(
+            &proj_dir.join("review/SKILL.md"),
+            "---\nname: omp-review\ndescription: Project review\n---\nProject body.",
+        );
+
+        let skills = discover_skills_in_roots(&[global_dir, proj_dir]);
+        assert_eq!(skills.len(), 2);
+        let review = skills.iter().find(|s| s.name == "omp-review").unwrap();
+        assert_eq!(review.description, "Project review");
+        assert_eq!(review.body, "Project body.");
+        assert!(skills.iter().any(|s| s.name == "omp-deploy"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

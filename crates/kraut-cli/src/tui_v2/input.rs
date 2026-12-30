@@ -596,6 +596,113 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 }
             }
         }
+        ActiveModal::SearchPaymentsModal { selected, .. } => {
+            const SEARCH_OPTIONS: &[&str] =
+                &["brave", "brave-x402", "cdp", "duckduckgo", "key", "off"];
+            let mut opened_key_modal = false;
+            let mut apply =
+                |idx: usize, state: &mut TuiState, cmds: &mut Vec<TuiCommand>| match SEARCH_OPTIONS
+                    .get(idx)
+                    .copied()
+                    .unwrap_or("brave")
+                {
+                    "key" => {
+                        state.active_modal = Some(ActiveModal::ApiErrorModal {
+                            kind: crate::tui_v2::view_model::ApiErrorKind::Auth,
+                            provider: "brave".into(),
+                            message: "Paste your Brave Search API key to store in OS keyring."
+                                .into(),
+                            warnings: Vec::new(),
+                            selected: 0,
+                            key_input: String::new(),
+                            entering_key: true,
+                        });
+                        opened_key_modal = true;
+                    }
+                    mode => {
+                        cmds.push(TuiCommand::SelectSearchProvider(mode.to_string()));
+                    }
+                };
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1).min(SEARCH_OPTIONS.len() - 1);
+                }
+                KeyCode::Char(d @ '1'..='6') => {
+                    let idx = (d as u8 - b'1') as usize;
+                    apply(idx, state, &mut cmds);
+                    if opened_key_modal {
+                        return cmds;
+                    }
+                    close = true;
+                }
+                KeyCode::Enter => {
+                    apply(*selected, state, &mut cmds);
+                    if opened_key_modal {
+                        return cmds;
+                    }
+                    close = true;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::ArchiveModal {
+            rows,
+            selected,
+            scroll,
+            status,
+        } => {
+            let count = rows.len();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up | KeyCode::Char('k') if count > 0 => {
+                    *selected = selected.saturating_sub(1);
+                    if *selected < *scroll {
+                        *scroll = *selected;
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') if count > 0 => {
+                    *selected = (*selected + 1).min(count - 1);
+                    let page = 12usize;
+                    if *selected >= *scroll + page {
+                        *scroll = selected.saturating_sub(page - 1);
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    if let Some(row) = rows.get_mut(*selected) {
+                        row.selected_for_archive = !row.selected_for_archive;
+                        *status = None;
+                    }
+                }
+                KeyCode::Char('a') => {
+                    let all_selected =
+                        !rows.is_empty() && rows.iter().all(|r| r.selected_for_archive);
+                    for row in rows.iter_mut() {
+                        row.selected_for_archive = !all_selected;
+                    }
+                    *status = None;
+                }
+                KeyCode::Enter => {
+                    let ids: Vec<String> = rows
+                        .iter()
+                        .filter(|r| r.selected_for_archive)
+                        .map(|r| r.id.clone())
+                        .collect();
+                    if ids.is_empty() {
+                        *status = Some(
+                            "No sessions selected — press Space to toggle or 'a' for all.".into(),
+                        );
+                    } else {
+                        *status = Some(format!("Archiving {} session(s)…", ids.len()));
+                        cmds.push(TuiCommand::ArchiveSessions(ids));
+                    }
+                }
+                _ => {}
+            }
+        }
         ActiveModal::ModelPicker {
             filter,
             selected,

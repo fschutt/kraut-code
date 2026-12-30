@@ -17,8 +17,8 @@ pub use render::{render_app, render_main_screen, render_trust_dialog};
 pub use theme::{Theme, ThemeId};
 #[allow(unused_imports)]
 pub use view_model::{
-    ActiveModal, ApiErrorKind, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine,
-    DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset,
+    ActiveModal, ApiErrorKind, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind,
+    DiffLine, DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset,
     OutputStyle, PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
     ProviderModelItem, ScreenPhase, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
     TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState, UiConfig, UsageStats,

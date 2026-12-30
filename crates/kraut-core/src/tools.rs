@@ -1,23 +1,67 @@
+use crate::sessions_hub::format_bytes;
 use crate::types::ToolResult;
+use base64::Engine as _;
 use globset::{Glob, GlobSetBuilder};
 use ignore::WalkBuilder;
 use regex::RegexBuilder;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::process::Command;
 
 pub const DEFAULT_TOOLS: &[&str] = &[
     "Read",
     "Write",
     "Edit",
+    "MultiEdit",
+    "LS",
     "Bash",
     "Glob",
     "Grep",
+    "TodoWrite",
+    "TodoRead",
+    "NotebookEdit",
+    "Task",
+    "AskUserQuestion",
     "WebSearch",
     "WebFetch",
 ];
+
+fn search_provider_override() -> &'static RwLock<Option<String>> {
+    static OVERRIDE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+    OVERRIDE.get_or_init(|| RwLock::new(None))
+}
+
+/// Set the active web search provider for this process without mutating env vars.
+pub fn set_search_provider(mode: &str) {
+    let cleaned = mode.trim().to_ascii_lowercase();
+    if let Ok(mut guard) = search_provider_override().write() {
+        *guard = if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        };
+    }
+}
+
+/// Return the active web search provider: runtime override > `KRAUT_SEARCH_PROVIDER` > `"brave"`.
+pub fn current_search_provider() -> String {
+    if let Ok(guard) = search_provider_override().read()
+        && let Some(ref val) = *guard
+    {
+        return val.clone();
+    }
+    std::env::var("KRAUT_SEARCH_PROVIDER")
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "brave".to_string())
+}
 
 pub fn resolve_enabled_tools(requested: Option<&str>, restricted: bool) -> Vec<String> {
     let mut tools: Vec<String> = match requested {
@@ -31,7 +75,12 @@ pub fn resolve_enabled_tools(requested: Option<&str>, restricted: bool) -> Vec<S
             .collect(),
     };
     if restricted && requested.is_none() {
-        tools.retain(|t| !matches!(t.as_str(), "Bash" | "PowerShell" | "WebFetch" | "WebSearch"));
+        tools.retain(|t| {
+            !matches!(
+                t.as_str(),
+                "Bash" | "PowerShell" | "WebFetch" | "WebSearch" | "Task" | "Agent"
+            )
+        });
     }
     tools
 }
@@ -134,6 +183,133 @@ pub fn tool_definitions(enabled: &[String]) -> Vec<Value> {
             }),
         ),
         (
+            "MultiEdit",
+            json!({
+                "name": "MultiEdit",
+                "description": "Apply multiple exact string replacements atomically to a single file.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "file_path": { "type": "string" },
+                        "edits": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "old_string": { "type": "string" },
+                                    "new_string": { "type": "string" },
+                                    "replace_all": { "type": "boolean" }
+                                },
+                                "required": ["old_string", "new_string"]
+                            }
+                        }
+                    },
+                    "required": ["file_path", "edits"]
+                }
+            }),
+        ),
+        (
+            "LS",
+            json!({
+                "name": "LS",
+                "description": "List files and directories at a path with human-readable sizes.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Directory path (defaults to cwd)." },
+                        "ignore": { "type": "array", "items": { "type": "string" }, "description": "Glob patterns to skip." }
+                    }
+                }
+            }),
+        ),
+        (
+            "TodoWrite",
+            json!({
+                "name": "TodoWrite",
+                "description": "Replace the session task checklist persisted under .kraut/todos.json.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "todos": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": { "type": "string" },
+                                    "content": { "type": "string" },
+                                    "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] }
+                                },
+                                "required": ["id", "content", "status"]
+                            }
+                        }
+                    },
+                    "required": ["todos"]
+                }
+            }),
+        ),
+        (
+            "TodoRead",
+            json!({
+                "name": "TodoRead",
+                "description": "Read the current session task checklist from .kraut/todos.json.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {}
+                }
+            }),
+        ),
+        (
+            "NotebookEdit",
+            json!({
+                "name": "NotebookEdit",
+                "description": "Replace, insert, or delete a cell in a Jupyter (.ipynb) notebook.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "notebook_path": { "type": "string" },
+                        "cell_number": { "type": "integer", "description": "0-based cell index." },
+                        "cell_id": { "type": "string", "description": "Target cell ID." },
+                        "new_source": { "type": "string" },
+                        "cell_type": { "type": "string", "enum": ["code", "markdown", "raw"] },
+                        "edit_mode": { "type": "string", "enum": ["replace", "insert", "delete"] }
+                    },
+                    "required": ["notebook_path"]
+                }
+            }),
+        ),
+        (
+            "Task",
+            json!({
+                "name": "Task",
+                "description": "Delegate a self-contained subtask to a headless kraut subagent.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "description": { "type": "string", "description": "Short label for the subtask." },
+                        "prompt": { "type": "string", "description": "Full prompt for the subagent." },
+                        "model": { "type": "string", "description": "Optional model override." },
+                        "max_turns": { "type": "integer", "description": "Maximum agentic turns (default 8)." }
+                    },
+                    "required": ["description", "prompt"]
+                }
+            }),
+        ),
+        (
+            "AskUserQuestion",
+            json!({
+                "name": "AskUserQuestion",
+                "description": "Ask the user a structured clarifying question with optional choices.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "question": { "type": "string" },
+                        "options": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["question"]
+                }
+            }),
+        ),
+        (
             "WebSearch",
             json!({
                 "name": "WebSearch",
@@ -180,11 +356,43 @@ pub fn summarize_tool_call(name: &str, input: &Value) -> String {
             .chars()
             .take(120)
             .collect(),
-        "Read" | "Write" | "Edit" => input
+        "Read" | "Write" | "Edit" | "MultiEdit" => input
             .get("file_path")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
+        "NotebookEdit" => input
+            .get("notebook_path")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        "LS" => input
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or(".")
+            .to_string(),
+        "TodoWrite" => {
+            let n = input
+                .get("todos")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            format!("{n} todo(s)")
+        }
+        "TodoRead" => "read checklist".to_string(),
+        "Task" | "Agent" => input
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(120)
+            .collect(),
+        "AskUserQuestion" => input
+            .get("question")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(120)
+            .collect(),
         "Glob" | "Grep" => input
             .get("pattern")
             .and_then(Value::as_str)
@@ -219,9 +427,16 @@ pub async fn execute_tool(
         "Read" => tool_read(input, cwd, allowed_dirs, restricted).await,
         "Write" => tool_write(input, cwd, allowed_dirs, restricted).await,
         "Edit" => tool_edit(input, cwd, allowed_dirs, restricted).await,
+        "MultiEdit" => tool_multi_edit(input, cwd, allowed_dirs, restricted).await,
+        "LS" => tool_ls(input, cwd, allowed_dirs, restricted).await,
         "Bash" => tool_bash(input, cwd).await,
         "Glob" => tool_glob(input, cwd).await,
         "Grep" => tool_grep(input, cwd).await,
+        "TodoWrite" => tool_todo_write(input, cwd).await,
+        "TodoRead" => tool_todo_read(cwd).await,
+        "NotebookEdit" => tool_notebook_edit(input, cwd, allowed_dirs, restricted).await,
+        "Task" | "Agent" => tool_task(input, cwd).await,
+        "AskUserQuestion" => tool_ask_user_question(input),
         "WebSearch" => tool_web_search(input).await,
         "WebFetch" => tool_web_fetch(input).await,
         other => ToolResult {
@@ -457,6 +672,632 @@ async fn tool_edit(
     }
 }
 
+async fn tool_multi_edit(
+    input: &Value,
+    cwd: &Path,
+    allowed_dirs: &[PathBuf],
+    restricted: bool,
+) -> ToolResult {
+    let (Some(raw), Some(edits)) = (
+        input.get("file_path").and_then(Value::as_str),
+        input.get("edits").and_then(Value::as_array),
+    ) else {
+        return ToolResult {
+            output: "missing required parameters 'file_path' and/or 'edits'".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+    if edits.is_empty() {
+        return ToolResult {
+            output: "'edits' array must not be empty".into(),
+            is_error: true,
+            diff: None,
+        };
+    }
+    let path = match resolve_path(raw, cwd, allowed_dirs, restricted) {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let original = match tokio::fs::read_to_string(&path).await {
+        Ok(c) => c,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to read {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+
+    let mut working = original.clone();
+    let mut total_replacements = 0usize;
+    for (idx, edit) in edits.iter().enumerate() {
+        let (Some(old_s), Some(new_s)) = (
+            edit.get("old_string").and_then(Value::as_str),
+            edit.get("new_string").and_then(Value::as_str),
+        ) else {
+            return ToolResult {
+                output: format!(
+                    "edit #{}: missing 'old_string' or 'new_string' (no changes written)",
+                    idx + 1
+                ),
+                is_error: true,
+                diff: None,
+            };
+        };
+        let replace_all = edit
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let count = working.matches(old_s).count();
+        if count == 0 {
+            return ToolResult {
+                output: format!(
+                    "edit #{}: old_string not found in {} (no changes written)",
+                    idx + 1,
+                    path.display()
+                ),
+                is_error: true,
+                diff: None,
+            };
+        }
+        if count > 1 && !replace_all {
+            return ToolResult {
+                output: format!(
+                    "edit #{}: old_string matched {count} times in {}; provide more context or set replace_all: true (no changes written)",
+                    idx + 1,
+                    path.display()
+                ),
+                is_error: true,
+                diff: None,
+            };
+        }
+        working = if replace_all {
+            total_replacements += count;
+            working.replace(old_s, new_s)
+        } else {
+            total_replacements += 1;
+            working.replacen(old_s, new_s, 1)
+        };
+    }
+
+    if let Err(e) = tokio::fs::write(&path, &working).await {
+        return ToolResult {
+            output: format!("Failed to write {}: {e}", path.display()),
+            is_error: true,
+            diff: None,
+        };
+    }
+    let diff = make_diff(&path, &original, &working);
+    ToolResult {
+        output: format!(
+            "Applied {} edit(s) ({total_replacements} replacement(s)) to {}",
+            edits.len(),
+            path.display()
+        ),
+        is_error: false,
+        diff: Some(diff),
+    }
+}
+
+async fn tool_ls(
+    input: &Value,
+    cwd: &Path,
+    allowed_dirs: &[PathBuf],
+    restricted: bool,
+) -> ToolResult {
+    let raw = input.get("path").and_then(Value::as_str).unwrap_or(".");
+    let dir = match resolve_path(raw, cwd, allowed_dirs, restricted) {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let mut ignore_builder = GlobSetBuilder::new();
+    if let Some(arr) = input.get("ignore").and_then(Value::as_array) {
+        for v in arr {
+            if let Some(pat) = v.as_str()
+                && let Ok(g) = Glob::new(pat)
+            {
+                ignore_builder.add(g);
+            }
+        }
+    }
+    let ignore_set = ignore_builder.build().ok();
+
+    let mut rd = match tokio::fs::read_dir(&dir).await {
+        Ok(r) => r,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to list {}: {e}", dir.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let mut entries: Vec<(bool, String, u64)> = Vec::new();
+    while let Ok(Some(entry)) = rd.next_entry().await {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if ignore_set
+            .as_ref()
+            .is_some_and(|set| set.is_match(Path::new(&name)))
+        {
+            continue;
+        }
+        let meta = entry.metadata().await.ok();
+        let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+        let size = meta.as_ref().map_or(0, |m| m.len());
+        entries.push((is_dir, name, size));
+    }
+    entries.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase()))
+    });
+
+    if entries.is_empty() {
+        return ToolResult {
+            output: format!("{} (empty directory)", dir.display()),
+            is_error: false,
+            diff: None,
+        };
+    }
+    let lines: Vec<String> = entries
+        .into_iter()
+        .map(|(is_dir, name, size)| {
+            if is_dir {
+                format!("  [dir]  {name}/")
+            } else {
+                format!("  {:>7}  {name}", format_bytes(size))
+            }
+        })
+        .collect();
+    ToolResult {
+        output: format!("{}:\n{}", dir.display(), lines.join("\n")),
+        is_error: false,
+        diff: None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct TodoItem {
+    id: String,
+    content: String,
+    status: String,
+}
+
+fn todos_path(cwd: &Path) -> PathBuf {
+    cwd.join(".kraut").join("todos.json")
+}
+
+fn format_todos(items: &[TodoItem]) -> String {
+    if items.is_empty() {
+        return "Todo list is empty.".to_string();
+    }
+    let lines: Vec<String> = items
+        .iter()
+        .map(|t| {
+            let mark = match t.status.as_str() {
+                "completed" => "[x]",
+                "in_progress" => "[~]",
+                _ => "[ ]",
+            };
+            format!("{mark} {} — {}", t.id, t.content)
+        })
+        .collect();
+    lines.join("\n")
+}
+
+async fn tool_todo_write(input: &Value, cwd: &Path) -> ToolResult {
+    let Some(arr) = input.get("todos").and_then(Value::as_array) else {
+        return ToolResult {
+            output: "missing required parameter 'todos'".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+    let mut items = Vec::with_capacity(arr.len());
+    for (i, v) in arr.iter().enumerate() {
+        let (Some(id), Some(content), Some(status)) = (
+            v.get("id").and_then(Value::as_str),
+            v.get("content").and_then(Value::as_str),
+            v.get("status").and_then(Value::as_str),
+        ) else {
+            return ToolResult {
+                output: format!("todo #{}: requires 'id', 'content', and 'status'", i + 1),
+                is_error: true,
+                diff: None,
+            };
+        };
+        if !matches!(status, "pending" | "in_progress" | "completed") {
+            return ToolResult {
+                output: format!(
+                    "todo '{}': invalid status '{status}' (expected pending, in_progress, or completed)",
+                    id
+                ),
+                is_error: true,
+                diff: None,
+            };
+        }
+        items.push(TodoItem {
+            id: id.to_string(),
+            content: content.to_string(),
+            status: status.to_string(),
+        });
+    }
+    let path = todos_path(cwd);
+    if let Some(parent) = path.parent()
+        && let Err(e) = tokio::fs::create_dir_all(parent).await
+    {
+        return ToolResult {
+            output: format!("Failed to create {}: {e}", parent.display()),
+            is_error: true,
+            diff: None,
+        };
+    }
+    let json = match serde_json::to_string_pretty(&items) {
+        Ok(s) => s,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to serialize todos: {e}"),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    if let Err(e) = tokio::fs::write(&path, json).await {
+        return ToolResult {
+            output: format!("Failed to write {}: {e}", path.display()),
+            is_error: true,
+            diff: None,
+        };
+    }
+    ToolResult {
+        output: format!(
+            "Saved {} todo(s) to {}\n{}",
+            items.len(),
+            path.display(),
+            format_todos(&items)
+        ),
+        is_error: false,
+        diff: None,
+    }
+}
+
+async fn tool_todo_read(cwd: &Path) -> ToolResult {
+    let path = todos_path(cwd);
+    if !path.is_file() {
+        return ToolResult {
+            output: "Todo list is empty.".into(),
+            is_error: false,
+            diff: None,
+        };
+    }
+    let raw = match tokio::fs::read_to_string(&path).await {
+        Ok(s) => s,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to read {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let items: Vec<TodoItem> = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to parse {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    ToolResult {
+        output: format_todos(&items),
+        is_error: false,
+        diff: None,
+    }
+}
+
+fn split_notebook_source(src: &str) -> Vec<Value> {
+    if src.is_empty() {
+        return Vec::new();
+    }
+    src.split_inclusive('\n')
+        .map(|line| Value::String(line.to_string()))
+        .collect()
+}
+
+async fn tool_notebook_edit(
+    input: &Value,
+    cwd: &Path,
+    allowed_dirs: &[PathBuf],
+    restricted: bool,
+) -> ToolResult {
+    let Some(raw_path) = input.get("notebook_path").and_then(Value::as_str) else {
+        return ToolResult {
+            output: "missing required parameter 'notebook_path'".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+    let path = match resolve_path(raw_path, cwd, allowed_dirs, restricted) {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let old_text = match tokio::fs::read_to_string(&path).await {
+        Ok(s) => s,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to read {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let mut nb: Value = match serde_json::from_str(&old_text) {
+        Ok(v) => v,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Invalid notebook JSON in {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let edit_mode = input
+        .get("edit_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("replace");
+    let cell_id = input.get("cell_id").and_then(Value::as_str);
+    let cell_number = input
+        .get("cell_number")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    let new_source = input
+        .get("new_source")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let cell_type = input
+        .get("cell_type")
+        .and_then(Value::as_str)
+        .unwrap_or("code");
+
+    let Some(cells) = nb.get_mut("cells").and_then(Value::as_array_mut) else {
+        return ToolResult {
+            output: "notebook JSON missing 'cells' array".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+
+    let target_idx = if let Some(cid) = cell_id {
+        cells
+            .iter()
+            .position(|c| c.get("id").and_then(Value::as_str) == Some(cid))
+    } else {
+        cell_number
+    };
+
+    let summary = match edit_mode {
+        "insert" => {
+            let idx = target_idx.unwrap_or(cells.len()).min(cells.len());
+            let mut new_cell = json!({
+                "cell_type": cell_type,
+                "metadata": {},
+                "source": split_notebook_source(new_source),
+            });
+            if cell_type == "code" {
+                new_cell["execution_count"] = Value::Null;
+                new_cell["outputs"] = json!([]);
+            }
+            if let Some(cid) = cell_id {
+                new_cell["id"] = Value::String(cid.to_string());
+            }
+            cells.insert(idx, new_cell);
+            format!("Inserted {cell_type} cell at index {idx}")
+        }
+        "delete" => {
+            let Some(idx) = target_idx.filter(|&i| i < cells.len()) else {
+                return ToolResult {
+                    output: "target cell not found for delete".into(),
+                    is_error: true,
+                    diff: None,
+                };
+            };
+            cells.remove(idx);
+            format!("Deleted cell at index {idx}")
+        }
+        "replace" => {
+            let Some(idx) = target_idx.filter(|&i| i < cells.len()) else {
+                return ToolResult {
+                    output: "target cell not found for replace".into(),
+                    is_error: true,
+                    diff: None,
+                };
+            };
+            cells[idx]["source"] = Value::Array(split_notebook_source(new_source));
+            if let Some(ct) = input.get("cell_type").and_then(Value::as_str) {
+                cells[idx]["cell_type"] = Value::String(ct.to_string());
+            }
+            format!("Replaced cell at index {idx}")
+        }
+        other => {
+            return ToolResult {
+                output: format!(
+                    "invalid edit_mode '{other}' (expected replace, insert, or delete)"
+                ),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+
+    let new_text = match serde_json::to_string_pretty(&nb) {
+        Ok(s) => format!("{s}\n"),
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to serialize notebook: {e}"),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    if let Err(e) = tokio::fs::write(&path, &new_text).await {
+        return ToolResult {
+            output: format!("Failed to write {}: {e}", path.display()),
+            is_error: true,
+            diff: None,
+        };
+    }
+    let diff = make_diff(&path, &old_text, &new_text);
+    ToolResult {
+        output: format!("{summary} in {}", path.display()),
+        is_error: false,
+        diff: Some(diff),
+    }
+}
+
+async fn tool_task(input: &Value, cwd: &Path) -> ToolResult {
+    let (Some(description), Some(prompt)) = (
+        input.get("description").and_then(Value::as_str),
+        input.get("prompt").and_then(Value::as_str),
+    ) else {
+        return ToolResult {
+            output: "missing required parameters 'description' and/or 'prompt'".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+    let max_turns = input
+        .get("max_turns")
+        .and_then(Value::as_u64)
+        .unwrap_or(8)
+        .clamp(1, 32);
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to locate kraut executable: {e}"),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let mut cmd = Command::new(exe);
+    cmd.current_dir(cwd)
+        .arg("-p")
+        .arg(prompt)
+        .arg("--output-format")
+        .arg("json")
+        .arg("--no-session-persistence")
+        .arg("--max-turns")
+        .arg(max_turns.to_string());
+    if let Some(model) = input
+        .get("model")
+        .and_then(Value::as_str)
+        .filter(|m| !m.trim().is_empty())
+    {
+        cmd.arg("--model").arg(model);
+    }
+
+    match tokio::time::timeout(Duration::from_secs(180), cmd.output()).await {
+        Ok(Ok(out)) => {
+            let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+            if !out.status.success() {
+                return ToolResult {
+                    output: format!(
+                        "Subagent '{description}' failed (exit {:?}):\n{}\n{}",
+                        out.status.code(),
+                        stderr.trim(),
+                        stdout.chars().take(1_000).collect::<String>()
+                    ),
+                    is_error: true,
+                    diff: None,
+                };
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(&stdout)
+                && let Some(result) = val.get("result").and_then(Value::as_str)
+            {
+                return ToolResult {
+                    output: format!("Subagent '{description}' completed:\n{result}"),
+                    is_error: false,
+                    diff: None,
+                };
+            }
+            ToolResult {
+                output: format!("Subagent '{description}' completed:\n{}", stdout.trim()),
+                is_error: false,
+                diff: None,
+            }
+        }
+        Ok(Err(e)) => ToolResult {
+            output: format!("Failed to spawn subagent '{description}': {e}"),
+            is_error: true,
+            diff: None,
+        },
+        Err(_) => ToolResult {
+            output: format!("Subagent '{description}' timed out after 180s"),
+            is_error: true,
+            diff: None,
+        },
+    }
+}
+
+fn tool_ask_user_question(input: &Value) -> ToolResult {
+    let Some(question) = input.get("question").and_then(Value::as_str) else {
+        return ToolResult {
+            output: "missing required parameter 'question'".into(),
+            is_error: true,
+            diff: None,
+        };
+    };
+    let options: Vec<String> = input
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let payload = if options.is_empty() {
+        format!("Question for user: {question}")
+    } else {
+        let opts = options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| format!("  {}. {o}", i + 1))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!("Question for user: {question}\nOptions:\n{opts}")
+    };
+    ToolResult {
+        output: payload,
+        is_error: false,
+        diff: None,
+    }
+}
+
 async fn tool_bash(input: &Value, cwd: &Path) -> ToolResult {
     let Some(cmd) = input.get("command").and_then(Value::as_str) else {
         return ToolResult {
@@ -689,6 +1530,14 @@ fn make_diff(path: &Path, old: &str, new: &str) -> String {
         .to_string()
 }
 
+fn search_disabled_message(mode: &str) -> Option<&'static str> {
+    if mode == "off" || mode == "disabled" {
+        Some("WebSearch is disabled. Enable it with `/search` (default: Brave).")
+    } else {
+        None
+    }
+}
+
 fn web_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
@@ -716,6 +1565,15 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         .unwrap_or(5)
         .clamp(1, 10) as usize;
 
+    let search_mode = current_search_provider();
+    if let Some(msg) = search_disabled_message(&search_mode) {
+        return ToolResult {
+            output: msg.into(),
+            is_error: true,
+            diff: None,
+        };
+    }
+
     let client = match web_client(20) {
         Ok(c) => c,
         Err(e) => {
@@ -728,11 +1586,15 @@ async fn tool_web_search(input: &Value) -> ToolResult {
     };
 
     // 1. Brave Search API (env BRAVE_API_KEY or OS keyring entry "brave").
-    let brave_key = std::env::var("BRAVE_API_KEY")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| kraut_config::get_api_key("brave"));
+    let brave_key = if search_mode == "brave" {
+        std::env::var("BRAVE_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .or_else(|| kraut_config::get_api_key("brave"))
+    } else {
+        None
+    };
 
     if let Some(key) = brave_key {
         let resp = client
@@ -793,7 +1655,9 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
         Some("1" | "true" | "yes" | "on")
     );
-    if x402_header.is_some() || x402_opt_in {
+    if search_mode == "brave-x402"
+        || (search_mode == "brave" && (x402_header.is_some() || x402_opt_in))
+    {
         let endpoint = std::env::var("KRAUT_BRAVE_X402_URL")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -837,14 +1701,84 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                 }
             }
             Ok(r) if r.status() == reqwest::StatusCode::PAYMENT_REQUIRED => {
+                let header_challenge = r
+                    .headers()
+                    .get("x-payment-required")
+                    .or_else(|| r.headers().get("payment-required"))
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
                 let body = r.text().await.unwrap_or_default();
+                let challenge = header_challenge.unwrap_or_else(|| body.clone());
+
+                if let Some(signed_payment) = sign_x402_challenge(&endpoint, &challenge).await {
+                    let retry = client
+                        .get(&endpoint)
+                        .query(&[("q", query), ("count", &count.to_string())])
+                        .header("Accept", "application/json")
+                        .header("X-PAYMENT", signed_payment)
+                        .send()
+                        .await;
+                    match retry {
+                        Ok(r2) if r2.status().is_success() => {
+                            let receipt = r2
+                                .headers()
+                                .get("x-payment-response")
+                                .and_then(|v| v.to_str().ok())
+                                .map(str::to_string);
+                            match r2.json::<Value>().await {
+                                Ok(val) => {
+                                    let mut out = format_search_results(
+                                        "Brave Search (x402 auto-signed)",
+                                        &parse_brave_results(&val, count),
+                                    );
+                                    if let Some(rec) = receipt {
+                                        out.push_str(&format!("\n\nx402 receipt: {rec}"));
+                                    }
+                                    return ToolResult {
+                                        output: out,
+                                        is_error: false,
+                                        diff: None,
+                                    };
+                                }
+                                Err(e) => {
+                                    return ToolResult {
+                                        output: format!("Brave x402 JSON error after signing: {e}"),
+                                        is_error: true,
+                                        diff: None,
+                                    };
+                                }
+                            }
+                        }
+                        Ok(r2) => {
+                            let status = r2.status();
+                            let body2 = r2.text().await.unwrap_or_default();
+                            return ToolResult {
+                                output: format!(
+                                    "Brave x402 HTTP {status} after auto-signing: {}",
+                                    body2.chars().take(400).collect::<String>()
+                                ),
+                                is_error: true,
+                                diff: None,
+                            };
+                        }
+                        Err(e) => {
+                            return ToolResult {
+                                output: format!("Brave x402 retry failed after signing: {e}"),
+                                is_error: true,
+                                diff: None,
+                            };
+                        }
+                    }
+                }
+
                 return ToolResult {
                     output: format!(
                         "Brave x402 HTTP 402 Payment Required ($0.005/query via USDC on Base).\n\
-                         Settle the challenge with a compatible x402 wallet (e.g. `purl`) and retry with KRAUT_X402_PAYMENT_HEADER, \
-                         or store a Brave key in keyring via `kraut auth login --provider brave --key <KEY>`.\n\
+                         Install `purl` (or set KRAUT_X402_SIGNER=/path/to/signer) for automatic x402 signing, \
+                         pass KRAUT_X402_PAYMENT_HEADER directly, or store a Brave key in keyring via \
+                         `kraut auth login --provider brave --key <KEY>`.\n\
                          Challenge: {}",
-                        body.chars().take(600).collect::<String>()
+                        challenge.chars().take(600).collect::<String>()
                     ),
                     is_error: true,
                     diff: None,
@@ -872,8 +1806,32 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         }
     }
 
-    // 3. Probe local Chrome CDP (informational note if running, then fall through to keyless search).
-    let cdp_note = probe_local_cdp().await;
+    // 3. Drive local Chrome CDP directly over WebSocket when 127.0.0.1:9222 is live.
+    let mut cdp_note: Option<String> = None;
+    if matches!(search_mode.as_str(), "brave" | "cdp")
+        && let Some(base) = probe_local_cdp().await
+    {
+        match cdp_web_search(&base, query, count).await {
+            Ok(hits) if !hits.is_empty() => {
+                return ToolResult {
+                    output: format_search_results(
+                        &format!("WebSearch (Chrome CDP @ {base})"),
+                        &hits,
+                    ),
+                    is_error: false,
+                    diff: None,
+                };
+            }
+            Ok(_) => {
+                cdp_note = Some(format!(
+                    "local Chrome CDP detected at {base} (no parsed results; fell back to DDG HTTP)"
+                ));
+            }
+            Err(e) => {
+                cdp_note = Some(format!("local Chrome CDP at {base} failed ({e})"));
+            }
+        }
+    }
 
     // 4. Keyless DuckDuckGo HTML fallback.
     let resp = client
@@ -924,9 +1882,316 @@ async fn probe_local_cdp() -> Option<String> {
         .await
         .ok()?;
     if resp.status().is_success() {
-        Some(format!("local Chrome CDP detected at {base}"))
+        Some(base)
     } else {
         None
+    }
+}
+
+/// Extract a signed `X-PAYMENT` header value from an external x402 signer's stdout.
+/// Accepts either a raw single-line token or JSON containing `payment_header`,
+/// `paymentHeader`, `X-PAYMENT`, or `x_payment`.
+fn parse_x402_signer_output(stdout: &str) -> Option<String> {
+    let trimmed = stdout.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+        for key in [
+            "X-PAYMENT",
+            "x-payment",
+            "payment_header",
+            "paymentHeader",
+            "header",
+        ] {
+            if let Some(s) = val.get(key).and_then(Value::as_str) {
+                let cleaned = s.trim();
+                if !cleaned.is_empty() {
+                    return Some(cleaned.to_string());
+                }
+            }
+        }
+        return None;
+    }
+    let first_line = trimmed.lines().next()?.trim();
+    if first_line.is_empty() {
+        None
+    } else {
+        Some(first_line.to_string())
+    }
+}
+
+fn find_x402_signer() -> Option<String> {
+    if let Ok(custom) = std::env::var("KRAUT_X402_SIGNER") {
+        let trimmed = custom.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        for candidate in ["purl", "purl.exe"] {
+            let full = dir.join(candidate);
+            if full.is_file() {
+                return Some(full.display().to_string());
+            }
+        }
+    }
+    None
+}
+
+async fn sign_x402_challenge(endpoint: &str, challenge: &str) -> Option<String> {
+    let signer = find_x402_signer()?;
+    let mut child = Command::new(&signer)
+        .arg("--x402-sign")
+        .arg("--url")
+        .arg(endpoint)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(challenge.as_bytes()).await;
+    }
+    let out = tokio::time::timeout(Duration::from_secs(15), child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_x402_signer_output(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn percent_encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn parse_ws_url(ws_url: &str) -> Option<(String, String)> {
+    let rest = ws_url.strip_prefix("ws://")?;
+    let (host_port, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    Some((host_port.to_string(), path.to_string()))
+}
+
+fn encode_ws_text_frame(payload: &str, mask: [u8; 4]) -> Vec<u8> {
+    let bytes = payload.as_bytes();
+    let mut frame = Vec::with_capacity(bytes.len() + 14);
+    frame.push(0x81); // FIN + text frame
+    let len = bytes.len();
+    if len <= 125 {
+        frame.push(0x80 | (len as u8));
+    } else if len <= u16::MAX as usize {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        frame.push(0x80 | 127);
+        frame.extend_from_slice(&(len as u64).to_be_bytes());
+    }
+    frame.extend_from_slice(&mask);
+    for (i, &b) in bytes.iter().enumerate() {
+        frame.push(b ^ mask[i % 4]);
+    }
+    frame
+}
+
+fn decode_ws_frame(buf: &[u8]) -> Option<(u8, Vec<u8>, usize)> {
+    if buf.len() < 2 {
+        return None;
+    }
+    let opcode = buf[0] & 0x0f;
+    let masked = (buf[1] & 0x80) != 0;
+    let mut offset = 2usize;
+    let len = match buf[1] & 0x7f {
+        126 => {
+            if buf.len() < 4 {
+                return None;
+            }
+            offset = 4;
+            u16::from_be_bytes([buf[2], buf[3]]) as usize
+        }
+        127 => {
+            if buf.len() < 10 {
+                return None;
+            }
+            offset = 10;
+            u64::from_be_bytes(buf[2..10].try_into().ok()?) as usize
+        }
+        n => n as usize,
+    };
+    let mask = if masked {
+        if buf.len() < offset + 4 {
+            return None;
+        }
+        let m = [
+            buf[offset],
+            buf[offset + 1],
+            buf[offset + 2],
+            buf[offset + 3],
+        ];
+        offset += 4;
+        Some(m)
+    } else {
+        None
+    };
+    if buf.len() < offset + len {
+        return None;
+    }
+    let mut payload = buf[offset..offset + len].to_vec();
+    if let Some(m) = mask {
+        for (i, b) in payload.iter_mut().enumerate() {
+            *b ^= m[i % 4];
+        }
+    }
+    Some((opcode, payload, offset + len))
+}
+
+async fn cdp_web_search(base: &str, query: &str, count: usize) -> Result<Vec<SearchHit>, String> {
+    let client = web_client(10)?;
+    let search_url = format!(
+        "https://html.duckduckgo.com/html/?q={}",
+        percent_encode_query(query)
+    );
+    let new_tab_url = format!("{base}/json/new?{}", percent_encode_query(&search_url));
+    let tab: Value = client
+        .put(&new_tab_url)
+        .send()
+        .await
+        .map_err(|e| format!("CDP /json/new failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("CDP tab JSON error: {e}"))?;
+
+    let tab_id = tab
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_default();
+    let ws_url = tab
+        .get("webSocketDebuggerUrl")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "CDP tab missing webSocketDebuggerUrl".to_string())?;
+
+    let result = cdp_eval_outer_html(ws_url).await;
+    if !tab_id.is_empty() {
+        let _ = client
+            .get(format!("{base}/json/close/{tab_id}"))
+            .send()
+            .await;
+    }
+    let html = result?;
+    Ok(parse_ddg_html(&html, count))
+}
+
+async fn cdp_eval_outer_html(ws_url: &str) -> Result<String, String> {
+    let (host_port, path) =
+        parse_ws_url(ws_url).ok_or_else(|| format!("unsupported CDP ws URL: {ws_url}"))?;
+    let mut stream = TcpStream::connect(&host_port)
+        .await
+        .map_err(|e| format!("CDP TCP connect failed: {e}"))?;
+    let key = base64::engine::general_purpose::STANDARD.encode(uuid::Uuid::new_v4().as_bytes());
+    let handshake = format!(
+        "GET {path} HTTP/1.1\r\n\
+         Host: {host_port}\r\n\
+         Upgrade: websocket\r\n\
+         Connection: Upgrade\r\n\
+         Sec-WebSocket-Key: {key}\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream
+        .write_all(handshake.as_bytes())
+        .await
+        .map_err(|e| format!("CDP handshake write failed: {e}"))?;
+
+    let mut buf = Vec::with_capacity(64 * 1024);
+    let mut tmp = [0u8; 8192];
+    let header_end = loop {
+        let n = tokio::time::timeout(Duration::from_secs(4), stream.read(&mut tmp))
+            .await
+            .map_err(|_| "CDP handshake timed out".to_string())?
+            .map_err(|e| format!("CDP handshake read failed: {e}"))?;
+        if n == 0 {
+            return Err("CDP closed connection during handshake".into());
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if buf.len() > 32 * 1024 {
+            return Err("CDP HTTP handshake header too large".into());
+        }
+    };
+    let status_line = String::from_utf8_lossy(&buf[..header_end]);
+    if !status_line.starts_with("HTTP/1.1 101") {
+        return Err(format!(
+            "CDP upgrade rejected: {}",
+            status_line.lines().next().unwrap_or("")
+        ));
+    }
+    buf.drain(..header_end);
+
+    // Give the newly opened tab a brief moment to load results.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+
+    let cmd = json!({
+        "id": 1,
+        "method": "Runtime.evaluate",
+        "params": {
+            "expression": "document.documentElement.outerHTML",
+            "returnByValue": true
+        }
+    })
+    .to_string();
+    let frame = encode_ws_text_frame(&cmd, *b"kr4u");
+    stream
+        .write_all(&frame)
+        .await
+        .map_err(|e| format!("CDP frame write failed: {e}"))?;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        while let Some((opcode, payload, consumed)) = decode_ws_frame(&buf) {
+            buf.drain(..consumed);
+            if opcode == 0x01
+                && let Ok(val) = serde_json::from_slice::<Value>(&payload)
+                && val.get("id").and_then(Value::as_u64) == Some(1)
+            {
+                let html = val
+                    .get("result")
+                    .and_then(|r| r.get("result"))
+                    .and_then(|r| r.get("value"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                return Ok(html);
+            }
+            if opcode == 0x08 {
+                return Err("CDP WebSocket closed before response".into());
+            }
+        }
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            return Err("CDP Runtime.evaluate timed out".into());
+        }
+        let n = tokio::time::timeout(rem, stream.read(&mut tmp))
+            .await
+            .map_err(|_| "CDP read timed out".to_string())?
+            .map_err(|e| format!("CDP read failed: {e}"))?;
+        if n == 0 {
+            return Err("CDP EOF before response".into());
+        }
+        buf.extend_from_slice(&tmp[..n]);
     }
 }
 
@@ -1201,5 +2466,183 @@ mod tests {
         assert!(!tools.iter().any(|t| t == "WebSearch"));
         assert!(!tools.iter().any(|t| t == "WebFetch"));
         assert!(!tools.iter().any(|t| t == "Bash"));
+    }
+
+    #[test]
+    fn search_provider_off_returns_clear_error() {
+        // Check helper directly to avoid mutating process env across parallel tests.
+        let msg = search_disabled_message("off");
+        assert!(msg.is_some_and(|m| m.contains("/search")));
+        assert!(search_disabled_message("brave").is_none());
+    }
+
+    #[tokio::test]
+    async fn multi_edit_applies_atomically_and_rolls_back_on_miss() {
+        let tmp = std::env::temp_dir().join(format!("kraut-multiedit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("sample.txt");
+        std::fs::write(&file, "alpha beta gamma\n").unwrap();
+
+        // Second edit misses -> entire MultiEdit must fail without modifying the file.
+        let fail = tool_multi_edit(
+            &json!({
+                "file_path": "sample.txt",
+                "edits": [
+                    { "old_string": "alpha", "new_string": "ALPHA" },
+                    { "old_string": "missing", "new_string": "MISSING" }
+                ]
+            }),
+            &tmp,
+            &[],
+            true,
+        )
+        .await;
+        assert!(fail.is_error);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "alpha beta gamma\n"
+        );
+
+        let ok = tool_multi_edit(
+            &json!({
+                "file_path": "sample.txt",
+                "edits": [
+                    { "old_string": "alpha", "new_string": "ALPHA" },
+                    { "old_string": "gamma", "new_string": "GAMMA" }
+                ]
+            }),
+            &tmp,
+            &[],
+            true,
+        )
+        .await;
+        assert!(!ok.is_error);
+        assert!(
+            ok.diff
+                .as_deref()
+                .is_some_and(|d| d.contains("-alpha beta gamma"))
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "ALPHA beta GAMMA\n"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn ls_lists_dirs_before_files_and_todo_roundtrips() {
+        let tmp = std::env::temp_dir().join(format!("kraut-ls-todo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("sub")).unwrap();
+        std::fs::write(tmp.join("a.txt"), "hello world").unwrap();
+
+        let ls = tool_ls(&json!({}), &tmp, &[], true).await;
+        assert!(!ls.is_error);
+        let sub_pos = ls.output.find("[dir]  sub/").expect("dir listed");
+        let file_pos = ls.output.find("a.txt").expect("file listed");
+        assert!(sub_pos < file_pos);
+
+        let w = tool_todo_write(
+            &json!({
+                "todos": [
+                    { "id": "t1", "content": "Wire /search", "status": "completed" },
+                    { "id": "t2", "content": "Ship v0.1.2", "status": "in_progress" }
+                ]
+            }),
+            &tmp,
+        )
+        .await;
+        assert!(!w.is_error);
+        let r = tool_todo_read(&tmp).await;
+        assert!(!r.is_error);
+        assert!(r.output.contains("[x] t1 — Wire /search"));
+        assert!(r.output.contains("[~] t2 — Ship v0.1.2"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn notebook_edit_replaces_inserts_and_deletes_cells() {
+        let tmp = std::env::temp_dir().join(format!("kraut-nb-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let nb_path = tmp.join("demo.ipynb");
+        std::fs::write(
+            &nb_path,
+            serde_json::to_string_pretty(&json!({
+                "cells": [
+                    { "id": "c1", "cell_type": "code", "metadata": {}, "execution_count": null, "outputs": [], "source": ["x = 1\n"] }
+                ],
+                "metadata": {},
+                "nbformat": 4,
+                "nbformat_minor": 5
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let rep = tool_notebook_edit(
+            &json!({ "notebook_path": "demo.ipynb", "cell_id": "c1", "new_source": "x = 2\ny = 3" }),
+            &tmp,
+            &[],
+            true,
+        )
+        .await;
+        assert!(!rep.is_error);
+
+        let ins = tool_notebook_edit(
+            &json!({ "notebook_path": "demo.ipynb", "cell_number": 1, "edit_mode": "insert", "cell_type": "markdown", "new_source": "# Heading" }),
+            &tmp,
+            &[],
+            true,
+        )
+        .await;
+        assert!(!ins.is_error);
+
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&nb_path).unwrap()).unwrap();
+        assert_eq!(parsed["cells"].as_array().unwrap().len(), 2);
+        assert_eq!(parsed["cells"][0]["source"], json!(["x = 2\n", "y = 3"]));
+        assert_eq!(parsed["cells"][1]["cell_type"], "markdown");
+
+        let del = tool_notebook_edit(
+            &json!({ "notebook_path": "demo.ipynb", "cell_number": 0, "edit_mode": "delete" }),
+            &tmp,
+            &[],
+            true,
+        )
+        .await;
+        assert!(!del.is_error);
+        let parsed2: Value =
+            serde_json::from_str(&std::fs::read_to_string(&nb_path).unwrap()).unwrap();
+        assert_eq!(parsed2["cells"].as_array().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn x402_signer_output_and_ws_frame_roundtrip() {
+        assert_eq!(
+            parse_x402_signer_output(r#"{"X-PAYMENT":"sig-abc"}"#).as_deref(),
+            Some("sig-abc")
+        );
+        assert_eq!(
+            parse_x402_signer_output(r#"{"paymentHeader":"hdr-xyz"}"#).as_deref(),
+            Some("hdr-xyz")
+        );
+        assert_eq!(
+            parse_x402_signer_output("raw-header-value\n").as_deref(),
+            Some("raw-header-value")
+        );
+        assert!(parse_x402_signer_output("   ").is_none());
+
+        let msg = "x".repeat(300);
+        let encoded = encode_ws_text_frame(&msg, [1, 2, 3, 4]);
+        let (opcode, decoded, consumed) = decode_ws_frame(&encoded).unwrap();
+        assert_eq!(opcode, 0x01);
+        assert_eq!(consumed, encoded.len());
+        assert_eq!(String::from_utf8(decoded).unwrap(), msg);
+        assert_eq!(
+            parse_ws_url("ws://127.0.0.1:9222/devtools/page/1"),
+            Some(("127.0.0.1:9222".into(), "/devtools/page/1".into()))
+        );
     }
 }

@@ -640,7 +640,19 @@ impl ApiErrorKind {
     }
 }
 
-/// All 15 interactive modal/overlay screens supported by `modals.rs`.
+/// Row displayed in the interactive `/archive` modal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveRow {
+    pub id: String,
+    pub source_label: String,
+    pub title: String,
+    pub size_bytes: u64,
+    pub size_label: String,
+    pub pct_share: u8,
+    pub selected_for_archive: bool,
+}
+
+/// All 16 interactive modal/overlay screens supported by `modals.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveModal {
     ApiErrorModal {
@@ -651,6 +663,19 @@ pub enum ActiveModal {
         selected: usize,
         key_input: String,
         entering_key: bool,
+    },
+    SearchPaymentsModal {
+        provider: String,
+        brave_key_status: String,
+        x402_enabled: bool,
+        cdp_url: String,
+        selected: usize,
+    },
+    ArchiveModal {
+        rows: Vec<ArchiveRow>,
+        selected: usize,
+        scroll: usize,
+        status: Option<String>,
     },
     ModelPicker {
         filter: String,
@@ -741,6 +766,8 @@ pub enum TuiCommand {
         provider: String,
         key: String,
     },
+    SelectSearchProvider(String),
+    ArchiveSessions(Vec<String>),
     ConfigChanged(UiConfig),
     Quit,
 }
@@ -788,6 +815,9 @@ pub enum TuiEvent {
         streaming: bool,
     },
     AppendBtwDelta(String),
+    SetArchiveStatus {
+        message: String,
+    },
     ClearTranscript,
     Quit,
 }
@@ -1190,6 +1220,11 @@ impl TuiState {
             TuiEvent::AppendBtwDelta(delta) => {
                 if let Some(ActiveModal::BtwOverlay { answer, .. }) = &mut self.active_modal {
                     answer.push_str(&delta);
+                }
+            }
+            TuiEvent::SetArchiveStatus { message } => {
+                if let Some(ActiveModal::ArchiveModal { status, .. }) = &mut self.active_modal {
+                    *status = Some(message);
                 }
             }
             TuiEvent::ClearTranscript => {

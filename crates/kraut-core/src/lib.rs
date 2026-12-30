@@ -64,7 +64,8 @@ pub use output::{
 };
 pub use permissions::{PermissionDecision, PermissionEngine};
 pub use plugins::{
-    LoadedPlugin, PluginMarkdownItem, extract_plugin_zip, fetch_plugin_urls, load_plugins,
+    LoadedPlugin, PluginMarkdownItem, discover_external_skills, extract_plugin_zip,
+    fetch_plugin_urls, load_plugins,
 };
 pub use pricing::{ModelPricing, estimate_cost_usd, estimate_tokens, lookup_pricing};
 pub use pricing_cache::{
