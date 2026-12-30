@@ -129,6 +129,7 @@ async fn event_loop(
                         terminal.draw(|f| render_app(f, state))?;
                     }
                     Some(Ok(Event::Resize(_, _))) => {
+                        let _ = terminal.clear();
                         terminal.draw(|f| render_app(f, state))?;
                     }
                     Some(Ok(_)) => {}

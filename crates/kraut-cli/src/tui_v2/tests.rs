@@ -369,3 +369,18 @@ fn api_error_modal_classifies_and_saves_key() {
     );
     assert!(s.active_modal.is_none());
 }
+
+#[test]
+fn slash_popup_resizes_cleanly_across_window_sizes() {
+    let mut s = sample_state(false);
+    s.set_input("/");
+    assert!(s.is_slash_popup_open());
+
+    for (w, h) in [(120, 40), (80, 24), (40, 12), (20, 10)] {
+        let screen = render_to_string(&mut s, w, h);
+        assert!(
+            screen.contains("Commands") || h < 12,
+            "missing slash popup at {w}x{h}"
+        );
+    }
+}

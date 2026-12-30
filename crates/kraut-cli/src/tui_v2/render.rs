@@ -780,7 +780,7 @@ fn render_slash_popup(
         return;
     }
 
-    let max_visible = 8.min((convo_area.height.saturating_sub(2)) as usize).max(1);
+    let max_visible = 8.min(convo_area.height.saturating_sub(2) as usize).max(1);
     let total = matches.len();
     let selected = state.slash_selected.min(total - 1);
     let start = if selected >= max_visible {
@@ -789,13 +789,17 @@ fn render_slash_popup(
         0
     };
     let shown = (total - start).min(max_visible);
-    let popup_h = (shown as u16) + 2;
-    let popup_w = hint_area.width.clamp(24, 84);
+    let popup_h = ((shown as u16) + 2).min(convo_area.height);
+    let popup_w = hint_area
+        .width
+        .saturating_sub(2)
+        .min(100)
+        .max(hint_area.width.min(24));
     let x = hint_area
         .x
         .saturating_add(1)
         .min(hint_area.x + hint_area.width.saturating_sub(popup_w));
-    let y = hint_area.y.saturating_sub(popup_h);
+    let y = hint_area.y.saturating_sub(popup_h).max(convo_area.y);
 
     let popup_area = Rect::new(x, y, popup_w, popup_h);
     frame.render_widget(Clear, popup_area);
@@ -837,7 +841,7 @@ fn render_slash_popup(
         } else {
             format!("{} {}", item.command, item.args)
         };
-        let cmd_width = 28.min(inner_w / 2).max(12);
+        let cmd_width = 28.min(inner_w / 2).max(inner_w.min(12));
         let cmd_display = pad_or_truncate(&cmd_col, cmd_width);
         let desc_max = inner_w.saturating_sub(cmd_width + 4);
         let desc_display = truncate_chars(&item.description, desc_max);
