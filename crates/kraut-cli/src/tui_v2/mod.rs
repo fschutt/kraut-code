@@ -25,7 +25,7 @@ pub use view_model::{
     default_slash_commands,
 };
 
-use crossterm::event::{Event, EventStream};
+use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste, Event, EventStream};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -50,14 +50,18 @@ pub async fn run_tui_v2(
 ) -> anyhow::Result<TuiExit> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
     let res = event_loop(&mut terminal, &mut state, &cmd_tx, &mut event_rx).await;
 
     let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableBracketedPaste
+    );
     let _ = terminal.show_cursor();
 
     res
@@ -120,6 +124,10 @@ async fn event_loop(
                         }
                         terminal.draw(|f| render_app(f, state))?;
                     }
+                    Some(Ok(Event::Paste(text))) => {
+                        handle_paste_event(state, &text);
+                        terminal.draw(|f| render_app(f, state))?;
+                    }
                     Some(Ok(Event::Resize(_, _))) => {
                         terminal.draw(|f| render_app(f, state))?;
                     }
@@ -133,5 +141,38 @@ async fn event_loop(
                 }
             }
         }
+    }
+}
+
+fn handle_paste_event(state: &mut TuiState, text: &str) {
+    let single_line = text.replace(['\r', '\n'], "");
+    if let Some(modal) = &mut state.active_modal {
+        match modal {
+            view_model::ActiveModal::ApiErrorModal {
+                key_input,
+                entering_key,
+                ..
+            } if *entering_key => {
+                key_input.push_str(single_line.trim());
+            }
+            view_model::ActiveModal::ModelPicker { filter, .. }
+            | view_model::ActiveModal::ResumePicker { filter, .. }
+            | view_model::ActiveModal::ListInspectorModal { filter, .. } => {
+                filter.push_str(&single_line);
+            }
+            view_model::ActiveModal::BtwOverlay {
+                question,
+                submitted,
+                ..
+            } if !*submitted => {
+                question.push_str(&single_line);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    for ch in normalized.chars() {
+        state.insert_char(ch);
     }
 }

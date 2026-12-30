@@ -384,6 +384,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                 selected: 0,
                 scroll: 0,
             });
+            return cmds;
         }
         "/effort" => {
             if args.is_empty() {
@@ -392,6 +393,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                     .position(|e| *e == state.effort)
                     .unwrap_or(0);
                 state.active_modal = Some(ActiveModal::EffortPicker { selected: idx });
+                return cmds;
             } else if let Ok(level) = args.parse::<EffortLevelView>() {
                 state.effort = level;
                 cmds.push(TuiCommand::SelectEffort(level));
@@ -408,6 +410,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                 selected: idx,
                 scroll: 0,
             });
+            return cmds;
         }
         "/resume" if args.is_empty() => {
             // Fall through to SubmitSlash so main.rs loads fresh sessions before opening modal.
@@ -418,6 +421,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
         }
         "/config" | "/settings" => {
             state.active_modal = Some(ActiveModal::ConfigModal { selected: 0 });
+            return cmds;
         }
         "/theme" | "/color" => {
             if args.is_empty() {
@@ -429,6 +433,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                     selected: idx,
                     original_theme: state.config.theme,
                 });
+                return cmds;
             } else if let Ok(id) = args.parse::<ThemeId>() {
                 state.config.theme = id;
                 cmds.push(TuiCommand::SelectTheme(id));
@@ -440,6 +445,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                 tab: HelpTab::SlashCommands,
                 scroll: 0,
             });
+            return cmds;
         }
         "/btw" => {
             if args.is_empty() {

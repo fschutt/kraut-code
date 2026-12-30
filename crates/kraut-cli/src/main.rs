@@ -583,9 +583,9 @@ async fn main() -> anyhow::Result<()> {
         let mut agent_cfg = agent_cfg;
         let mut active_provider_id = provider_id.clone();
         let res = if cli.input_format == InputFormat::StreamJson {
-            let provider = registry.build_provider(&active_provider_id, cli.betas.clone())?;
             run_headless_stream_json_stdin(
-                provider,
+                &registry,
+                cli.betas.clone(),
                 agent_cfg,
                 existing_messages,
                 permissions,
@@ -728,7 +728,7 @@ async fn run_headless(
                 },
             }
         }
-        if output_format == OutputFormat::Text {
+        if output_format == OutputFormat::Text && !full_text.is_empty() {
             println!();
         }
         (full_text, cost)
@@ -787,8 +787,9 @@ async fn run_headless(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_headless_stream_json_stdin(
-    provider: AnyProvider,
-    cfg: AgentConfig,
+    registry: &ProviderRegistry,
+    betas: Vec<String>,
+    base_cfg: AgentConfig,
     mut messages: Vec<Message>,
     mut permissions: PermissionEngine,
     session: SessionStore,
@@ -815,15 +816,35 @@ async fn run_headless_stream_json_stdin(
                 })
             );
         }
+        let mut turn_cfg = base_cfg.clone();
+        if let Some(pool) = turn_cfg.auto_pool.take() {
+            let decision = kraut_core::auto_router::select_from_pool_async(&pool, &prompt).await;
+            let (pid, mid) = registry.resolve_spec(&decision.chosen_spec);
+            turn_cfg.provider_id = pid;
+            turn_cfg.model = mid;
+            turn_cfg.effort = decision.effort;
+        }
+        let provider = registry.build_provider(&turn_cfg.provider_id, betas.clone())?;
         let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
         let printer = tokio::spawn(async move {
             let mut text_buf = String::new();
+            let mut cost = 0.0_f64;
             while let Some(ev) = rx.recv().await {
-                if let AgentEvent::TextDelta { ref text } = ev {
-                    text_buf.push_str(text);
-                    if !include_partial_messages && output_format == OutputFormat::StreamJson {
-                        continue;
+                match &ev {
+                    AgentEvent::TextDelta { text } => {
+                        text_buf.push_str(text);
+                        if output_format == OutputFormat::Text {
+                            print!("{text}");
+                        }
+                        if !include_partial_messages && output_format == OutputFormat::StreamJson {
+                            continue;
+                        }
                     }
+                    AgentEvent::TurnComplete { cost_usd, .. } => cost = *cost_usd,
+                    AgentEvent::Error { message } if output_format != OutputFormat::StreamJson => {
+                        eprintln!("error: {message}");
+                    }
+                    _ => {}
                 }
                 if output_format == OutputFormat::StreamJson
                     && let Ok(j) = serde_json::to_string(&ev)
@@ -831,11 +852,14 @@ async fn run_headless_stream_json_stdin(
                     println!("{j}");
                 }
             }
-            text_buf
+            if output_format == OutputFormat::Text && !text_buf.is_empty() {
+                println!();
+            }
+            (text_buf, cost)
         });
-        let _usage = run_agent_turn(
+        let usage = run_agent_turn(
             &provider,
-            &cfg,
+            &turn_cfg,
             &mut messages,
             &mut permissions,
             &session,
@@ -846,9 +870,26 @@ async fn run_headless_stream_json_stdin(
             None::<fn(_) -> oneshot::Receiver<_>>,
         )
         .await?;
-        let text = printer.await?;
-        if let Some(schema) = json_schema {
-            let _ = compile_and_validate_json_schema(schema, &text).map_err(anyhow::Error::msg)?;
+        let (text, cost) = printer.await?;
+        let validated = if let Some(schema) = json_schema {
+            Some(compile_and_validate_json_schema(schema, &text).map_err(anyhow::Error::msg)?)
+        } else {
+            None
+        };
+        if output_format == OutputFormat::Json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "type": "result",
+                    "session_id": session.session_id,
+                    "provider": turn_cfg.provider_id,
+                    "model": turn_cfg.model,
+                    "result": text,
+                    "structured_output": validated,
+                    "usage": usage,
+                    "total_cost_usd": cost,
+                }))?
+            );
         }
     }
     Ok(())
@@ -930,9 +971,10 @@ async fn run_interactive_tui(
     let cfg = Arc::new(Mutex::new(agent_cfg));
     let messages = Arc::new(Mutex::new(existing_messages));
     let permissions = Arc::new(Mutex::new(permissions));
-    let session = Arc::new(session);
+    let session = Arc::new(Mutex::new(Arc::new(session)));
     let checkpoints = Arc::new(Mutex::new({
-        let mut cp = CheckpointManager::new(&session.session_id);
+        let sid = session.lock().await.session_id.clone();
+        let mut cp = CheckpointManager::new(&sid);
         let _ = cp.load();
         cp
     }));
@@ -1059,18 +1101,39 @@ async fn run_interactive_tui(
                             let mut c = cfg.lock().await;
                             if c.provider_id != target {
                                 c.provider_id = target.clone();
+                                if let Some(def_model) = registry.default_model_for(&target) {
+                                    c.model = def_model;
+                                }
+                                let _ = kraut_config::save_user_patch(&serde_json::json!({
+                                    "model": format!("{}:{}", c.provider_id, c.model)
+                                }));
                                 let display = provider_display_name(&registry, &target);
                                 let _ = ev_tx.send(TuiEvent::SetModel {
                                     display_name: c.model.clone(),
                                     provider: display,
                                 });
-                                switched_note = format!(" (auto-switched provider to '{target}')");
+                                switched_note =
+                                    format!(" (auto-switched to '{target}:{}')", c.model);
                             }
-                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
-                                format!(
-                                    "Saved {masked} for '{target}' in OS keyring{switched_note}. Re-send your prompt to retry."
-                                ),
-                            )));
+                            let shadowing: Vec<String> =
+                                kraut_config::discover_loose_keys(&settings)
+                                    .into_iter()
+                                    .filter(|d| {
+                                        d.expected_provider == target && !d.is_plaintext_file
+                                    })
+                                    .map(|d| d.source)
+                                    .collect();
+                            let mut note = format!(
+                                "Saved {masked} for '{target}' in OS keyring{switched_note}. Re-send your prompt to retry."
+                            );
+                            if !shadowing.is_empty() {
+                                note.push_str(&format!(
+                                    " Note: {} currently overrides the keyring — unset it to use the new key.",
+                                    shadowing.join(", ")
+                                ));
+                            }
+                            let _ =
+                                ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(note)));
                         }
                         Err(e) => {
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
@@ -1096,8 +1159,14 @@ async fn run_interactive_tui(
                 }
                 TuiCommand::ResumeSession(id) => {
                     let cwd = cfg.lock().await.cwd.clone();
-                    let store = SessionStore::new(&cwd, Some(id.clone()), true);
+                    let store = Arc::new(SessionStore::new(&cwd, Some(id.clone()), true));
                     let loaded = store.load_messages();
+                    *session.lock().await = store;
+                    *checkpoints.lock().await = {
+                        let mut cp = CheckpointManager::new(&id);
+                        let _ = cp.load();
+                        cp
+                    };
                     *messages.lock().await = loaded.clone();
                     let _ = ev_tx.send(TuiEvent::ClearTranscript);
                     for m in loaded {
@@ -1203,6 +1272,8 @@ async fn run_interactive_tui(
                     .await;
                 }
                 TuiCommand::SubmitPrompt(prompt) => {
+                    let _ =
+                        ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::User(prompt.clone())));
                     let mut c = cfg.lock().await.clone();
                     if let Some(ref pool) = c.auto_pool {
                         let decision =
@@ -1250,7 +1321,7 @@ async fn run_interactive_tui(
 
                     let msgs_arc = Arc::clone(&messages);
                     let perms_arc = Arc::clone(&permissions);
-                    let sess_arc = Arc::clone(&session);
+                    let sess_arc = session.lock().await.clone();
                     let mcp_clone = Arc::clone(&mcp_runtime);
                     let cp_arc = Arc::clone(&checkpoints);
                     let pending_arc = Arc::clone(&pending_perms);
@@ -1500,12 +1571,15 @@ async fn handle_tui_slash(
             let mut c = cfg.lock().await;
             c.provider_id = pid.clone();
             c.model = mid.clone();
+            let _ = kraut_config::save_user_patch(&serde_json::json!({
+                "model": format!("{pid}:{mid}")
+            }));
             let _ = ev_tx.send(TuiEvent::SetModel {
                 display_name: mid.clone(),
                 provider: provider_display_name(registry, &pid),
             });
             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                "Model set to {pid}/{mid}"
+                "Model set to {pid}:{mid} (saved)"
             ))));
         }
         "effort" if !args.is_empty() => match args.parse::<EffortLevel>() {

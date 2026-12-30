@@ -635,6 +635,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         SlashAction::CloudNotice,
     ),
     cmd(
+        "keys",
+        &["key-vault", "api-keys"],
+        SlashCategory::AccountInfo,
+        "Inspect OS keyring keys, stale flags, and loose plaintext keys",
+        None,
+        false,
+        SlashAction::OpenModal(ModalKind::Providers),
+    ),
+    cmd(
         "logout",
         &[],
         SlashCategory::AccountInfo,
@@ -1290,15 +1299,15 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 1 Kraut `providers` = 105 visible; 8 hidden; 113 total.
-        assert_eq!(visible, 105);
+        // 104 Claude Code visible + 2 Kraut (`providers`, `keys`) = 106 visible; 8 hidden; 114 total.
+        assert_eq!(visible, 106);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 113);
+        assert_eq!(all.len(), 114);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
         assert_eq!(count_cat(SlashCategory::Session), 25);
         assert_eq!(count_cat(SlashCategory::ConfigUi), 30);
-        assert_eq!(count_cat(SlashCategory::AccountInfo), 19);
+        assert_eq!(count_cat(SlashCategory::AccountInfo), 20);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
         assert_eq!(count_cat(SlashCategory::Skills), 22);
         assert_eq!(count_cat(SlashCategory::Hidden), 8);
@@ -1359,11 +1368,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 105);
+        assert_eq!(default_list.len(), 106);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 113);
+        assert_eq!(with_hidden.len(), 114);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);

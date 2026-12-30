@@ -476,42 +476,48 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
     match command {
         None | Some(AuthCommands::Status { .. }) => {
             let text_mode = matches!(command, Some(AuthCommands::Status { text: true, .. }));
-            let anthropic_ok = resolve_api_key(settings);
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let registry = ProviderRegistry::new(&cwd, settings.clone());
             let mut providers = serde_json::Map::new();
-            for (name, vars, _) in known_providers() {
-                let source = if name == "anthropic" {
-                    if let Some(s) = detect_env_var(vars, settings) {
-                        Some(s)
-                    } else if anthropic_ok.is_ok() {
-                        Some("keyfile_or_helper".to_string())
-                    } else {
-                        None
-                    }
-                } else {
-                    detect_env_var(vars, settings)
-                };
+            let mut configured_list: Vec<(String, String)> = Vec::new();
+            let mut any_remote_configured = false;
+
+            for p in registry.list_providers() {
+                let desc = kraut_config::builtin_provider(&p.id);
+                let custom = registry.providers_file().get(&p.id);
+                let auth_src = kraut_config::describe_auth_source(desc, custom, settings);
+                let is_configured = p.configured;
+                if is_configured
+                    && let Some(ref src) = auth_src
+                    && src != "local"
+                {
+                    any_remote_configured = true;
+                }
+                if let Some(ref src) = auth_src {
+                    configured_list.push((p.id.clone(), src.clone()));
+                }
                 providers.insert(
-                    name.to_string(),
+                    p.id,
                     json!({
-                        "configured": source.is_some(),
-                        "source": source,
+                        "configured": is_configured,
+                        "source": auth_src,
                     }),
                 );
             }
+
+            let anthropic_src = providers
+                .get("anthropic")
+                .and_then(|v| v.get("source"))
+                .and_then(|v| v.as_str());
+            let any_ok = any_remote_configured || anthropic_src.is_some();
+
             if text_mode {
-                match &anthropic_ok {
-                    Ok(k) => println!(
-                        "Authenticated (Anthropic key starts with {})",
-                        mask_key_prefix(k)
-                    ),
-                    Err(e) => println!("Anthropic not authenticated: {e}"),
-                }
-                for (name, vars, _) in known_providers() {
-                    if name == "anthropic" {
-                        continue;
-                    }
-                    if let Some(src) = detect_env_var(vars, settings) {
-                        println!("Provider {name}: configured via {src}");
+                if configured_list.is_empty() {
+                    println!("No API providers configured yet.");
+                    println!("  Run: kraut auth login --key <YOUR_KEY>");
+                } else {
+                    for (id, src) in &configured_list {
+                        println!("Provider {id}: configured via {src}");
                     }
                 }
                 let stored = kraut_config::list_all_key_meta();
@@ -531,18 +537,18 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
                         "Warning: {plaintext_files} plaintext key file(s) found — run `kraut auth scan` or `kraut auth import --remove-file`."
                     );
                 }
-                if anthropic_ok.is_err() {
+                if !any_ok {
                     std::process::exit(1);
                 }
             } else {
                 let payload = json!({
-                    "loggedIn": anthropic_ok.is_ok(),
-                    "authMethod": if anthropic_ok.is_ok() { "api_key" } else { "none" },
-                    "apiProvider": "anthropic",
+                    "loggedIn": any_ok,
+                    "authMethod": if any_ok { "api_key" } else { "none" },
+                    "apiProvider": registry.default_provider().unwrap_or("anthropic"),
                     "providers": providers,
                 });
                 println!("{}", serde_json::to_string_pretty(&payload)?);
-                if anthropic_ok.is_err() {
+                if !any_ok {
                     std::process::exit(1);
                 }
             }
@@ -592,10 +598,21 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
                 } else {
                     ""
                 };
+                let shadowing: Vec<String> = kraut_config::discover_loose_keys(settings)
+                    .into_iter()
+                    .filter(|d| d.expected_provider == canonical && !d.is_plaintext_file)
+                    .map(|d| d.source)
+                    .collect();
                 println!(
                     "Stored {} for '{canonical}' [label={lbl}]{auto_note} in OS keyring (service: kraut-code).",
                     kraut_config::mask_key(k)
                 );
+                if !shadowing.is_empty() {
+                    eprintln!(
+                        "Warning: {} currently takes precedence over the OS keyring. Unset it so the keyring key is used.",
+                        shadowing.join(", ")
+                    );
+                }
                 return Ok(());
             }
             let canonical = provider
@@ -1173,7 +1190,7 @@ fn cmd_purge(
     for dir in &targets {
         if dry_run {
             println!("Would delete {}", dir.display());
-        } else if !yes && path.is_some() {
+        } else if !yes {
             println!(
                 "Would delete {} (re-run with --yes to confirm)",
                 dir.display()
@@ -1684,6 +1701,26 @@ fn cmd_backup(
         sessions = interactive_pick_sessions(&sessions, "back up")?;
         if sessions.is_empty() {
             println!("No sessions selected — aborted.");
+            return Ok(());
+        }
+    } else if delete_local
+        && !dry_run
+        && source_filter.is_none()
+        && id_prefix.is_none()
+        && min_size_mb.is_none()
+    {
+        use std::io::Write;
+        let total_bytes: u64 = sessions.iter().map(|s| s.size_bytes).sum();
+        print!(
+            "About to back up and DELETE ALL {} session(s) ({}) across all sources after verifying remote push. Continue? [y/N]: ",
+            sessions.len(),
+            kraut_core::format_bytes(total_bytes)
+        );
+        std::io::stdout().flush()?;
+        let mut confirm = String::new();
+        std::io::stdin().read_line(&mut confirm)?;
+        if !matches!(confirm.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            println!("Aborted — nothing pushed or deleted.");
             return Ok(());
         }
     }
