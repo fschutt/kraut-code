@@ -80,7 +80,7 @@ pub fn format_micros(micros: u64) -> String {
     let frac = micros % 1_000_000;
     if frac == 0 {
         format!("{whole}.00")
-    } else if frac.is_multiple_of(10_000) {
+    } else if frac % 10_000 == 0 {
         format!("{whole}.{:02}", frac / 10_000)
     } else {
         let mut s = format!("{whole}.{frac:06}");
