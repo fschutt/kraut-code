@@ -366,6 +366,7 @@ fn load_commands(commands_dir: &Path, warnings: &mut Vec<String>) -> Vec<PluginM
 /// Auto-discover external `SKILL.md` files from OMP and Pi directories:
 /// - `~/.omp/skills/`, `~/.omp/plugins/*/skills/`, `~/.pi/skills/`
 /// - `<cwd>/.omp/skills/`, `<cwd>/.pi/skills/`
+///
 /// Deduplicates by skill name (project-local entries take precedence).
 pub fn discover_external_skills(cwd: &Path) -> Vec<PluginMarkdownItem> {
     let mut roots: Vec<PathBuf> = Vec::new();
