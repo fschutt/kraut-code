@@ -100,6 +100,8 @@ pub async fn handle_subcommand(
             host,
             source,
             id,
+            min_size_mb,
+            pick,
             delete_local,
             dry_run,
             json,
@@ -108,6 +110,8 @@ pub async fn handle_subcommand(
             host,
             source.as_deref(),
             id.as_deref(),
+            *min_size_mb,
+            *pick,
             *delete_local,
             *dry_run,
             *json,
@@ -116,6 +120,9 @@ pub async fn handle_subcommand(
             list,
             source,
             id,
+            min_size_mb,
+            limit,
+            pick,
             out,
             no_extract_images,
             json,
@@ -123,6 +130,9 @@ pub async fn handle_subcommand(
             *list,
             source.as_deref(),
             id.as_deref(),
+            *min_size_mb,
+            *limit,
+            *pick,
             out.as_deref(),
             !*no_extract_images,
             *json,
@@ -1463,11 +1473,14 @@ fn cmd_models(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_backup(
     repo: &str,
     host_arg: &str,
     source_filter: Option<&str>,
     id_prefix: Option<&str>,
+    min_size_mb: Option<u64>,
+    pick: bool,
     delete_local: bool,
     dry_run: bool,
     as_json: bool,
@@ -1485,18 +1498,16 @@ fn cmd_backup(
         );
     };
 
-    let mut sessions = kraut_core::scan_all_sessions();
-    if let Some(src) = source_filter {
-        let needle = src.trim().to_ascii_lowercase();
-        sessions.retain(|s| {
-            s.source.slug() == needle || s.source.label().to_ascii_lowercase().contains(&needle)
-        });
-    }
-    if let Some(pref) = id_prefix {
-        sessions.retain(|s| s.id.starts_with(pref));
-    }
+    let mut sessions = filter_sessions(source_filter, id_prefix, min_size_mb);
     if sessions.is_empty() {
         anyhow::bail!("No matching sessions found to back up.");
+    }
+    if pick {
+        sessions = interactive_pick_sessions(&sessions, "back up")?;
+        if sessions.is_empty() {
+            println!("No sessions selected — aborted.");
+            return Ok(());
+        }
     }
 
     let report =
@@ -1524,14 +1535,11 @@ fn cmd_backup(
     Ok(())
 }
 
-fn cmd_archive(
-    list_only: bool,
+fn filter_sessions(
     source_filter: Option<&str>,
     id_prefix: Option<&str>,
-    out_path: Option<&Path>,
-    extract_images: bool,
-    as_json: bool,
-) -> anyhow::Result<()> {
+    min_size_mb: Option<u64>,
+) -> Vec<kraut_core::UnifiedSession> {
     let mut sessions = kraut_core::scan_all_sessions();
     if let Some(src) = source_filter {
         let needle = src.trim().to_ascii_lowercase();
@@ -1542,6 +1550,161 @@ fn cmd_archive(
     if let Some(pref) = id_prefix {
         sessions.retain(|s| s.id.starts_with(pref));
     }
+    if let Some(mb) = min_size_mb {
+        let min_bytes = mb.saturating_mul(1024 * 1024);
+        sessions.retain(|s| s.size_bytes >= min_bytes);
+    }
+    sessions.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
+    sessions
+}
+
+fn print_sessions_table(
+    sessions: &[kraut_core::UnifiedSession],
+    total_bytes: u64,
+    limit: Option<usize>,
+) {
+    let show = limit.unwrap_or(sessions.len()).min(sessions.len());
+    println!(
+        "  {:>4}  {:>10}  {:>5}  {:<12}  {:<12}  {:>5}  {:<10}  TITLE",
+        "#", "SIZE", "SHARE", "ID", "SOURCE", "FILES", "UPDATED"
+    );
+    for (i, s) in sessions.iter().take(show).enumerate() {
+        let pct = if total_bytes == 0 {
+            0.0
+        } else {
+            (s.size_bytes as f64 / total_bytes as f64) * 100.0
+        };
+        println!(
+            "  {:>4}  {:>10}  {:>4.1}%  {:<12}  {:<12}  {:>5}  {:<10}  {}",
+            i + 1,
+            kraut_core::format_bytes(s.size_bytes),
+            pct,
+            s.id.chars().take(12).collect::<String>(),
+            s.source.slug(),
+            s.file_count,
+            s.modified.format("%Y-%m-%d"),
+            s.title.chars().take(48).collect::<String>()
+        );
+    }
+    if show < sessions.len() {
+        println!(
+            "  ... and {} more (omit --limit to show all)",
+            sessions.len() - show
+        );
+    }
+}
+
+fn parse_selection(
+    spec: &str,
+    sessions: &[kraut_core::UnifiedSession],
+) -> anyhow::Result<Vec<usize>> {
+    let trimmed = spec.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "q" || trimmed == "none" {
+        return Ok(Vec::new());
+    }
+    if trimmed == "all" || trimmed == "*" {
+        return Ok((0..sessions.len()).collect());
+    }
+    if let Some(rest) = trimmed.strip_prefix('>') {
+        let mb: u64 = rest
+            .trim()
+            .trim_end_matches("mb")
+            .trim_end_matches('m')
+            .trim()
+            .parse()
+            .map_err(|_| anyhow::anyhow!("Invalid size filter '{spec}' (expected e.g. >100mb)"))?;
+        let min_bytes = mb.saturating_mul(1024 * 1024);
+        return Ok(sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.size_bytes >= min_bytes)
+            .map(|(i, _)| i)
+            .collect());
+    }
+    let mut picked = std::collections::BTreeSet::new();
+    for part in trimmed.split(',') {
+        let p = part.trim();
+        if p.is_empty() {
+            continue;
+        }
+        if let Some((a, b)) = p.split_once('-') {
+            let start: usize = a
+                .trim()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid range '{p}'"))?;
+            let end: usize = b
+                .trim()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid range '{p}'"))?;
+            if start == 0 || end == 0 || start > end || end > sessions.len() {
+                anyhow::bail!("Range '{p}' out of bounds (1..={})", sessions.len());
+            }
+            for idx in start..=end {
+                picked.insert(idx - 1);
+            }
+        } else {
+            let n: usize = p
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid index '{p}'"))?;
+            if n == 0 || n > sessions.len() {
+                anyhow::bail!("Index {n} out of bounds (1..={})", sessions.len());
+            }
+            picked.insert(n - 1);
+        }
+    }
+    Ok(picked.into_iter().collect())
+}
+
+fn interactive_pick_sessions(
+    sessions: &[kraut_core::UnifiedSession],
+    verb: &str,
+) -> anyhow::Result<Vec<kraut_core::UnifiedSession>> {
+    use std::io::Write;
+    let total_bytes: u64 = sessions.iter().map(|s| s.size_bytes).sum();
+    println!(
+        "Select sessions to {verb} ({} total, {}):",
+        sessions.len(),
+        kraut_core::format_bytes(total_bytes)
+    );
+    print_sessions_table(sessions, total_bytes, None);
+    print!("\nPick rows (e.g. 1,3,5-8 | >100mb | all | empty to cancel): ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let idxs = parse_selection(&line, sessions)?;
+    if idxs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let chosen: Vec<_> = idxs.into_iter().map(|i| sessions[i].clone()).collect();
+    let sum: u64 = chosen.iter().map(|s| s.size_bytes).sum();
+    print!(
+        "Selected {} session(s) totaling {}. Proceed? [y/N]: ",
+        chosen.len(),
+        kraut_core::format_bytes(sum)
+    );
+    std::io::stdout().flush()?;
+    let mut confirm = String::new();
+    std::io::stdin().read_line(&mut confirm)?;
+    if matches!(confirm.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        Ok(chosen)
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_archive(
+    list_only: bool,
+    source_filter: Option<&str>,
+    id_prefix: Option<&str>,
+    min_size_mb: Option<u64>,
+    limit: Option<usize>,
+    pick: bool,
+    out_path: Option<&Path>,
+    extract_images: bool,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let mut sessions = filter_sessions(source_filter, id_prefix, min_size_mb);
     let ov = kraut_core::compute_disk_overview(&sessions);
 
     if list_only {
@@ -1563,23 +1726,27 @@ fn cmd_archive(
                 kraut_core::format_bytes(*bytes)
             );
         }
-        println!("\nLargest sessions:");
-        let mut by_size = sessions.clone();
-        by_size.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
-        for s in by_size.iter().take(12) {
-            println!(
-                "  {:<12} {:>10}  {:<12} {}",
-                s.id.chars().take(12).collect::<String>(),
-                kraut_core::format_bytes(s.size_bytes),
-                s.source.slug(),
-                s.title.chars().take(48).collect::<String>()
-            );
-        }
+        println!("\nSessions sorted by size (largest first):");
+        print_sessions_table(&sessions, ov.total_bytes, limit);
+        println!("\nSelect which chats to archive or back up:");
+        println!("  kraut archive --pick                          Interactive multi-select (.zip)");
+        println!("  kraut archive --min-size 100                  Archive only chats >= 100 MiB");
+        println!("  kraut archive --source claude --id <id>       Archive one specific chat");
+        println!(
+            "  kraut backup --pick --dry-run                 Pick chats for private GitHub backup"
+        );
         return Ok(());
     }
 
     if sessions.is_empty() {
         anyhow::bail!("No matching sessions found to archive.");
+    }
+    if pick {
+        sessions = interactive_pick_sessions(&sessions, "archive")?;
+        if sessions.is_empty() {
+            println!("No sessions selected — aborted.");
+            return Ok(());
+        }
     }
     let dest = match out_path {
         Some(p) => p.to_path_buf(),

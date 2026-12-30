@@ -3,8 +3,8 @@ use crate::tui_v2::render::{
 };
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
-    ActiveModal, ContextStatKind, EffortLevelView, HelpTab, ItemStatus, PermissionModeView,
-    PermissionPromptState, TuiState,
+    ActiveModal, ApiErrorKind, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
+    PermissionModeView, PermissionPromptState, TuiState,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -24,6 +24,24 @@ pub fn render_modal(
     theme: &Theme,
 ) -> Option<(u16, u16)> {
     match modal {
+        ActiveModal::ApiErrorModal {
+            kind,
+            provider,
+            message,
+            selected,
+            key_input,
+            entering_key,
+        } => render_api_error_modal(
+            frame,
+            full_area,
+            *kind,
+            provider,
+            message,
+            *selected,
+            key_input,
+            *entering_key,
+            theme,
+        ),
         ActiveModal::ModelPicker {
             filter,
             selected,
@@ -1504,6 +1522,117 @@ fn render_btw_overlay(
     } else {
         None
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_api_error_modal(
+    frame: &mut Frame,
+    area: Rect,
+    kind: ApiErrorKind,
+    provider: &str,
+    message: &str,
+    selected: usize,
+    key_input: &str,
+    entering_key: bool,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let rect = centered_modal_rect(area, 82, 76, 56, 18);
+    frame.render_widget(Clear, rect);
+
+    let title = format!(" {} ({}) ", kind.title(), provider);
+    let block = Block::default()
+        .title(Span::styled(
+            title,
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme.error))
+        .style(Style::default().bg(theme.bg));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let max_w = inner.width.saturating_sub(2) as usize;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    lines.push(Line::from(Span::styled(
+        truncate_chars(message, max_w),
+        Style::default().fg(theme.fg_muted),
+    )));
+    lines.push(Line::from(""));
+
+    if entering_key {
+        let masked = "•".repeat(key_input.chars().count());
+        lines.push(Line::from(Span::styled(
+            format!("Paste API key for '{provider}' (stored in OS keyring):"),
+            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled("  ❯ ", Style::default().fg(theme.accent)),
+            Span::styled(masked.clone(), Style::default().fg(theme.fg)),
+        ]));
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            " enter save to keyring · esc back",
+            Style::default().fg(theme.fg_dim),
+        )));
+        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+        let cx = inner.x + 4 + (masked.chars().count() as u16).min(inner.width.saturating_sub(5));
+        return Some((cx, inner.y + 4));
+    }
+
+    let options = [
+        (
+            "1",
+            format!("Login / paste API key for '{provider}'"),
+            "Save securely in OS keyring",
+        ),
+        (
+            "2",
+            "Switch model / provider".to_string(),
+            "e.g. venice:, ollama:, hf:, openrouter:",
+        ),
+        (
+            "3",
+            "Rate-limit / usage options".to_string(),
+            "View session cost, tokens & quotas",
+        ),
+        (
+            "4",
+            "Open provider setup (/providers)".to_string(),
+            "Env vars, privacy notes & keyring info",
+        ),
+        ("5", "Dismiss".to_string(), "Return to prompt"),
+    ];
+
+    for (i, (num, label, desc)) in options.iter().enumerate() {
+        let is_sel = i == selected;
+        let prefix = if is_sel { "❯ " } else { "  " };
+        let fg = if is_sel { theme.accent } else { theme.fg };
+        let style = if is_sel {
+            Style::default().fg(fg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(fg)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{prefix}[{num}] "), style),
+            Span::styled(label.clone(), style),
+        ]));
+        lines.push(Line::from(vec![
+            Span::raw("      "),
+            Span::styled((*desc).to_string(), Style::default().fg(theme.fg_dim)),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        " ↑/↓ or 1-5 select · enter confirm · esc dismiss",
+        Style::default().fg(theme.fg_dim),
+    )));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    None
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

@@ -584,9 +584,73 @@ pub struct PermissionPromptState {
     pub selected: usize,
 }
 
-/// All 14 interactive modal/overlay screens supported by `modals.rs`.
+/// Classification of API errors so the recovery modal highlights the right action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiErrorKind {
+    Auth,
+    RateLimit,
+    Billing,
+    ProviderError,
+}
+
+impl ApiErrorKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Auth => "Authentication / API Key Required",
+            Self::RateLimit => "Rate Limit / Quota Reached",
+            Self::Billing => "Billing / Credits Required",
+            Self::ProviderError => "API Error",
+        }
+    }
+
+    pub fn classify(message: &str) -> Self {
+        let lower = message.to_ascii_lowercase();
+        if lower.contains("401")
+            || lower.contains("403")
+            || lower.contains("unauthorized")
+            || lower.contains("invalid x-api-key")
+            || lower.contains("invalid api key")
+            || lower.contains("missing api key")
+            || lower.contains("no api key")
+            || lower.contains("not configured")
+            || lower.contains("authentication")
+            || lower.contains("api_key")
+        {
+            Self::Auth
+        } else if lower.contains("429")
+            || lower.contains("rate limit")
+            || lower.contains("rate_limit")
+            || lower.contains("too many requests")
+            || lower.contains("overloaded")
+            || lower.contains("529")
+            || lower.contains("quota")
+        {
+            Self::RateLimit
+        } else if lower.contains("402")
+            || lower.contains("credit")
+            || lower.contains("billing")
+            || lower.contains("insufficient")
+            || lower.contains("payment")
+            || lower.contains("budget")
+        {
+            Self::Billing
+        } else {
+            Self::ProviderError
+        }
+    }
+}
+
+/// All 15 interactive modal/overlay screens supported by `modals.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveModal {
+    ApiErrorModal {
+        kind: ApiErrorKind,
+        provider: String,
+        message: String,
+        selected: usize,
+        key_input: String,
+        entering_key: bool,
+    },
     ModelPicker {
         filter: String,
         selected: usize,
@@ -672,6 +736,10 @@ pub enum TuiCommand {
         choice: PermissionChoice,
     },
     SubmitBtw(String),
+    SaveApiKey {
+        provider: String,
+        key: String,
+    },
     ConfigChanged(UiConfig),
     Quit,
 }

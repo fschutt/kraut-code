@@ -311,3 +311,57 @@ fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
     assert_eq!(s.config.theme, ThemeId::Kraut);
     assert!(s.active_modal.is_none());
 }
+
+#[test]
+fn header_renders_orange_spaghetti_mascot() {
+    let mut s = sample_state(false);
+    let screen = render_to_string(&mut s, 88, 24);
+    assert!(screen.contains("~╭∿∿╮~"), "missing mascot top");
+    assert!(screen.contains("•◡•"), "missing mascot face");
+    assert!(screen.contains("╰∿~∿~╯"), "missing mascot bottom");
+}
+
+#[test]
+fn api_error_modal_classifies_and_saves_key() {
+    assert_eq!(
+        ApiErrorKind::classify("API error 401 (anthropic): invalid x-api-key"),
+        ApiErrorKind::Auth
+    );
+    assert_eq!(
+        ApiErrorKind::classify("API error 429 (openai): rate limit exceeded"),
+        ApiErrorKind::RateLimit
+    );
+    assert_eq!(
+        ApiErrorKind::classify("API error 402: insufficient credits"),
+        ApiErrorKind::Billing
+    );
+
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::ApiErrorModal {
+        kind: ApiErrorKind::Auth,
+        provider: "anthropic".into(),
+        message: "API error 401: invalid x-api-key".into(),
+        selected: 0,
+        key_input: String::new(),
+        entering_key: false,
+    });
+    let screen = render_to_string(&mut s, 88, 24);
+    assert!(screen.contains("Authentication / API Key Required"));
+    assert!(screen.contains("Login / paste API key"));
+    assert!(screen.contains("Rate-limit / usage options"));
+
+    // Enter opens masked key input; typing + Enter emits SaveApiKey.
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    for c in "sk-test-123".chars() {
+        let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        cmds,
+        vec![TuiCommand::SaveApiKey {
+            provider: "anthropic".into(),
+            key: "sk-test-123".into(),
+        }]
+    );
+    assert!(s.active_modal.is_none());
+}

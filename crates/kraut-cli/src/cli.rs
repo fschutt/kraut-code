@@ -792,6 +792,12 @@ pub enum Commands {
         /// Back up only the session matching this ID prefix
         #[arg(long = "id")]
         id: Option<String>,
+        /// Only include sessions at least this large (in MiB)
+        #[arg(long = "min-size", value_name = "MB")]
+        min_size_mb: Option<u64>,
+        /// Interactively choose which sessions to back up
+        #[arg(long = "pick")]
+        pick: bool,
         /// Delete each local session ONLY after remote push HEAD is verified
         #[arg(long = "delete-local")]
         delete_local: bool,
@@ -814,6 +820,15 @@ pub enum Commands {
         /// Archive only the session matching this ID prefix
         #[arg(long = "id")]
         id: Option<String>,
+        /// Only include sessions at least this large (in MiB)
+        #[arg(long = "min-size", value_name = "MB")]
+        min_size_mb: Option<u64>,
+        /// Max rows to show with --list (default: all)
+        #[arg(long = "limit")]
+        limit: Option<usize>,
+        /// Interactively choose which sessions to archive
+        #[arg(long = "pick")]
+        pick: bool,
         /// Output .zip path (defaults to Google Drive sync folder or ~/.kraut/archives/)
         #[arg(long = "out")]
         out: Option<PathBuf>,

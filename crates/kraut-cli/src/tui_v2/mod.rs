@@ -17,15 +17,15 @@ pub use render::{render_app, render_main_screen, render_trust_dialog};
 pub use theme::{Theme, ThemeId};
 #[allow(unused_imports)]
 pub use view_model::{
-    ActiveModal, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine, DiffLineKind,
-    EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset, OutputStyle,
-    PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
+    ActiveModal, ApiErrorKind, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine,
+    DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset,
+    OutputStyle, PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
     ProviderModelItem, ScreenPhase, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
     TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState, UiConfig, UsageStats,
     default_slash_commands,
 };
 
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream};
+use crossterm::event::{Event, EventStream};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -41,7 +41,8 @@ use tokio::sync::mpsc;
 ///
 /// The host sends [`TuiEvent`] updates on `event_rx` and receives user actions
 /// as [`TuiCommand`] messages on `cmd_tx`. Terminal state (raw mode, alternate
-/// screen, mouse capture) is always restored on exit.
+/// screen) is always restored on exit. Mouse capture is deliberately disabled
+/// so native terminal text selection and copy/paste work like Claude Code.
 pub async fn run_tui_v2(
     mut state: TuiState,
     cmd_tx: mpsc::UnboundedSender<TuiCommand>,
@@ -49,18 +50,14 @@ pub async fn run_tui_v2(
 ) -> anyhow::Result<TuiExit> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
     let res = event_loop(&mut terminal, &mut state, &cmd_tx, &mut event_rx).await;
 
     let _ = disable_raw_mode();
-    let _ = execute!(
-        terminal.backend_mut(),
-        LeaveAlternateScreen,
-        DisableMouseCapture
-    );
+    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
     let _ = terminal.show_cursor();
 
     res

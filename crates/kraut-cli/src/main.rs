@@ -1048,6 +1048,22 @@ async fn run_interactive_tui(
                     }));
                     let _ = ev_tx.send(TuiEvent::SetTheme(t));
                 }
+                TuiCommand::SaveApiKey { provider, key } => {
+                    match kraut_config::set_api_key(&provider, &key) {
+                        Ok(()) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                format!(
+                                    "Saved API key for '{provider}' in OS keyring. Re-send your prompt to retry."
+                                ),
+                            )));
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("Failed to store API key for '{provider}': {e}"),
+                            )));
+                        }
+                    }
+                }
                 TuiCommand::ConfigChanged(ui) => {
                     let mut c = cfg.lock().await;
                     c.fast_mode = ui.fast_mode;
@@ -1196,9 +1212,18 @@ async fn run_interactive_tui(
                     let provider = match registry.build_provider(&c.provider_id, c.betas.clone()) {
                         Ok(p) => p,
                         Err(e) => {
+                            let msg = e.to_string();
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                format!("{e} — use /model or /providers to configure."),
+                                format!("{msg} — opening login / provider options."),
                             )));
+                            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+                                kind: kraut_cli_classify_error(&msg),
+                                provider: c.provider_id.clone(),
+                                message: msg,
+                                selected: 0,
+                                key_input: String::new(),
+                                entering_key: false,
+                            }));
                             let _ = ev_tx.send(TuiEvent::SetBusy(false));
                             continue;
                         }
@@ -1220,6 +1245,7 @@ async fn run_interactive_tui(
                         let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<AgentEvent>();
                         let ui_tx = tx.clone();
                         let model_for_cost = c.model.clone();
+                        let provider_for_err = c.provider_id.clone();
                         let u_arc = Arc::clone(&usage_arc);
                         let t_arc = Arc::clone(&tc_arc);
                         let bridge = tokio::spawn(async move {
@@ -1286,8 +1312,23 @@ async fn run_interactive_tui(
                                         ));
                                     }
                                     AgentEvent::Error { message } => {
+                                        let kind = kraut_cli_classify_error(&message);
+                                        let default_sel = match kind {
+                                            tui_v2::ApiErrorKind::RateLimit => 2,
+                                            _ => 0,
+                                        };
                                         let _ = ui_tx.send(TuiEvent::AppendEntry(
-                                            TranscriptEntry::Error(message),
+                                            TranscriptEntry::Error(message.clone()),
+                                        ));
+                                        let _ = ui_tx.send(TuiEvent::OpenModal(
+                                            ActiveModal::ApiErrorModal {
+                                                kind,
+                                                provider: provider_for_err.clone(),
+                                                message,
+                                                selected: default_sel,
+                                                key_input: String::new(),
+                                                entering_key: false,
+                                            },
                                         ));
                                     }
                                     AgentEvent::TurnComplete { .. } => {
@@ -1337,8 +1378,22 @@ async fn run_interactive_tui(
                         )
                         .await
                         {
-                            let _ = tx
-                                .send(TuiEvent::AppendEntry(TranscriptEntry::Error(e.to_string())));
+                            let msg = e.to_string();
+                            let kind = kraut_cli_classify_error(&msg);
+                            let default_sel = match kind {
+                                tui_v2::ApiErrorKind::RateLimit => 2,
+                                _ => 0,
+                            };
+                            let _ =
+                                tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(msg.clone())));
+                            let _ = tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+                                kind,
+                                provider: c.provider_id.clone(),
+                                message: msg,
+                                selected: default_sel,
+                                key_input: String::new(),
+                                entering_key: false,
+                            }));
                             let _ = tx.send(TuiEvent::SetBusy(false));
                         }
                         let _ = bridge.await;
@@ -1677,6 +1732,29 @@ async fn handle_tui_slash(
                 items,
             });
         }
+        "login" => {
+            let provider = cfg.lock().await.provider_id.clone();
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+                kind: tui_v2::ApiErrorKind::Auth,
+                provider,
+                message: "Store an API key in your OS keyring or switch provider/model.".into(),
+                selected: 0,
+                key_input: String::new(),
+                entering_key: false,
+            }));
+        }
+        "rate-limit-options" => {
+            let provider = cfg.lock().await.provider_id.clone();
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+                kind: tui_v2::ApiErrorKind::RateLimit,
+                provider,
+                message: "Switch model/provider, paste another key, or inspect usage/quotas."
+                    .into(),
+                selected: 2,
+                key_input: String::new(),
+                entering_key: false,
+            }));
+        }
         "usage" | "cost" | "stats" => {
             let log = kraut_core::UsageLog::new();
             let sum = log.summarize();
@@ -1944,6 +2022,10 @@ fn from_mode_view(m: PermissionModeView) -> PermissionMode {
         PermissionModeView::DontAsk => PermissionMode::DontAsk,
         PermissionModeView::BypassPermissions => PermissionMode::BypassPermissions,
     }
+}
+
+fn kraut_cli_classify_error(message: &str) -> tui_v2::ApiErrorKind {
+    tui_v2::ApiErrorKind::classify(message)
 }
 
 fn parse_setting_sources(

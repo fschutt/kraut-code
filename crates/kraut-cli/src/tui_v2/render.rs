@@ -202,10 +202,27 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
 }
 
 fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+    let noodle_primary = if theme.id == crate::tui_v2::theme::ThemeId::Ansi {
+        theme.accent
+    } else {
+        ratatui::style::Color::Rgb(235, 114, 38)
+    };
+    let noodle_bright = if theme.id == crate::tui_v2::theme::ThemeId::Ansi {
+        theme.warning
+    } else {
+        ratatui::style::Color::Rgb(255, 178, 86)
+    };
+
     if state.config.focus_mode {
         let line = Line::from(vec![
             Span::styled(
-                format!("  {} v{}", state.app_name, state.app_version),
+                " ~∿~ ",
+                Style::default()
+                    .fg(noodle_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{} v{}", state.app_name, state.app_version),
                 Style::default()
                     .fg(theme.fg_muted)
                     .add_modifier(Modifier::BOLD),
@@ -219,9 +236,17 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
         return;
     }
 
+    // Orange spaghetti mascot (playful nod to the Claude icon)
+    let noodle_style = Style::default()
+        .fg(noodle_primary)
+        .add_modifier(Modifier::BOLD);
+    let eye_style = Style::default()
+        .fg(noodle_bright)
+        .add_modifier(Modifier::BOLD);
+
     let lines = vec![
         Line::from(vec![
-            Span::raw("  "),
+            Span::styled("  ~╭∿∿╮~   ", noodle_style),
             Span::styled(
                 state.app_name.clone(),
                 Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
@@ -232,7 +257,9 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
             ),
         ]),
         Line::from(vec![
-            Span::raw("  "),
+            Span::styled(" ∿(", noodle_style),
+            Span::styled("•◡•", eye_style),
+            Span::styled(")∿  ", noodle_style),
             Span::styled(
                 state.model_name.clone(),
                 Style::default().fg(theme.fg_muted),
@@ -249,7 +276,7 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
             ),
         ]),
         Line::from(vec![
-            Span::raw("  "),
+            Span::styled("  ╰∿~∿~╯   ", noodle_style),
             Span::styled(state.cwd_display.clone(), Style::default().fg(theme.fg_dim)),
         ]),
         Line::from(""),

@@ -486,6 +486,99 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
     let mut cmds = Vec::new();
 
     match &mut modal {
+        ActiveModal::ApiErrorModal {
+            kind,
+            provider,
+            selected,
+            key_input,
+            entering_key,
+            ..
+        } => {
+            if *entering_key {
+                match key.code {
+                    KeyCode::Esc => {
+                        *entering_key = false;
+                        key_input.clear();
+                    }
+                    KeyCode::Enter => {
+                        let trimmed = key_input.trim().to_string();
+                        if !trimmed.is_empty() {
+                            cmds.push(TuiCommand::SaveApiKey {
+                                provider: provider.clone(),
+                                key: trimmed,
+                            });
+                            close = true;
+                        }
+                    }
+                    KeyCode::Backspace => {
+                        key_input.pop();
+                    }
+                    KeyCode::Char(c) if !ctrl => {
+                        key_input.push(c);
+                    }
+                    _ => {}
+                }
+            } else {
+                const OPTION_COUNT: usize = 5;
+                let trigger = |idx: usize,
+                               state: &mut TuiState,
+                               provider: &str,
+                               entering_key: &mut bool,
+                               cmds: &mut Vec<TuiCommand>|
+                 -> bool {
+                    match idx {
+                        0 => {
+                            *entering_key = true;
+                            false
+                        }
+                        1 => {
+                            state.active_modal = Some(ActiveModal::ModelPicker {
+                                filter: String::new(),
+                                selected: 0,
+                                scroll: 0,
+                            });
+                            true
+                        }
+                        2 => {
+                            state.active_modal = Some(ActiveModal::UsageModal);
+                            true
+                        }
+                        3 => {
+                            let _ = kind;
+                            cmds.push(TuiCommand::SubmitSlash {
+                                command: "providers".into(),
+                                args: provider.to_string(),
+                            });
+                            true
+                        }
+                        _ => true,
+                    }
+                };
+                match key.code {
+                    KeyCode::Esc => close = true,
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        *selected = (*selected + 1).min(OPTION_COUNT - 1);
+                    }
+                    KeyCode::Char(d @ '1'..='5') => {
+                        let idx = (d as u8 - b'1') as usize;
+                        close = trigger(idx, state, provider, entering_key, &mut cmds);
+                    }
+                    KeyCode::Enter => {
+                        close = trigger(*selected, state, provider, entering_key, &mut cmds);
+                    }
+                    _ => {}
+                }
+                if matches!(key.code, KeyCode::Enter | KeyCode::Char('1'..='5'))
+                    && state.active_modal.is_some()
+                {
+                    // Replaced by ModelPicker / UsageModal — don't overwrite with ApiErrorModal.
+                    return cmds;
+                }
+            }
+        }
         ActiveModal::ModelPicker {
             filter,
             selected,
