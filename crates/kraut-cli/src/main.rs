@@ -524,16 +524,17 @@ async fn main() -> anyhow::Result<()> {
     };
     let mcp_arc = Arc::new(mcp_runtime);
 
-    let mut append_system_prompt = append_system_prompt;
-    if let Some(ref schema) = cli.json_schema {
+    let append_system_prompt = if let Some(ref schema) = cli.json_schema {
         let instruction = format!(
             "You MUST respond with ONLY a valid JSON value that strictly conforms to this JSON Schema:\n{schema}"
         );
-        append_system_prompt = Some(match append_system_prompt {
+        Some(match append_system_prompt {
             Some(prev) if !prev.trim().is_empty() => format!("{prev}\n\n{instruction}"),
             _ => instruction,
-        });
-    }
+        })
+    } else {
+        append_system_prompt
+    };
 
     let agent_cfg = AgentConfig {
         provider_id: provider_id.clone(),
@@ -728,10 +729,10 @@ async fn run_headless(
                 }
                 OutputFormat::Text => match ev {
                     AgentEvent::TextDelta { text } => print!("{text}"),
-                    AgentEvent::TurnComplete { stop_reason, .. } => {
-                        if stop_reason.as_deref() == Some("max_turns") {
-                            eprintln!("(stopped: max_turns reached)");
-                        }
+                    AgentEvent::TurnComplete { stop_reason, .. }
+                        if stop_reason.as_deref() == Some("max_turns") =>
+                    {
+                        eprintln!("(stopped: max_turns reached)");
                     }
                     _ => {}
                 },
