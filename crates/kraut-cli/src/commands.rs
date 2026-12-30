@@ -19,29 +19,7 @@ pub async fn handle_subcommand(
 ) -> anyhow::Result<()> {
     match cmd {
         Commands::Doctor => cmd_doctor(cwd, settings, loaded_paths, cli),
-        Commands::Auth { command } => match command.as_ref() {
-            Some(AuthCommands::Web3Login {
-                provider,
-                address,
-                signature,
-                token,
-                description,
-            }) => {
-                cmd_auth_web3_login(
-                    provider,
-                    address,
-                    signature.as_deref(),
-                    token.as_deref(),
-                    description,
-                )
-                .await
-            }
-            Some(AuthCommands::X402Budget {
-                monthly_usd,
-                max_query_usd,
-            }) => cmd_x402_budget(monthly_usd.as_deref(), max_query_usd.as_deref()),
-            other => cmd_auth(other, settings),
-        },
+        Commands::Auth { command } => cmd_auth(command.as_ref(), settings).await,
         Commands::Config { path } => cmd_config(settings, loaded_paths, *path),
         Commands::Sessions { json } => cmd_sessions(cwd, *json),
         Commands::Agents(args) => {
@@ -468,7 +446,7 @@ fn cmd_doctor(
     Ok(())
 }
 
-fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Result<()> {
+async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Result<()> {
     match command {
         None | Some(AuthCommands::Status { .. }) => {
             let text_mode = matches!(command, Some(AuthCommands::Status { text: true, .. }));
@@ -768,9 +746,26 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
             }
             Ok(())
         }
-        Some(AuthCommands::Web3Login { .. } | AuthCommands::X402Budget { .. }) => {
-            unreachable!("handled in async handle_subcommand")
+        Some(AuthCommands::Web3Login {
+            provider,
+            address,
+            signature,
+            token,
+            description,
+        }) => {
+            cmd_auth_web3_login(
+                provider,
+                address,
+                signature.as_deref(),
+                token.as_deref(),
+                description,
+            )
+            .await
         }
+        Some(AuthCommands::X402Budget {
+            monthly_usd,
+            max_query_usd,
+        }) => cmd_x402_budget(monthly_usd.as_deref(), max_query_usd.as_deref()),
     }
 }
 

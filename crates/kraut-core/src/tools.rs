@@ -2260,13 +2260,28 @@ fn parse_brave_results(val: &Value, count: usize) -> Vec<SearchHit> {
 }
 
 fn parse_ddg_html(html: &str, count: usize) -> Vec<SearchHit> {
-    let link_re = regex::Regex::new(
-        r#"(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#,
-    )
-    .expect("valid link regex");
-    let snip_re =
-        regex::Regex::new(r#"(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>"#)
-            .expect("valid snippet regex");
+    static LINK_RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    static SNIP_RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    let Some(link_re) = LINK_RE
+        .get_or_init(|| {
+            regex::Regex::new(
+                r#"(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#,
+            )
+            .ok()
+        })
+        .as_ref()
+    else {
+        return Vec::new();
+    };
+    let Some(snip_re) = SNIP_RE
+        .get_or_init(|| {
+            regex::Regex::new(r#"(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>"#)
+                .ok()
+        })
+        .as_ref()
+    else {
+        return Vec::new();
+    };
 
     let snippets: Vec<String> = snip_re
         .captures_iter(html)
@@ -2418,17 +2433,40 @@ async fn tool_web_fetch(input: &Value) -> ToolResult {
 }
 
 fn html_to_text(html: &str) -> String {
-    let strip_blocks = regex::Regex::new(
-        r"(?is)<(script|style|noscript|svg)[^>]*>.*?</(script|style|noscript|svg)>|<!--.*?-->",
-    )
-    .expect("valid block regex");
-    let tag_re = regex::Regex::new(r"(?is)<[^>]+>").expect("valid tag regex");
-    let ws_re = regex::Regex::new(r"[ \t\r\n]+").expect("valid ws regex");
+    static STRIP_BLOCKS: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    static TAG_RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    static WS_RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
 
-    let no_blocks = strip_blocks.replace_all(html, " ");
-    let no_tags = tag_re.replace_all(&no_blocks, " ");
+    let no_blocks = if let Some(re) = STRIP_BLOCKS
+        .get_or_init(|| {
+            regex::Regex::new(
+                r"(?is)<(script|style|noscript|svg)[^>]*>.*?</(script|style|noscript|svg)>|<!--.*?-->",
+            )
+            .ok()
+        })
+        .as_ref()
+    {
+        re.replace_all(html, " ").into_owned()
+    } else {
+        html.to_string()
+    };
+    let no_tags = if let Some(re) = TAG_RE
+        .get_or_init(|| regex::Regex::new(r"(?is)<[^>]+>").ok())
+        .as_ref()
+    {
+        re.replace_all(&no_blocks, " ").into_owned()
+    } else {
+        no_blocks
+    };
     let decoded = decode_html_entities(&no_tags);
-    ws_re.replace_all(&decoded, " ").trim().to_string()
+    if let Some(re) = WS_RE
+        .get_or_init(|| regex::Regex::new(r"[ \t\r\n]+").ok())
+        .as_ref()
+    {
+        re.replace_all(&decoded, " ").trim().to_string()
+    } else {
+        decoded.trim().to_string()
+    }
 }
 
 fn decode_html_entities(s: &str) -> String {

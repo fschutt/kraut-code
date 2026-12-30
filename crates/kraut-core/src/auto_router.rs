@@ -574,28 +574,45 @@ pub fn select_from_pool_with_complexity(
         candidates.iter().map(|c| (c, rank_model(c))).collect();
     ranked.sort_by_key(|a| std::cmp::Reverse(a.1.strength_score()));
 
+    let Some(&(strongest_spec, strongest_rank)) = ranked.first() else {
+        let fallback_spec = "anthropic:sonnet".to_string();
+        return AutoRouteDecision {
+            chosen_spec: fallback_spec,
+            complexity,
+            effort: override_effort.unwrap_or(EffortLevel::Medium),
+            reason: format!("empty candidate pool; fell back to default [{source_note}]"),
+        };
+    };
+    let weakest = ranked
+        .last()
+        .copied()
+        .unwrap_or((strongest_spec, strongest_rank));
+
     let (chosen, default_effort, reason) = match complexity {
         TaskComplexity::SecurityOrReview => (
-            ranked[0].0.clone(),
+            strongest_spec.clone(),
             EffortLevel::XHigh,
             format!(
                 "forced strongest model ({}) for security/review task [{source_note}]",
-                ranked[0].1.display_name
+                strongest_rank.display_name
             ),
         ),
         TaskComplexity::Complex => (
-            ranked[0].0.clone(),
+            strongest_spec.clone(),
             EffortLevel::High,
             format!(
                 "selected strongest model ({}) for complex task [{source_note}]",
-                ranked[0].1.display_name
+                strongest_rank.display_name
             ),
         ),
         TaskComplexity::Medium => {
             let pick = if ranked.len() >= 3 {
-                ranked[1]
+                ranked
+                    .get(1)
+                    .copied()
+                    .unwrap_or((strongest_spec, strongest_rank))
             } else {
-                ranked[0]
+                (strongest_spec, strongest_rank)
             };
             (
                 pick.0.clone(),
@@ -611,7 +628,7 @@ pub fn select_from_pool_with_complexity(
                 .iter()
                 .filter(|(spec, _)| is_local_spec(spec))
                 .max_by_key(|(_, r)| r.speed);
-            let pick = local_pick.copied().unwrap_or(*ranked.last().unwrap());
+            let pick = local_pick.copied().unwrap_or(weakest);
             let label = if is_local_spec(pick.0) {
                 "free local model"
             } else {
