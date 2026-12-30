@@ -393,57 +393,6 @@ pub async fn handle_subcommand(
     }
 }
 
-fn known_providers() -> Vec<(&'static str, &'static [&'static str], &'static str)> {
-    vec![
-        (
-            "anthropic",
-            &["KRAUT_API_KEY", "ANTHROPIC_API_KEY"],
-            "https://api.anthropic.com",
-        ),
-        ("openai", &["OPENAI_API_KEY"], "https://api.openai.com/v1"),
-        (
-            "openrouter",
-            &["OPENROUTER_API_KEY"],
-            "https://openrouter.ai/api/v1",
-        ),
-        (
-            "google",
-            &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-        ),
-        ("groq", &["GROQ_API_KEY"], "https://api.groq.com/openai/v1"),
-        ("xai", &["XAI_API_KEY"], "https://api.x.ai/v1"),
-        (
-            "deepseek",
-            &["DEEPSEEK_API_KEY"],
-            "https://api.deepseek.com/v1",
-        ),
-        ("mistral", &["MISTRAL_API_KEY"], "https://api.mistral.ai/v1"),
-        ("ollama", &["OLLAMA_HOST"], "http://localhost:11434/v1"),
-    ]
-}
-
-fn detect_env_var(names: &[&str], settings: &Settings) -> Option<String> {
-    for name in names {
-        if let Ok(v) = std::env::var(name)
-            && !v.trim().is_empty()
-        {
-            return Some((*name).to_string());
-        }
-        if let Some(v) = settings.env.get(*name)
-            && !v.trim().is_empty()
-        {
-            return Some(format!("settings.env.{name}"));
-        }
-    }
-    None
-}
-
-fn mask_key_prefix(key: &str) -> String {
-    let prefix: String = key.chars().take(7).collect();
-    format!("{prefix}...")
-}
-
 fn cmd_doctor(
     cwd: &Path,
     settings: &Settings,
@@ -470,18 +419,25 @@ fn cmd_doctor(
         }
     }
     match resolve_api_key(settings) {
-        Ok(k) => println!("Auth (Anthropic): ✓ configured ({})", mask_key_prefix(&k)),
+        Ok(k) => println!(
+            "Auth (Anthropic): ✓ configured ({})",
+            kraut_config::mask_key(&k)
+        ),
         Err(e) => println!("Auth (Anthropic): ✗ {e}"),
     }
-    let detected_providers: Vec<&str> = known_providers()
+    let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
+    let detected_providers: Vec<String> = registry
+        .list_providers()
         .into_iter()
-        .filter_map(|(name, vars, _)| detect_env_var(vars, settings).map(|_| name))
+        .filter_map(|p| {
+            let desc = kraut_config::builtin_provider(&p.id);
+            let custom = registry.providers_file().get(&p.id);
+            let src = kraut_config::describe_auth_source(desc, custom, settings)?;
+            (src != "local").then(|| format!("{} ({src})", p.id))
+        })
         .collect();
     if !detected_providers.is_empty() {
-        println!(
-            "Detected provider env vars: {}",
-            detected_providers.join(", ")
-        );
+        println!("Configured providers: {}", detected_providers.join(", "));
     }
     let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
     println!("MCP servers configured: {}", mcp.mcp_servers.len());

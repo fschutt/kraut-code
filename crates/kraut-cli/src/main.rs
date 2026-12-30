@@ -1314,19 +1314,10 @@ async fn run_interactive_tui(
                         Ok(p) => p,
                         Err(e) => {
                             let msg = e.to_string();
-                            let warnings = build_key_warnings(&c.provider_id, &settings);
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
                                 format!("{msg} — opening login / key manager."),
                             )));
-                            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
-                                kind: kraut_cli_classify_error(&msg),
-                                provider: c.provider_id.clone(),
-                                message: msg,
-                                warnings,
-                                selected: 0,
-                                key_input: String::new(),
-                                entering_key: false,
-                            }));
+                            send_api_error_modal(&ev_tx, &c.provider_id, &msg, None, &settings);
                             let _ = ev_tx.send(TuiEvent::SetBusy(false));
                             continue;
                         }
@@ -1417,35 +1408,16 @@ async fn run_interactive_tui(
                                         ));
                                     }
                                     AgentEvent::Error { message } => {
-                                        let kind = kraut_cli_classify_error(&message);
-                                        if kind == tui_v2::ApiErrorKind::Auth {
-                                            kraut_config::mark_key_stale(
-                                                &provider_for_err,
-                                                &message,
-                                            );
-                                        }
-                                        let warnings = build_key_warnings(
-                                            &provider_for_err,
-                                            &settings_for_err,
-                                        );
-                                        let default_sel = match kind {
-                                            tui_v2::ApiErrorKind::RateLimit => 2,
-                                            _ => 0,
-                                        };
                                         let _ = ui_tx.send(TuiEvent::AppendEntry(
                                             TranscriptEntry::Error(message.clone()),
                                         ));
-                                        let _ = ui_tx.send(TuiEvent::OpenModal(
-                                            ActiveModal::ApiErrorModal {
-                                                kind,
-                                                provider: provider_for_err.clone(),
-                                                message,
-                                                warnings,
-                                                selected: default_sel,
-                                                key_input: String::new(),
-                                                entering_key: false,
-                                            },
-                                        ));
+                                        send_api_error_modal(
+                                            &ui_tx,
+                                            &provider_for_err,
+                                            &message,
+                                            None,
+                                            &settings_for_err,
+                                        );
                                     }
                                     AgentEvent::TurnComplete { .. } => {
                                         kraut_config::mark_key_healthy(&provider_for_err);
@@ -1496,26 +1468,9 @@ async fn run_interactive_tui(
                         .await
                         {
                             let msg = e.to_string();
-                            let kind = kraut_cli_classify_error(&msg);
-                            if kind == tui_v2::ApiErrorKind::Auth {
-                                kraut_config::mark_key_stale(&c.provider_id, &msg);
-                            }
-                            let warnings = build_key_warnings(&c.provider_id, &settings_clone);
-                            let default_sel = match kind {
-                                tui_v2::ApiErrorKind::RateLimit => 2,
-                                _ => 0,
-                            };
                             let _ =
                                 tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(msg.clone())));
-                            let _ = tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
-                                kind,
-                                provider: c.provider_id.clone(),
-                                message: msg,
-                                warnings,
-                                selected: default_sel,
-                                key_input: String::new(),
-                                entering_key: false,
-                            }));
+                            send_api_error_modal(&tx, &c.provider_id, &msg, None, &settings_clone);
                             let _ = tx.send(TuiEvent::SetBusy(false));
                         }
                         let _ = bridge.await;
@@ -1859,18 +1814,13 @@ async fn handle_tui_slash(
         }
         "login" => {
             let provider = cfg.lock().await.provider_id.clone();
-            let warnings = build_key_warnings(&provider, settings);
-            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
-                kind: tui_v2::ApiErrorKind::Auth,
-                provider,
-                message:
-                    "Paste a new API token to store in your OS keyring (auto-detects provider)."
-                        .into(),
-                warnings,
-                selected: 0,
-                key_input: String::new(),
-                entering_key: false,
-            }));
+            send_api_error_modal(
+                ev_tx,
+                &provider,
+                "Paste a new API token to store in your OS keyring (auto-detects provider).",
+                Some(tui_v2::ApiErrorKind::Auth),
+                settings,
+            );
         }
         "keys" => {
             let stored = kraut_config::list_all_key_meta();
@@ -1947,17 +1897,13 @@ async fn handle_tui_slash(
         }
         "rate-limit-options" => {
             let provider = cfg.lock().await.provider_id.clone();
-            let warnings = build_key_warnings(&provider, settings);
-            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
-                kind: tui_v2::ApiErrorKind::RateLimit,
-                provider,
-                message: "Switch model/provider, paste another key, or inspect usage/quotas."
-                    .into(),
-                warnings,
-                selected: 2,
-                key_input: String::new(),
-                entering_key: false,
-            }));
+            send_api_error_modal(
+                ev_tx,
+                &provider,
+                "Switch model/provider, paste another key, or inspect usage/quotas.",
+                Some(tui_v2::ApiErrorKind::RateLimit),
+                settings,
+            );
         }
         "usage" | "cost" | "stats" => {
             let log = kraut_core::UsageLog::new();
@@ -2236,8 +2182,31 @@ fn from_mode_view(m: PermissionModeView) -> PermissionMode {
     }
 }
 
-fn kraut_cli_classify_error(message: &str) -> tui_v2::ApiErrorKind {
-    tui_v2::ApiErrorKind::classify(message)
+fn send_api_error_modal(
+    tx: &mpsc::UnboundedSender<TuiEvent>,
+    provider: &str,
+    message: &str,
+    kind_override: Option<tui_v2::ApiErrorKind>,
+    settings: &Settings,
+) {
+    let kind = kind_override.unwrap_or_else(|| tui_v2::ApiErrorKind::classify(message));
+    if kind_override.is_none() && kind == tui_v2::ApiErrorKind::Auth {
+        kraut_config::mark_key_stale(provider, message);
+    }
+    let selected = match kind {
+        tui_v2::ApiErrorKind::RateLimit => 2,
+        _ => 0,
+    };
+    let warnings = build_key_warnings(provider, settings);
+    let _ = tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+        kind,
+        provider: provider.to_string(),
+        message: message.to_string(),
+        warnings,
+        selected,
+        key_input: String::new(),
+        entering_key: false,
+    }));
 }
 
 fn build_key_warnings(provider: &str, settings: &Settings) -> Vec<String> {
