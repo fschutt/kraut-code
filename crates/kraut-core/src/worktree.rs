@@ -292,7 +292,22 @@ fn resolve_git_common_dir(worktree_path: &Path) -> anyhow::Result<PathBuf> {
     } else {
         worktree_path.join(dir)
     };
-    Ok(fs::canonicalize(&abs).unwrap_or(abs))
+    let resolved = fs::canonicalize(&abs).unwrap_or(abs);
+    Ok(strip_windows_verbatim(resolved))
+}
+
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = path.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 fn ensure_tmux_available() -> anyhow::Result<()> {

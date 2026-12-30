@@ -1436,10 +1436,7 @@ fn cmd_models(
         );
         return Ok(());
     }
-    println!(
-        "  {:<46} {:<24} {}",
-        "MODEL", "PRICE (in/out per 1M)", "HARNESS"
-    );
+    println!("  {:<46} {:<24} HARNESS", "MODEL", "PRICE (in/out per 1M)");
     for item in items {
         let id = item["id"].as_str().unwrap_or("");
         let ok = if item["configured"].as_bool().unwrap_or(false) {
@@ -1568,7 +1565,7 @@ fn cmd_archive(
         }
         println!("\nLargest sessions:");
         let mut by_size = sessions.clone();
-        by_size.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        by_size.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
         for s in by_size.iter().take(12) {
             println!(
                 "  {:<12} {:>10}  {:<12} {}",

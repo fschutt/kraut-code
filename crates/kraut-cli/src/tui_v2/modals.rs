@@ -1225,7 +1225,7 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
 }
 
 /// 12. Reusable ListInspectorModal for `/mcp`, `/hooks`, `/memory`, `/skills`,
-/// `/plugin`, `/tasks`, `/agents`, `/workflows`, `/providers`, `/status`, `/doctor`, `/changelog`.
+///     `/plugin`, `/tasks`, `/agents`, `/workflows`, `/providers`, `/status`, `/doctor`, `/changelog`.
 #[allow(clippy::too_many_arguments)]
 fn render_list_inspector(
     frame: &mut Frame,

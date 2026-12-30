@@ -1214,6 +1214,7 @@ pub enum McpCommands {
 }
 
 #[derive(Debug, Subcommand)]
+#[allow(clippy::large_enum_variant)]
 pub enum PluginCommands {
     /// Show a plugin's options and which are unset, or save values from stdin
     Configure {
