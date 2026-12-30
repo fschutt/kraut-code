@@ -462,7 +462,7 @@ mod tests {
     fn token_estimator_handles_code_and_cjk() {
         let code = r#"fn main() { println!("hello {}", 42); }"#;
         let t_code = estimate_tokens(code, "claude-sonnet-4-6");
-        assert!(t_code >= 8 && t_code <= 25, "got {t_code}");
+        assert!((8..=25).contains(&t_code), "got {t_code}");
 
         let cjk = "你好世界欢迎使用代码助手";
         let t_glm = estimate_tokens(cjk, "glm-5.3");

@@ -127,7 +127,7 @@ pub fn scan_all_sessions() -> Vec<UnifiedSession> {
     );
 
     // Largest or newest first? Newest first in sidebar feels natural; disk overview sorts by size.
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified));
     out
 }
 

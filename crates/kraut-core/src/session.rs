@@ -118,7 +118,7 @@ impl SessionStore {
                 preview,
             });
         }
-        out.sort_by(|a, b| b.updated.cmp(&a.updated));
+        out.sort_by_key(|a| std::cmp::Reverse(a.updated));
         out
     }
 

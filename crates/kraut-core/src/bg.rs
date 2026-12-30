@@ -174,7 +174,7 @@ impl BgManager {
             records.push(record);
         }
 
-        records.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        records.sort_by_key(|a| std::cmp::Reverse(a.started_at));
         records
     }
 
@@ -410,14 +410,17 @@ fn terminate_pid(_pid: u32) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
 
+    #[cfg(unix)]
     fn unique_temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("kraut-bg-test-{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).expect("create temp dir");
         dir
     }
 
+    #[cfg(unix)]
     fn wait_for_log_contains(manager: &BgManager, id: &str, needle: &str, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {

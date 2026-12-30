@@ -1659,148 +1659,181 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
 
+    /// `Cli` derives 140+ flags and subcommands; in unoptimized debug builds `clap_derive`
+    /// can overflow the default 1–2 MB test-thread stack (especially on Windows/macOS).
+    fn with_large_stack<F, R>(f: F) -> R
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(f)
+            .expect("spawn test thread")
+            .join()
+            .expect("test thread panicked")
+    }
+
     #[test]
     fn clap_debug_assert_no_conflicts() {
-        Cli::command().debug_assert();
+        with_large_stack(|| Cli::command().debug_assert());
     }
 
     #[test]
     fn parse_skip_permissions_and_prompt() {
-        let cli = Cli::try_parse_from(["kraut", "--dangerously-skip-permissions", "fix tests"])
-            .expect("parse failed");
-        assert!(cli.dangerously_skip_permissions);
-        assert_eq!(cli.prompt.as_deref(), Some("fix tests"));
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from(["kraut", "--dangerously-skip-permissions", "fix tests"])
+                .expect("parse failed");
+            assert!(cli.dangerously_skip_permissions);
+            assert_eq!(cli.prompt.as_deref(), Some("fix tests"));
+        });
     }
 
     #[test]
     fn parse_print_stream_json() {
-        let cli = Cli::try_parse_from(["kraut", "-p", "hi", "--output-format", "stream-json"])
-            .expect("parse failed");
-        assert!(cli.print);
-        assert_eq!(cli.prompt.as_deref(), Some("hi"));
-        assert_eq!(cli.output_format, OutputFormat::StreamJson);
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from(["kraut", "-p", "hi", "--output-format", "stream-json"])
+                .expect("parse failed");
+            assert!(cli.print);
+            assert_eq!(cli.prompt.as_deref(), Some("hi"));
+            assert_eq!(cli.output_format, OutputFormat::StreamJson);
+        });
     }
 
     #[test]
     fn parse_opencode_model_and_hidden_flags() {
-        let cli = Cli::try_parse_from([
-            "kraut",
-            "--model",
-            "openai/gpt-5",
-            "--provider",
-            "openai",
-            "--thinking",
-            "adaptive",
-            "--max-turns",
-            "10",
-            "--agent-id",
-            "a1",
-            "--sdk-url",
-            "ws://127.0.0.1:9999",
-        ])
-        .expect("parse failed");
-        assert_eq!(cli.model.as_deref(), Some("openai/gpt-5"));
-        assert_eq!(cli.provider.as_deref(), Some("openai"));
-        assert_eq!(cli.undocumented.thinking.as_deref(), Some("adaptive"));
-        assert_eq!(cli.max_turns, 10);
-        assert_eq!(cli.internal.agent_id.as_deref(), Some("a1"));
-        assert_eq!(cli.internal.sdk_url.as_deref(), Some("ws://127.0.0.1:9999"));
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from([
+                "kraut",
+                "--model",
+                "openai/gpt-5",
+                "--provider",
+                "openai",
+                "--thinking",
+                "adaptive",
+                "--max-turns",
+                "10",
+                "--agent-id",
+                "a1",
+                "--sdk-url",
+                "ws://127.0.0.1:9999",
+            ])
+            .expect("parse failed");
+            assert_eq!(cli.model.as_deref(), Some("openai/gpt-5"));
+            assert_eq!(cli.provider.as_deref(), Some("openai"));
+            assert_eq!(cli.undocumented.thinking.as_deref(), Some("adaptive"));
+            assert_eq!(cli.max_turns, 10);
+            assert_eq!(cli.internal.agent_id.as_deref(), Some("a1"));
+            assert_eq!(cli.internal.sdk_url.as_deref(), Some("ws://127.0.0.1:9999"));
+        });
     }
 
     #[test]
     fn parse_optional_value_flags_with_prompt() {
-        let cli = Cli::try_parse_from(["kraut", "-r", "hello"]).expect("parse failed");
-        assert_eq!(cli.resume, Some(None));
-        assert_eq!(cli.prompt.as_deref(), Some("hello"));
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from(["kraut", "-r", "hello"]).expect("parse failed");
+            assert_eq!(cli.resume, Some(None));
+            assert_eq!(cli.prompt.as_deref(), Some("hello"));
 
-        let cli2 = Cli::try_parse_from(["kraut", "--resume=sess-123", "continue please"])
-            .expect("parse failed");
-        assert_eq!(cli2.resume, Some(Some("sess-123".to_string())));
-        assert_eq!(cli2.prompt.as_deref(), Some("continue please"));
+            let cli2 = Cli::try_parse_from(["kraut", "--resume=sess-123", "continue please"])
+                .expect("parse failed");
+            assert_eq!(cli2.resume, Some(Some("sess-123".to_string())));
+            assert_eq!(cli2.prompt.as_deref(), Some("continue please"));
 
-        let cli3 = Cli::try_parse_from(["kraut", "-d", "do work"]).expect("parse failed");
-        assert_eq!(cli3.debug, Some(None));
-        assert_eq!(cli3.prompt.as_deref(), Some("do work"));
+            let cli3 = Cli::try_parse_from(["kraut", "-d", "do work"]).expect("parse failed");
+            assert_eq!(cli3.debug, Some(None));
+            assert_eq!(cli3.prompt.as_deref(), Some("do work"));
+        });
     }
 
     #[test]
     fn parse_mcp_add_trailing_args() {
-        let cli = Cli::try_parse_from(["kraut", "mcp", "add", "foo", "npx", "-y", "bar"])
-            .expect("parse failed");
-        match cli.command {
-            Some(Commands::Mcp {
-                command:
-                    Some(McpCommands::Add {
-                        name,
-                        command_or_url,
-                        args,
-                        ..
-                    }),
-            }) => {
-                assert_eq!(name, "foo");
-                assert_eq!(command_or_url, "npx");
-                assert_eq!(args, vec!["-y", "bar"]);
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from(["kraut", "mcp", "add", "foo", "npx", "-y", "bar"])
+                .expect("parse failed");
+            match cli.command {
+                Some(Commands::Mcp {
+                    command:
+                        Some(McpCommands::Add {
+                            name,
+                            command_or_url,
+                            args,
+                            ..
+                        }),
+                }) => {
+                    assert_eq!(name, "foo");
+                    assert_eq!(command_or_url, "npx");
+                    assert_eq!(args, vec!["-y", "bar"]);
+                }
+                other => panic!("unexpected command: {other:?}"),
             }
-            other => panic!("unexpected command: {other:?}"),
-        }
+        });
     }
 
     #[test]
     fn parse_plugin_marketplace_list() {
-        let cli = Cli::try_parse_from(["kraut", "plugin", "marketplace", "list", "--json"])
-            .expect("parse failed");
-        match cli.command {
-            Some(Commands::Plugin {
-                command:
-                    PluginCommands::Marketplace {
-                        command: MarketplaceCommands::List { json },
-                    },
-            }) => assert!(json),
-            other => panic!("unexpected command: {other:?}"),
-        }
+        with_large_stack(|| {
+            let cli = Cli::try_parse_from(["kraut", "plugin", "marketplace", "list", "--json"])
+                .expect("parse failed");
+            match cli.command {
+                Some(Commands::Plugin {
+                    command:
+                        PluginCommands::Marketplace {
+                            command: MarketplaceCommands::List { json },
+                        },
+                }) => assert!(json),
+                other => panic!("unexpected command: {other:?}"),
+            }
+        });
     }
 
     #[test]
     fn parse_subcommand_aliases_and_hidden() {
-        let cli_plugins =
-            Cli::try_parse_from(["kraut", "plugins", "list"]).expect("parse plugins failed");
-        assert!(matches!(
-            cli_plugins.command,
-            Some(Commands::Plugin {
-                command: PluginCommands::List { .. }
-            })
-        ));
+        with_large_stack(|| {
+            let cli_plugins =
+                Cli::try_parse_from(["kraut", "plugins", "list"]).expect("parse plugins failed");
+            assert!(matches!(
+                cli_plugins.command,
+                Some(Commands::Plugin {
+                    command: PluginCommands::List { .. }
+                })
+            ));
 
-        let cli_kill = Cli::try_parse_from(["kraut", "kill", "abc"]).expect("parse kill failed");
-        assert!(matches!(cli_kill.command, Some(Commands::Stop { .. })));
+            let cli_kill =
+                Cli::try_parse_from(["kraut", "kill", "abc"]).expect("parse kill failed");
+            assert!(matches!(cli_kill.command, Some(Commands::Stop { .. })));
 
-        let cli_upgrade = Cli::try_parse_from(["kraut", "upgrade"]).expect("parse upgrade failed");
-        assert!(matches!(cli_upgrade.command, Some(Commands::Update)));
+            let cli_upgrade =
+                Cli::try_parse_from(["kraut", "upgrade"]).expect("parse upgrade failed");
+            assert!(matches!(cli_upgrade.command, Some(Commands::Update)));
 
-        let cli_rc = Cli::try_parse_from(["kraut", "rc", "-v", "-c"]).expect("parse rc failed");
-        assert!(matches!(cli_rc.command, Some(Commands::RemoteControl(_))));
+            let cli_rc = Cli::try_parse_from(["kraut", "rc", "-v", "-c"]).expect("parse rc failed");
+            assert!(matches!(cli_rc.command, Some(Commands::RemoteControl(_))));
 
-        let cli_daemon =
-            Cli::try_parse_from(["kraut", "daemon", "status"]).expect("parse daemon failed");
-        assert!(matches!(
-            cli_daemon.command,
-            Some(Commands::Daemon {
-                command: Some(DaemonCommands::Status),
-                ..
-            })
-        ));
+            let cli_daemon =
+                Cli::try_parse_from(["kraut", "daemon", "status"]).expect("parse daemon failed");
+            assert!(matches!(
+                cli_daemon.command,
+                Some(Commands::Daemon {
+                    command: Some(DaemonCommands::Status),
+                    ..
+                })
+            ));
+        });
     }
 
     #[test]
     fn help_hides_internal_flags_and_subcommands() {
-        let mut cmd = Cli::command();
-        let help = cmd.render_help().to_string();
-        assert!(help.contains("--dangerously-skip-permissions"));
-        assert!(help.contains("--provider"));
-        assert!(help.contains("--cloud"));
-        assert!(!help.contains("--agent-id"));
-        assert!(!help.contains("--sdk-url"));
-        assert!(!help.contains("--max-thinking-tokens"));
-        assert!(!help.contains("self-hosted-runner"));
+        with_large_stack(|| {
+            let mut cmd = Cli::command();
+            let help = cmd.render_help().to_string();
+            assert!(help.contains("--dangerously-skip-permissions"));
+            assert!(help.contains("--provider"));
+            assert!(help.contains("--cloud"));
+            assert!(!help.contains("--agent-id"));
+            assert!(!help.contains("--sdk-url"));
+            assert!(!help.contains("--max-thinking-tokens"));
+            assert!(!help.contains("self-hosted-runner"));
+        });
     }
 }

@@ -572,7 +572,7 @@ pub fn select_from_pool_with_complexity(
 ) -> AutoRouteDecision {
     let mut ranked: Vec<(&String, ModelRanking)> =
         candidates.iter().map(|c| (c, rank_model(c))).collect();
-    ranked.sort_by(|a, b| b.1.strength_score().cmp(&a.1.strength_score()));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.1.strength_score()));
 
     let (chosen, default_effort, reason) = match complexity {
         TaskComplexity::SecurityOrReview => (
@@ -669,7 +669,7 @@ pub fn format_rankings_table() -> String {
             )
         })
         .collect();
-    rows.sort_by(|a, b| b.strength_score().cmp(&a.strength_score()));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.strength_score()));
 
     let mut out = format!(
         "  {:<32} {:>6} {:>6} {:>6} {:>6} {:>5}\n",

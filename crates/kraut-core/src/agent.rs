@@ -560,7 +560,7 @@ pub async fn run_agent_turn(
         messages.push(tr_msg);
     }
 
-    if let Some(cp) = checkpoints.as_deref_mut() {
+    if let Some(cp) = checkpoints {
         cp.finish_turn();
         let _ = cp.save();
     }

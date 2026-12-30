@@ -376,6 +376,7 @@ mod tests {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn make_record(
         timestamp: DateTime<Utc>,
         session_id: &str,
