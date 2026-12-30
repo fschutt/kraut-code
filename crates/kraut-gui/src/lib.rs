@@ -1,4 +1,4 @@
-use azul::prelude::*;
+use azul::{callbacks::CallbackType, prelude::*, window::HwAcceleration};
 use chrono::Utc;
 use kraut_core::{
     DetectedGitHost, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
