@@ -60,6 +60,37 @@ pub async fn handle_subcommand(
             Ok(())
         }
         Commands::Engine { command } => cmd_engine(command).await,
+        Commands::Gui => {
+            #[cfg(feature = "gui")]
+            {
+                kraut_gui::run_gui();
+                Ok(())
+            }
+            #[cfg(not(feature = "gui"))]
+            {
+                if let Ok(exe) = std::env::current_exe()
+                    && let Some(dir) = exe.parent()
+                {
+                    let sibling = dir.join(if cfg!(windows) {
+                        "kraut-gui.exe"
+                    } else {
+                        "kraut-gui"
+                    });
+                    if sibling.is_file() {
+                        let status = std::process::Command::new(&sibling).status()?;
+                        if !status.success() {
+                            std::process::exit(status.code().unwrap_or(1));
+                        }
+                        return Ok(());
+                    }
+                }
+                anyhow::bail!(
+                    "This `kraut` binary was built without the `gui` feature.\n\
+                     Rebuild as a single binary with GUI: cargo build --release --bin kraut --features gui\n\
+                     Or download the GUI-enabled release from https://github.com/fschutt/kraut-code/releases"
+                );
+            }
+        }
         Commands::Archive {
             list,
             source,

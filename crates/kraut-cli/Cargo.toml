@@ -11,6 +11,12 @@ homepage.workspace = true
 name = "kraut"
 path = "src/main.rs"
 
+[features]
+default = []
+# Fold the minimal static CPU-only Azul GUI directly into the single `kraut` binary:
+#   cargo build --release --bin kraut --features gui
+gui = ["dep:kraut-gui"]
+
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true
@@ -21,6 +27,7 @@ dirs.workspace = true
 futures.workspace = true
 kraut-config = { path = "../kraut-config" }
 kraut-core = { path = "../kraut-core" }
+kraut-gui = { path = "../kraut-gui", optional = true }
 ratatui.workspace = true
 serde.workspace = true
 serde_json.workspace = true

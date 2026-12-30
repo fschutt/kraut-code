@@ -1,0 +1,448 @@
+use azul::prelude::*;
+use chrono::Utc;
+use kraut_core::{
+    DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip, compute_disk_overview,
+    default_archive_dir, format_bytes, read_session_preview, scan_all_sessions,
+};
+
+struct AppState {
+    sessions: Vec<UnifiedSession>,
+    overview: DiskOverview,
+    filter: Option<SessionSource>,
+    selected_idx: Option<usize>,
+    preview_text: String,
+    status_message: String,
+    archive_dir: std::path::PathBuf,
+}
+
+impl AppState {
+    fn load() -> Self {
+        let sessions = scan_all_sessions();
+        let overview = compute_disk_overview(&sessions);
+        let selected_idx = if sessions.is_empty() { None } else { Some(0) };
+        let preview_text = selected_idx
+            .and_then(|i| sessions.get(i))
+            .map(|s| read_session_preview(s, 16_000))
+            .unwrap_or_else(|| "No sessions found on this computer yet.".to_string());
+        let archive_dir = default_archive_dir();
+        let status_message = format!("Archive target: {}", archive_dir.display());
+        Self {
+            sessions,
+            overview,
+            filter: None,
+            selected_idx,
+            preview_text,
+            status_message,
+            archive_dir,
+        }
+    }
+
+    fn filtered_indices(&self) -> Vec<usize> {
+        self.sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| self.filter.is_none_or(|f| s.source == f))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn refresh(&mut self) {
+        self.sessions = scan_all_sessions();
+        self.overview = compute_disk_overview(&self.sessions);
+        self.selected_idx = if self.sessions.is_empty() { None } else { Some(0) };
+        self.preview_text = self
+            .selected_idx
+            .and_then(|i| self.sessions.get(i))
+            .map(|s| read_session_preview(s, 16_000))
+            .unwrap_or_else(|| "No sessions found.".to_string());
+        self.status_message = format!(
+            "Refreshed: {} sessions ({})",
+            self.overview.total_sessions,
+            format_bytes(self.overview.total_bytes)
+        );
+    }
+}
+
+extern "C" fn on_refresh(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.refresh();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_archive_selected(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let Some(idx) = d.selected_idx else {
+            d.status_message = "No session selected.".to_string();
+            return Update::RefreshDom;
+        };
+        let Some(session) = d.sessions.get(idx).cloned() else {
+            return Update::DoNothing;
+        };
+        let short_id: String = session.id.chars().take(12).collect();
+        let file_name = format!(
+            "{}-{}-{}.zip",
+            session.source.slug(),
+            short_id,
+            Utc::now().format("%Y%m%d-%H%M%S")
+        );
+        let dest = d.archive_dir.join(file_name);
+        match archive_sessions_to_zip(&[session.clone()], &dest) {
+            Ok((path, zip_bytes)) => {
+                d.status_message = format!(
+                    "Archived {} -> {} ({})",
+                    format_bytes(session.size_bytes),
+                    path.display(),
+                    format_bytes(zip_bytes)
+                );
+            }
+            Err(e) => {
+                d.status_message = format!("Archive error: {e}");
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let idxs = d.filtered_indices();
+        let chosen: Vec<UnifiedSession> = idxs
+            .into_iter()
+            .filter_map(|i| d.sessions.get(i).cloned())
+            .collect();
+        if chosen.is_empty() {
+            d.status_message = "No sessions in current filter to archive.".to_string();
+            return Update::RefreshDom;
+        }
+        let raw_bytes: u64 = chosen.iter().map(|s| s.size_bytes).sum();
+        let tag = d
+            .filter
+            .map(|f| f.slug().to_string())
+            .unwrap_or_else(|| "all".to_string());
+        let dest = d.archive_dir.join(format!(
+            "kraut-backup-{tag}-{}.zip",
+            Utc::now().format("%Y%m%d-%H%M%S")
+        ));
+        match archive_sessions_to_zip(&chosen, &dest) {
+            Ok((path, zip_bytes)) => {
+                d.status_message = format!(
+                    "Backed up {} session(s) ({}) -> {} ({})",
+                    chosen.len(),
+                    format_bytes(raw_bytes),
+                    path.display(),
+                    format_bytes(zip_bytes)
+                );
+            }
+            Err(e) => {
+                d.status_message = format!("Backup error: {e}");
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+fn action_btn(label: &str, bg: &str, fg: &str, data: RefAny, cb: CallbackType) -> Dom {
+    let mut b = Dom::create_div();
+    b.set_css(
+        format!(
+            "background-color: {bg}; color: {fg}; padding: 6px 10px; border-radius: 6px; \
+             font-size: 12px; font-weight: bold; margin-right: 6px; margin-bottom: 6px; \
+             cursor: pointer;"
+        )
+        .as_str(),
+    );
+    b.add_child(Dom::create_p_with_text(label));
+    b.add_callback(EventFilter::Hover(HoverEventFilter::MouseUp), data, cb);
+    b
+}
+
+extern "C" fn on_filter_all(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = None;
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_filter_claude(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::ClaudeCode);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_filter_antigravity(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::Antigravity);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_filter_gemini(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::GeminiCli);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_filter_codex(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::Codex);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_filter_opencode(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::OpenCode);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+struct RowSelection {
+    app: RefAny,
+    idx: usize,
+}
+
+extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
+    let target = {
+        let Some(sel) = data.downcast_ref::<RowSelection>() else {
+            return Update::DoNothing;
+        };
+        (sel.app.clone(), sel.idx)
+    };
+    let (mut app_ref, idx) = target;
+    if let Some(mut d) = app_ref.downcast_mut::<AppState>() {
+        d.selected_idx = Some(idx);
+        if let Some(s) = d.sessions.get(idx) {
+            d.preview_text = read_session_preview(s, 16_000);
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
+    let Some(state) = data.downcast_ref::<AppState>() else {
+        return Dom::create_body();
+    };
+
+    // ---- Sidebar (Unified Sessions + Disk Overview + Archive Controls) ----
+    let mut sidebar = Dom::create_div();
+    sidebar.set_css(
+        "width: 340px; min-width: 280px; height: 100%; background-color: #111813; \
+         color: #e8f1e9; display: flex; flex-direction: column; \
+         border-right: 1px solid #263529;",
+    );
+
+    let mut brand = Dom::create_div();
+    brand.set_css("padding: 14px 14px 10px 14px; border-bottom: 1px solid #263529;");
+    let mut title = Dom::create_p_with_text("KRAUT CODE · SESSIONS");
+    title.set_css("font-size: 13px; font-weight: bold; color: #8de08b; margin: 0 0 4px 0;");
+    brand.add_child(title);
+    let mut disk_badge = Dom::create_p_with_text(
+        format!(
+            "Disk usage: {} · {} conversation(s)",
+            format_bytes(state.overview.total_bytes),
+            state.overview.total_sessions
+        )
+        .as_str(),
+    );
+    disk_badge.set_css("font-size: 12px; color: #a9c0ac; margin: 0;");
+    brand.add_child(disk_badge);
+    sidebar.add_child(brand);
+
+    // Source filter row
+    let mut filters = Dom::create_div();
+    filters.set_css(
+        "display: flex; flex-direction: row; flex-wrap: wrap; \
+         padding: 8px 10px 2px 10px; border-bottom: 1px solid #1e2b21;",
+    );
+    let f_items: [(&str, Option<SessionSource>, CallbackType); 6] = [
+        ("All", None, on_filter_all),
+        ("Claude", Some(SessionSource::ClaudeCode), on_filter_claude),
+        ("AGY", Some(SessionSource::Antigravity), on_filter_antigravity),
+        ("Gemini", Some(SessionSource::GeminiCli), on_filter_gemini),
+        ("Codex", Some(SessionSource::Codex), on_filter_codex),
+        ("OpenCode", Some(SessionSource::OpenCode), on_filter_opencode),
+    ];
+    for (lbl, src, cb) in f_items {
+        let active = state.filter == src;
+        let bg = if active { "#2d4c32" } else { "#1a241c" };
+        let fg = if active { "#c7f5bf" } else { "#9cb29f" };
+        filters.add_child(action_btn(lbl, bg, fg, data.clone(), cb));
+    }
+    sidebar.add_child(filters);
+
+    // Archive / backup actions
+    let mut actions = Dom::create_div();
+    actions.set_css(
+        "display: flex; flex-direction: row; flex-wrap: wrap; \
+         padding: 8px 10px 2px 10px; border-bottom: 1px solid #263529;",
+    );
+    actions.add_child(action_btn(
+        "Archive Selected (.zip)",
+        "#2f5c35",
+        "#e8f7e6",
+        data.clone(),
+        on_archive_selected,
+    ));
+    actions.add_child(action_btn(
+        "Backup Visible",
+        "#223828",
+        "#cde8cb",
+        data.clone(),
+        on_archive_all,
+    ));
+    actions.add_child(action_btn(
+        "Refresh",
+        "#1b261e",
+        "#9cb29f",
+        data.clone(),
+        on_refresh,
+    ));
+    sidebar.add_child(actions);
+
+    // Scrollable session list
+    let mut list = Dom::create_div();
+    list.set_css("flex-grow: 1; overflow-y: auto; display: flex; flex-direction: column;");
+    let filtered = state.filtered_indices();
+    for idx in filtered {
+        let s = &state.sessions[idx];
+        let is_selected = state.selected_idx == Some(idx);
+        let bg = if is_selected { "#203324" } else { "#111813" };
+        let mut row = Dom::create_div();
+        row.set_css(
+            format!(
+                "padding: 10px 12px; background-color: {bg}; \
+                 border-bottom: 1px solid #1b261e; cursor: pointer;"
+            )
+            .as_str(),
+        );
+        let mut top = Dom::create_p_with_text(
+            format!("{} · {}", s.source.label(), format_bytes(s.size_bytes)).as_str(),
+        );
+        top.set_css("font-size: 11px; color: #8de08b; font-weight: bold; margin: 0 0 2px 0;");
+        row.add_child(top);
+
+        let mut name = Dom::create_p_with_text(s.title.as_str());
+        name.set_css("font-size: 12px; color: #e8f1e9; margin: 0 0 2px 0;");
+        row.add_child(name);
+
+        let mut meta = Dom::create_p_with_text(
+            format!(
+                "{} file(s) · {}",
+                s.file_count,
+                s.modified.format("%Y-%m-%d %H:%M")
+            )
+            .as_str(),
+        );
+        meta.set_css("font-size: 10px; color: #7e9682; margin: 0;");
+        row.add_child(meta);
+
+        row.add_callback(
+            EventFilter::Hover(HoverEventFilter::MouseUp),
+            RefAny::new(RowSelection {
+                app: data.clone(),
+                idx,
+            }),
+            on_click_session,
+        );
+        list.add_child(row);
+    }
+    sidebar.add_child(list);
+
+    // ---- Main Pane (Disk Breakdown + Archive Status + Conversation Preview) ----
+    let mut main_pane = Dom::create_div();
+    main_pane.set_css(
+        "flex-grow: 1; height: 100%; background-color: #0d120e; color: #e3eee4; \
+         display: flex; flex-direction: column;",
+    );
+
+    // Disk Overview bar (replaces account section)
+    let mut overview_bar = Dom::create_div();
+    overview_bar.set_css(
+        "padding: 12px 16px; background-color: #151e17; border-bottom: 1px solid #263529;",
+    );
+    let mut ov_title = Dom::create_p_with_text("Storage Overview (Local Conversations)");
+    ov_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0 0 4px 0;");
+    overview_bar.add_child(ov_title);
+
+    let mut summary_parts: Vec<String> = state
+        .overview
+        .by_source
+        .iter()
+        .map(|(src, (count, bytes))| format!("{src}: {} ({count})", format_bytes(*bytes)))
+        .collect();
+    if summary_parts.is_empty() {
+        summary_parts.push("No local session stores found.".to_string());
+    }
+    let mut ov_text = Dom::create_p_with_text(summary_parts.join("   ·   ").as_str());
+    ov_text.set_css("font-size: 11px; color: #b5cbb7; margin: 0 0 4px 0;");
+    overview_bar.add_child(ov_text);
+
+    let mut status = Dom::create_p_with_text(state.status_message.as_str());
+    status.set_css("font-size: 11px; color: #87b585; margin: 0;");
+    overview_bar.add_child(status);
+    main_pane.add_child(overview_bar);
+
+    // Selected session header
+    if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
+        let mut hdr = Dom::create_div();
+        hdr.set_css("padding: 10px 16px; border-bottom: 1px solid #1e2b21;");
+        let mut h_title = Dom::create_p_with_text(
+            format!("{} — {}", sel.source.label(), sel.title).as_str(),
+        );
+        h_title.set_css("font-size: 13px; font-weight: bold; color: #f0f8f0; margin: 0 0 2px 0;");
+        hdr.add_child(h_title);
+        let mut h_meta = Dom::create_p_with_text(
+            format!(
+                "{}  ·  {} ({} file(s))  ·  {}",
+                sel.path.display(),
+                format_bytes(sel.size_bytes),
+                sel.file_count,
+                sel.modified.format("%Y-%m-%d %H:%M UTC")
+            )
+            .as_str(),
+        );
+        h_meta.set_css("font-size: 11px; color: #839b87; margin: 0;");
+        hdr.add_child(h_meta);
+        main_pane.add_child(hdr);
+    }
+
+    // Scrollable conversation preview
+    let mut preview = Dom::create_div();
+    preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px;");
+    let mut body_text = Dom::create_p_with_text(state.preview_text.as_str());
+    body_text.set_css("font-size: 12px; color: #d6e6d8; margin: 0; white-space: pre-wrap;");
+    preview.add_child(body_text);
+    main_pane.add_child(preview);
+
+    let mut body = Dom::create_body();
+    body.set_css(
+        "display: flex; flex-direction: row; height: 100%; width: 100%; margin: 0; \
+         background-color: #0d120e; font-family: sans-serif;",
+    );
+    body.add_child(sidebar);
+    body.add_child(main_pane);
+    body
+}
+
+pub fn run_gui() {
+    let app = App::create(RefAny::new(AppState::load()), AppConfig::create());
+    let mut window = WindowCreateOptions::create(layout);
+    window.window_state.title = "Kraut Code — Sessions & Archive Hub".into();
+    window.window_state.size.dimensions = LogicalSize::create(1180.0, 740.0);
+    // Explicitly disable GPU acceleration — pure CPU software rendering via azul cpurender.
+    window.window_state.renderer_options.hw_accel = HwAcceleration::Disabled;
+    app.run(window);
+}

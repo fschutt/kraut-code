@@ -775,6 +775,9 @@ pub enum Commands {
         command: EngineCommands,
     },
 
+    /// Launch the minimal CPU-only Azul desktop GUI (unified sessions & archive hub)
+    Gui,
+
     /// Archive / back up local sessions (Claude, Antigravity, Gemini, Codex, OpenCode) to .zip with base64 image extraction
     Archive {
         /// List discovered sessions & disk usage without creating an archive

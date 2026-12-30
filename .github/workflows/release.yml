@@ -71,7 +71,7 @@ jobs:
             kraut-${{ matrix.target }}.zip*
 
   build-gui:
-    name: Build GUI (azul static, CPU-only) (${{ matrix.target }})
+    name: Build unified kraut (CLI + static azul CPU GUI) (${{ matrix.target }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -88,17 +88,17 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - name: Build minimal kraut-gui (static azul, no GPU)
-        run: cargo build --release --manifest-path crates/kraut-gui/Cargo.toml --target ${{ matrix.target }}
-      - name: Package GUI
+      - name: Build single unified kraut binary with --features gui (static azul, no GPU)
+        run: cargo build --release --bin kraut --features gui --target ${{ matrix.target }}
+      - name: Package unified binary
         run: |
           mkdir -p dist-gui
-          cp "crates/kraut-gui/target/${{ matrix.target }}/release/kraut-gui" dist-gui/kraut-gui
-          tar -C dist-gui -czf "kraut-gui-${{ matrix.target }}.tar.gz" kraut-gui
+          cp "target/${{ matrix.target }}/release/kraut" dist-gui/kraut
+          tar -C dist-gui -czf "kraut-with-gui-${{ matrix.target }}.tar.gz" kraut
       - uses: actions/upload-artifact@v4
         with:
-          name: kraut-gui-${{ matrix.target }}
-          path: kraut-gui-${{ matrix.target }}.tar.gz
+          name: kraut-with-gui-${{ matrix.target }}
+          path: kraut-with-gui-${{ matrix.target }}.tar.gz
 
   publish-release:
     name: Publish GitHub Release
