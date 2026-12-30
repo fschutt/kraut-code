@@ -94,7 +94,10 @@ pub use types::{
     AgentEvent, ContentBlock, Message, PermissionRequest, PermissionResponse, Role, ToolResult,
     Usage,
 };
-pub use usage_log::{ModelUsageTotals, UsageLog, UsageRecord, UsageSummary};
+pub use usage_log::{
+    ModelUsageTotals, RetroFinding, RetroReport, UsageLog, UsageRecord, UsageSummary,
+    analyze_retro_sessions, format_retro_report,
+};
 pub use worktree::{
     WorktreeInfo, create_worktree, detect_pr_session_hint, launch_in_tmux, remove_worktree,
 };

@@ -764,6 +764,12 @@ pub enum Commands {
     },
     /// Show persisted local usage & cost statistics from ~/.kraut/usage.jsonl
     Usage {
+        /// Run deterministic retro cost analysis over local JSONL sessions
+        #[arg(long = "retro")]
+        retro: bool,
+        /// Max sessions to scan for --retro
+        #[arg(long = "max-sessions", default_value_t = 40)]
+        max_sessions: usize,
         /// Output as JSON
         #[arg(long = "json")]
         json: bool,

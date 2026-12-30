@@ -524,6 +524,17 @@ async fn main() -> anyhow::Result<()> {
     };
     let mcp_arc = Arc::new(mcp_runtime);
 
+    let mut append_system_prompt = append_system_prompt;
+    if let Some(ref schema) = cli.json_schema {
+        let instruction = format!(
+            "You MUST respond with ONLY a valid JSON value that strictly conforms to this JSON Schema:\n{schema}"
+        );
+        append_system_prompt = Some(match append_system_prompt {
+            Some(prev) if !prev.trim().is_empty() => format!("{prev}\n\n{instruction}"),
+            _ => instruction,
+        });
+    }
+
     let agent_cfg = AgentConfig {
         provider_id: provider_id.clone(),
         model: model_id.clone(),
@@ -717,13 +728,16 @@ async fn run_headless(
                 }
                 OutputFormat::Text => match ev {
                     AgentEvent::TextDelta { text } => print!("{text}"),
-                    AgentEvent::Error { message } => eprintln!("error: {message}"),
+                    AgentEvent::TurnComplete { stop_reason, .. } => {
+                        if stop_reason.as_deref() == Some("max_turns") {
+                            eprintln!("(stopped: max_turns reached)");
+                        }
+                    }
                     _ => {}
                 },
                 OutputFormat::Json => match ev {
                     AgentEvent::TextDelta { text } => full_text.push_str(&text),
                     AgentEvent::TurnComplete { cost_usd, .. } => cost = cost_usd,
-                    AgentEvent::Error { message } => eprintln!("error: {message}"),
                     _ => {}
                 },
             }
@@ -1966,6 +1980,14 @@ async fn handle_tui_slash(
                     format!(
                         "{} tokens, ${:.4}",
                         sum.last_7d_tokens, sum.last_7d_cost_usd
+                    ),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "This Month",
+                    format!(
+                        "{} tokens, ${:.4}",
+                        sum.this_month_tokens, sum.this_month_cost_usd
                     ),
                 )
                 .with_status(ItemStatus::Ok),

@@ -54,9 +54,27 @@ pub async fn handle_subcommand(
         }
         Commands::Mcp { command } => cmd_mcp(command.as_ref(), cwd, cli),
         Commands::AutoMode { command } => cmd_auto_mode(command, settings),
-        Commands::Usage { json } => {
+        Commands::Usage {
+            retro,
+            max_sessions,
+            json,
+        } => {
             let log = kraut_core::UsageLog::new();
-            if *json {
+            if *retro {
+                let report = kraut_core::analyze_retro_sessions(*max_sessions);
+                if *json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "usage": log.summarize(),
+                            "retro": report,
+                        }))?
+                    );
+                } else {
+                    println!("{}", log.format_table());
+                    print!("{}", kraut_core::format_retro_report(&report));
+                }
+            } else if *json {
                 println!("{}", serde_json::to_string_pretty(&log.summarize())?);
             } else {
                 print!("{}", log.format_table());
@@ -477,7 +495,7 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
         None | Some(AuthCommands::Status { .. }) => {
             let text_mode = matches!(command, Some(AuthCommands::Status { text: true, .. }));
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let registry = ProviderRegistry::new(&cwd, settings.clone());
+            let registry = kraut_core::ProviderRegistry::new(&cwd, settings.clone());
             let mut providers = serde_json::Map::new();
             let mut configured_list: Vec<(String, String)> = Vec::new();
             let mut any_remote_configured = false;

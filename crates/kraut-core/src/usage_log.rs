@@ -1,7 +1,11 @@
-use chrono::{DateTime, Duration, Utc};
+use crate::auto_router::{TaskComplexity, classify_task, rank_model};
+use crate::pricing_cache::lookup_pricing_cached;
+use crate::sessions_hub::{SessionSource, scan_all_sessions};
+use crate::types::Usage;
+use chrono::{DateTime, Datelike, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 /// A single completed turn or request recorded in the local usage journal.
@@ -75,8 +79,39 @@ pub struct UsageSummary {
     pub today_tokens: u64,
     pub last_7d_cost_usd: f64,
     pub last_7d_tokens: u64,
+    #[serde(default)]
+    pub this_month_cost_usd: f64,
+    #[serde(default)]
+    pub this_month_tokens: u64,
     pub by_provider: Vec<ModelUsageTotals>,
     pub by_model: Vec<ModelUsageTotals>,
+}
+
+/// A single deterministic retro cost-optimization finding derived from a JSONL session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetroFinding {
+    pub session_id: String,
+    pub source: String,
+    pub prompt_preview: String,
+    pub complexity: String,
+    pub actual_model: String,
+    pub suggested_model: String,
+    pub actual_cost_usd: f64,
+    pub suggested_cost_usd: f64,
+    pub savings_usd: f64,
+    pub savings_pct: f64,
+    pub turns_sampled: u64,
+}
+
+/// Aggregate deterministic retro analysis across local JSONL sessions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RetroReport {
+    pub sessions_scanned: usize,
+    pub sessions_kept_strong: usize,
+    pub total_actual_cost_usd: f64,
+    pub total_suggested_cost_usd: f64,
+    pub total_savings_usd: f64,
+    pub findings: Vec<RetroFinding>,
 }
 
 /// Persistent local NDJSON usage journal stored by default at `~/.kraut/usage.jsonl`.
@@ -189,6 +224,11 @@ fn summarize_records(records: &[UsageRecord], now: DateTime<Utc>) -> UsageSummar
             summary.last_7d_tokens = summary.last_7d_tokens.saturating_add(tokens);
         }
 
+        if rec.timestamp.year() == now.year() && rec.timestamp.month() == now.month() {
+            summary.this_month_cost_usd += rec.cost_usd;
+            summary.this_month_tokens = summary.this_month_tokens.saturating_add(tokens);
+        }
+
         by_provider
             .entry(rec.provider.clone())
             .or_insert_with(|| ModelUsageTotals {
@@ -254,6 +294,11 @@ fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
         "  Last 7 days : ${:.4}  ({} tokens)\n",
         summary.last_7d_cost_usd,
         format_count(summary.last_7d_tokens)
+    ));
+    out.push_str(&format!(
+        "  This month  : ${:.4}  ({} tokens)\n",
+        summary.this_month_cost_usd,
+        format_count(summary.this_month_tokens)
     ));
     out.push_str(&format!(
         "  All time    : ${:.4}  ({} tokens, {} turns, {} sessions)\n",
@@ -334,7 +379,225 @@ fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
         }
     }
 
-    out.trim_end().to_string()
+    format!("{}\n", out.trim_end())
+}
+
+fn cheaper_model_for_complexity(
+    complexity: TaskComplexity,
+) -> Option<(&'static str, &'static str, u16)> {
+    // Safety floor: never recommend downgrading security/audit/review tasks.
+    match complexity {
+        TaskComplexity::SecurityOrReview => None,
+        TaskComplexity::Simple => Some(("anthropic", "claude-haiku-4-5-20251001", 40)),
+        TaskComplexity::Medium => Some(("google", "gemini-2.5-flash", 60)),
+        TaskComplexity::Complex => Some(("deepseek", "deepseek-chat", 72)),
+    }
+}
+
+fn evaluate_retro_sample(
+    session_id: &str,
+    source: &str,
+    prompt: &str,
+    actual_model: &str,
+    usage: &Usage,
+    turns_sampled: u64,
+) -> (Option<RetroFinding>, bool) {
+    let complexity = classify_task(prompt);
+    let Some((sug_provider, sug_model, _min_strength)) = cheaper_model_for_complexity(complexity)
+    else {
+        return (None, true);
+    };
+
+    let actual_cost = lookup_pricing_cached("anthropic", actual_model).calculate_cost(usage);
+    let sug_cost = lookup_pricing_cached(sug_provider, sug_model).calculate_cost(usage);
+
+    // Only suggest when savings are meaningful and the model actually differs.
+    if actual_model.contains(sug_model) || actual_cost <= 0.0005 || sug_cost >= actual_cost * 0.85 {
+        return (None, false);
+    }
+    let _ = rank_model(actual_model);
+    let savings = (actual_cost - sug_cost).max(0.0);
+    let savings_pct = (savings / actual_cost) * 100.0;
+    let preview: String = prompt.replace('\n', " ").chars().take(64).collect();
+    (
+        Some(RetroFinding {
+            session_id: session_id.chars().take(12).collect(),
+            source: source.to_string(),
+            prompt_preview: preview,
+            complexity: complexity.to_string(),
+            actual_model: actual_model.to_string(),
+            suggested_model: format!("{sug_provider}:{sug_model}"),
+            actual_cost_usd: actual_cost,
+            suggested_cost_usd: sug_cost,
+            savings_usd: savings,
+            savings_pct,
+            turns_sampled,
+        }),
+        false,
+    )
+}
+
+/// Deterministically analyzes local Claude/Kraut JSONL sessions to estimate how much cheaper
+/// each task could have run using the cheapest model suited for its complexity tier.
+/// Skips huge base64 lines and enforces the security/review safety floor.
+pub fn analyze_retro_sessions(max_sessions: usize) -> RetroReport {
+    let mut report = RetroReport::default();
+    let sessions: Vec<_> = scan_all_sessions()
+        .into_iter()
+        .filter(|s| s.source == SessionSource::ClaudeCode)
+        .take(max_sessions.max(1))
+        .collect();
+
+    for s in sessions {
+        let jsonl_path = if s.path.is_file() {
+            s.path.clone()
+        } else {
+            continue;
+        };
+        let Ok(file) = std::fs::File::open(&jsonl_path) else {
+            continue;
+        };
+        let reader = BufReader::new(file);
+        let mut first_prompt = String::new();
+        let mut model_seen = String::new();
+        let mut usage = Usage::default();
+        let mut turns = 0_u64;
+
+        for line in reader.lines().take(600).flatten() {
+            if line.len() > 200_000 || line.contains("\"base64\"") {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
+                continue;
+            };
+            let role = v
+                .get("role")
+                .or_else(|| v.get("message").and_then(|m| m.get("role")))
+                .and_then(|r| r.as_str())
+                .or_else(|| v.get("type").and_then(|t| t.as_str()));
+
+            if first_prompt.is_empty() && role == Some("user") {
+                if let Some(txt) = v
+                    .get("message")
+                    .and_then(|m| m.get("content"))
+                    .and_then(|c| c.as_str())
+                    .or_else(|| v.get("content").and_then(|c| c.as_str()))
+                {
+                    let trimmed = txt.trim();
+                    if !trimmed.is_empty() {
+                        first_prompt = trimmed.to_string();
+                    }
+                }
+            }
+
+            let msg_obj = v.get("message").unwrap_or(&v);
+            if model_seen.is_empty()
+                && let Some(m) = msg_obj
+                    .get("model")
+                    .or_else(|| v.get("model"))
+                    .and_then(|x| x.as_str())
+                && !m.trim().is_empty()
+            {
+                model_seen = m.trim().to_string();
+            }
+            if let Some(u) = msg_obj.get("usage") {
+                usage.input_tokens = usage
+                    .input_tokens
+                    .saturating_add(u.get("input_tokens").and_then(|x| x.as_u64()).unwrap_or(0));
+                usage.output_tokens = usage
+                    .output_tokens
+                    .saturating_add(u.get("output_tokens").and_then(|x| x.as_u64()).unwrap_or(0));
+                usage.cache_read_input_tokens = usage.cache_read_input_tokens.saturating_add(
+                    u.get("cache_read_input_tokens")
+                        .and_then(|x| x.as_u64())
+                        .unwrap_or(0),
+                );
+                usage.cache_creation_input_tokens =
+                    usage.cache_creation_input_tokens.saturating_add(
+                        u.get("cache_creation_input_tokens")
+                            .and_then(|x| x.as_u64())
+                            .unwrap_or(0),
+                    );
+                turns = turns.saturating_add(1);
+            }
+        }
+
+        if first_prompt.is_empty() || model_seen.is_empty() || turns == 0 {
+            continue;
+        }
+        report.sessions_scanned += 1;
+        let (finding, kept_strong) = evaluate_retro_sample(
+            &s.id,
+            s.source.slug(),
+            &first_prompt,
+            &model_seen,
+            &usage,
+            turns,
+        );
+        if kept_strong {
+            report.sessions_kept_strong += 1;
+        }
+        if let Some(f) = finding {
+            report.total_actual_cost_usd += f.actual_cost_usd;
+            report.total_suggested_cost_usd += f.suggested_cost_usd;
+            report.total_savings_usd += f.savings_usd;
+            report.findings.push(f);
+        }
+    }
+
+    report
+        .findings
+        .sort_by(|a, b| b.savings_usd.total_cmp(&a.savings_usd));
+    report
+}
+
+/// Formats a `RetroReport` as a concise plain-text cost-savings report.
+pub fn format_retro_report(report: &RetroReport) -> String {
+    if report.sessions_scanned == 0 {
+        return "Retro Cost Analysis: no Claude/Kraut JSONL sessions with usage found.\n"
+            .to_string();
+    }
+    let mut out = String::new();
+    let pct = if report.total_actual_cost_usd > 0.0 {
+        (report.total_savings_usd / report.total_actual_cost_usd) * 100.0
+    } else {
+        0.0
+    };
+    out.push_str(&format!(
+        "Retro Cost Analysis (sampled {} local JSONL session(s))\n",
+        report.sessions_scanned
+    ));
+    out.push_str(&format!(
+        "  Est. actual (over-provisioned): ${:.4}\n  Cheapest matching tier        : ${:.4}\n  Potential savings             : ${:.4} ({:.1}%)\n",
+        report.total_actual_cost_usd,
+        report.total_suggested_cost_usd,
+        report.total_savings_usd,
+        pct
+    ));
+    if report.sessions_kept_strong > 0 {
+        out.push_str(&format!(
+            "  Safety floor kept strong      : {} security/review session(s)\n",
+            report.sessions_kept_strong
+        ));
+    }
+    if report.findings.is_empty() {
+        out.push_str("\n  ✓ No obvious over-provisioned sessions found.\n");
+        return out;
+    }
+    out.push_str("\nTop savings opportunities:\n");
+    for f in report.findings.iter().take(12) {
+        out.push_str(&format!(
+            "  • {} [{}] {} -> {} (save ${:.4} / {:.0}%)\n    \"{}\"\n",
+            f.session_id,
+            f.complexity,
+            f.actual_model,
+            f.suggested_model,
+            f.savings_usd,
+            f.savings_pct,
+            f.prompt_preview
+        ));
+    }
+    out
 }
 
 fn format_count(n: u64) -> String {
@@ -613,6 +876,7 @@ mod tests {
         let empty_text = log.format_table();
         assert!(empty_text.contains("No usage recorded yet."));
         assert!(empty_text.contains(&path.display().to_string()));
+        assert!(empty_text.ends_with('\n'));
 
         let now = Utc::now();
         log.record(&make_record(
@@ -683,5 +947,40 @@ mod tests {
         assert_eq!(summary.last_7d_tokens, 150);
         assert_eq!(summary.by_provider[0].provider, "anthropic");
         assert_eq!(summary.by_provider[1].provider, "openai");
+        let text = log.format_table();
+        assert!(text.contains("This month"));
+        assert!(text.ends_with('\n'));
+    }
+
+    #[test]
+    fn retro_analysis_respects_safety_floor_and_finds_cheaper_tier() {
+        let u = Usage {
+            input_tokens: 50_000,
+            output_tokens: 5_000,
+            ..Default::default()
+        };
+        let (sec_finding, kept_strong) = evaluate_retro_sample(
+            "sess-sec",
+            "claude",
+            "Perform a security audit of auth token verification",
+            "claude-opus-4-6",
+            &u,
+            2,
+        );
+        assert!(kept_strong);
+        assert!(sec_finding.is_none());
+
+        let (simple_finding, kept_simple) = evaluate_retro_sample(
+            "sess-simple",
+            "claude",
+            "say hello",
+            "claude-opus-4-6",
+            &u,
+            1,
+        );
+        assert!(!kept_simple);
+        let f = simple_finding.expect("expected cheaper model recommendation");
+        assert!(f.savings_usd > 0.0);
+        assert!(f.suggested_model.contains("haiku"));
     }
 }
