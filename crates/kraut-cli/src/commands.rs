@@ -2046,3 +2046,40 @@ fn print_engine_progress(ev: kraut_core::EngineProgress) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_session(id: &str, mb: u64) -> kraut_core::UnifiedSession {
+        kraut_core::UnifiedSession {
+            id: id.to_string(),
+            source: kraut_core::SessionSource::ClaudeCode,
+            title: id.to_string(),
+            project_hint: "proj".to_string(),
+            path: PathBuf::from(format!("/tmp/{id}.jsonl")),
+            size_bytes: mb * 1024 * 1024,
+            file_count: 1,
+            modified: chrono::Utc::now(),
+            is_dir: false,
+        }
+    }
+
+    #[test]
+    fn parse_selection_handles_indices_ranges_sizes_all_and_errors() {
+        let sessions = vec![
+            fake_session("s1", 500),
+            fake_session("s2", 150),
+            fake_session("s3", 80),
+            fake_session("s4", 10),
+        ];
+        assert_eq!(parse_selection("1,3-4", &sessions).unwrap(), vec![0, 2, 3]);
+        assert_eq!(parse_selection(">100mb", &sessions).unwrap(), vec![0, 1]);
+        assert_eq!(parse_selection("all", &sessions).unwrap(), vec![0, 1, 2, 3]);
+        assert!(parse_selection("", &sessions).unwrap().is_empty());
+        assert!(parse_selection("q", &sessions).unwrap().is_empty());
+        assert!(parse_selection("5", &sessions).is_err());
+        assert!(parse_selection("3-2", &sessions).is_err());
+        assert!(parse_selection(">notanumber", &sessions).is_err());
+    }
+}

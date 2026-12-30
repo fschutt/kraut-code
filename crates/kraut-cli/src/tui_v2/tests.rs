@@ -279,8 +279,16 @@ fn all_14_modals_render_without_panic() {
         s.config.theme = *theme_id;
         for modal in &modals {
             s.active_modal = Some(modal.clone());
-            let _ = render_to_string(&mut s, 88, 24);
-            let _ = render_to_string(&mut s, 120, 40);
+            let small = render_to_string(&mut s, 88, 24);
+            let large = render_to_string(&mut s, 120, 40);
+            assert!(
+                small.contains('╭') && small.contains('╰'),
+                "modal {modal:?} did not render border at 88x24 ({theme_id:?})"
+            );
+            assert!(
+                large.contains('╭') && large.contains('╰'),
+                "modal {modal:?} did not render border at 120x40 ({theme_id:?})"
+            );
         }
     }
 }
@@ -315,10 +323,26 @@ fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
 #[test]
 fn header_renders_orange_spaghetti_mascot() {
     let mut s = sample_state(false);
-    let screen = render_to_string(&mut s, 88, 24);
+    let backend = TestBackend::new(88, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| render_app(f, &mut s)).unwrap();
+    let screen = buffer_to_string(&terminal);
     assert!(screen.contains("~╭∿∿╮~"), "missing mascot top");
     assert!(screen.contains("•◡•"), "missing mascot face");
     assert!(screen.contains("╰∿~∿~╯"), "missing mascot bottom");
+
+    // Verify mascot is actually rendered in orange RGB, not uncolored default.
+    let buf = terminal.backend().buffer();
+    let has_orange = (0..24)
+        .flat_map(|x| (0..4).map(move |y| (x, y)))
+        .any(|(x, y)| {
+            buf[(x, y)].symbol() == "∿"
+                && buf[(x, y)].fg == ratatui::style::Color::Rgb(235, 114, 38)
+        });
+    assert!(
+        has_orange,
+        "expected orange RGB foreground on mascot noodle"
+    );
 }
 
 #[test]
@@ -376,11 +400,73 @@ fn slash_popup_resizes_cleanly_across_window_sizes() {
     s.set_input("/".to_string());
     assert!(s.is_slash_popup_open());
 
-    for (w, h) in [(120, 40), (80, 24), (40, 12), (20, 10)] {
+    let mut popup_widths = Vec::new();
+    for (w, h) in [(120, 40), (80, 24), (40, 12)] {
         let screen = render_to_string(&mut s, w, h);
         assert!(
-            screen.contains("Commands") || h < 12,
+            screen.contains("Commands"),
             "missing slash popup at {w}x{h}"
         );
+        let top_line = screen
+            .lines()
+            .find(|l| l.contains('╭') && l.contains("Commands") && l.contains('╮'))
+            .unwrap_or_else(|| panic!("missing bordered popup top at {w}x{h}"));
+        let start = top_line.find('╭').unwrap();
+        let end = top_line.find('╮').unwrap();
+        let width = top_line[start..=end].chars().count();
+        assert!(
+            width <= w as usize,
+            "popup width {width} exceeds terminal width {w}"
+        );
+        popup_widths.push(width);
+        if h >= 24 {
+            assert!(
+                screen.contains("~╭∿∿╮~"),
+                "popup overwrote header mascot at {w}x{h}"
+            );
+        }
+        for line in screen.lines() {
+            assert_eq!(
+                line.chars().count(),
+                w as usize,
+                "rendered line overflowed terminal width {w}"
+            );
+        }
     }
+    assert!(
+        popup_widths[0] > popup_widths[1] && popup_widths[1] > popup_widths[2],
+        "expected popup width to shrink across resizes, got {popup_widths:?}"
+    );
+
+    // Tiny window must not panic or overflow buffer width.
+    let tiny = render_to_string(&mut s, 20, 10);
+    for line in tiny.lines() {
+        assert_eq!(line.chars().count(), 20);
+    }
+}
+
+#[test]
+fn handle_paste_event_strips_newlines_for_key_and_keeps_multiline_for_prompt() {
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::ApiErrorModal {
+        kind: ApiErrorKind::Auth,
+        provider: "anthropic".into(),
+        message: "401".into(),
+        warnings: Vec::new(),
+        selected: 0,
+        key_input: String::new(),
+        entering_key: true,
+    });
+    handle_paste_event(&mut s, "  sk-ant-paste123\r\n");
+    match s.active_modal {
+        Some(ActiveModal::ApiErrorModal { ref key_input, .. }) => {
+            assert_eq!(key_input, "sk-ant-paste123");
+        }
+        other => panic!("expected ApiErrorModal, got {other:?}"),
+    }
+
+    s.active_modal = None;
+    s.set_input(String::new());
+    handle_paste_event(&mut s, "line one\r\nline two\nline three");
+    assert_eq!(s.input, "line one\nline two\nline three");
 }

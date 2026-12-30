@@ -953,6 +953,22 @@ mod tests {
     }
 
     #[test]
+    fn summarize_this_month_filters_calendar_month_deterministically() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap();
+        let dec_start = Utc.with_ymd_and_hms(2026, 12, 1, 0, 5, 0).unwrap();
+        let nov_end = Utc.with_ymd_and_hms(2026, 11, 30, 23, 55, 0).unwrap();
+        let records = vec![
+            make_record(now, "s1", "anthropic", "haiku", 100, 20, 0, 0, 0.10),
+            make_record(dec_start, "s2", "anthropic", "sonnet", 200, 30, 0, 0, 0.40),
+            make_record(nov_end, "s3", "anthropic", "opus", 1000, 500, 0, 0, 9.99),
+        ];
+        let summary = summarize_records(&records, now);
+        assert_close(summary.this_month_cost_usd, 0.50);
+        assert_eq!(summary.this_month_tokens, 350);
+        assert_close(summary.total_cost_usd, 10.49);
+    }
+
+    #[test]
     fn retro_analysis_respects_safety_floor_and_finds_cheaper_tier() {
         let u = Usage {
             input_tokens: 50_000,

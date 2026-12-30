@@ -145,7 +145,7 @@ async fn event_loop(
     }
 }
 
-fn handle_paste_event(state: &mut TuiState, text: &str) {
+pub(crate) fn handle_paste_event(state: &mut TuiState, text: &str) {
     let single_line = text.replace(['\r', '\n'], "");
     if let Some(modal) = &mut state.active_modal {
         match modal {
