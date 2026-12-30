@@ -373,7 +373,7 @@ fn api_error_modal_classifies_and_saves_key() {
 #[test]
 fn slash_popup_resizes_cleanly_across_window_sizes() {
     let mut s = sample_state(false);
-    s.set_input("/");
+    s.set_input("/".to_string());
     assert!(s.is_slash_popup_open());
 
     for (w, h) in [(120, 40), (80, 24), (40, 12), (20, 10)] {
