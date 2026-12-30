@@ -5,6 +5,7 @@ pub mod bg;
 pub mod cactus;
 pub mod checkpoint;
 pub mod dedup;
+pub mod git_backup;
 pub mod hooks;
 pub mod local_engine;
 pub mod mcp_runtime;
@@ -40,6 +41,10 @@ pub use cactus::{
 };
 pub use checkpoint::{CheckpointManager, FileSnapshot, TurnCheckpoint};
 pub use dedup::ReadDedupCache;
+pub use git_backup::{
+    DetectedGitHost, GitBackupReport, GitHost, backup_sessions_to_git, detect_git_hosts,
+    ensure_private_backup_repo,
+};
 pub use local_engine::{
     DiscoveredLocalModel, EngineProgress, HardwareInfo, LocalServerState, detect_hardware,
     discover_local_models, ensure_hf_server, ensure_local_path_server, format_diagnostics,

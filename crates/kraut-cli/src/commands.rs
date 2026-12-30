@@ -91,6 +91,23 @@ pub async fn handle_subcommand(
                 );
             }
         }
+        Commands::Backup {
+            repo,
+            host,
+            source,
+            id,
+            delete_local,
+            dry_run,
+            json,
+        } => cmd_backup(
+            repo,
+            host,
+            source.as_deref(),
+            id.as_deref(),
+            *delete_local,
+            *dry_run,
+            *json,
+        ),
         Commands::Archive {
             list,
             source,
@@ -1418,6 +1435,72 @@ fn cmd_models(
     Ok(())
 }
 
+
+fn cmd_backup(
+    repo: &str,
+    host_arg: &str,
+    source_filter: Option<&str>,
+    id_prefix: Option<&str>,
+    delete_local: bool,
+    dry_run: bool,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let hosts = kraut_core::detect_git_hosts();
+    let chosen = match host_arg.trim().to_ascii_lowercase().as_str() {
+        "github" | "gh" => hosts.iter().find(|h| h.host == kraut_core::GitHost::GitHub),
+        "gitlab" | "glab" => hosts.iter().find(|h| h.host == kraut_core::GitHost::GitLab),
+        _ => hosts.first(),
+    };
+    let Some(git_host) = chosen else {
+        anyhow::bail!(
+            "No authenticated `gh` (GitHub) or `glab` (GitLab) CLI found. \
+             Run `gh auth login` or `glab auth login` first."
+        );
+    };
+
+    let mut sessions = kraut_core::scan_all_sessions();
+    if let Some(src) = source_filter {
+        let needle = src.trim().to_ascii_lowercase();
+        sessions.retain(|s| {
+            s.source.slug() == needle || s.source.label().to_ascii_lowercase().contains(&needle)
+        });
+    }
+    if let Some(pref) = id_prefix {
+        sessions.retain(|s| s.id.starts_with(pref));
+    }
+    if sessions.is_empty() {
+        anyhow::bail!("No matching sessions found to back up.");
+    }
+
+    let report = kraut_core::backup_sessions_to_git(
+        git_host.host,
+        repo,
+        &sessions,
+        delete_local,
+        dry_run,
+    )?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        let prefix = if dry_run { "[dry-run] " } else { "" };
+        println!(
+            "{prefix}Git backup via {} -> private repo '{}'",
+            report.host, report.repo
+        );
+        println!(
+            "  Sessions pushed:         {}\n  Images extracted/dedup:  {} unique / {} deduped\n  Deleted locally:         {} ({} freed)",
+            report.sessions_pushed,
+            report.unique_images_extracted,
+            report.duplicate_images_deduped,
+            report.sessions_deleted_locally,
+            kraut_core::format_bytes(report.bytes_freed)
+        );
+        for (sid, err) in &report.failed_sessions {
+            eprintln!("  ✗ {sid}: {err}");
+        }
+    }
+    Ok(())
+}
 
 fn cmd_archive(
     list_only: bool,

@@ -778,6 +778,31 @@ pub enum Commands {
     /// Launch the minimal CPU-only Azul desktop GUI (unified sessions & archive hub)
     Gui,
 
+    /// Back up unpacked sessions (one session = one folder + deduplicated media/) to a private GitHub/GitLab repo, verify push, then optionally delete locally
+    Backup {
+        /// Private repository name to create/reuse
+        #[arg(long = "repo", default_value = "kraut-session-archive")]
+        repo: String,
+        /// Git host CLI to use (auto, github, gitlab)
+        #[arg(long = "host", default_value = "auto")]
+        host: String,
+        /// Filter by source (claude, antigravity, gemini, codex, opencode)
+        #[arg(long = "source")]
+        source: Option<String>,
+        /// Back up only the session matching this ID prefix
+        #[arg(long = "id")]
+        id: Option<String>,
+        /// Delete each local session ONLY after remote push HEAD is verified
+        #[arg(long = "delete-local")]
+        delete_local: bool,
+        /// Preview what would be backed up and freed without creating a repo or deleting
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Output JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+
     /// Archive / back up local sessions (Claude, Antigravity, Gemini, Codex, OpenCode) to .zip with base64 image extraction
     Archive {
         /// List discovered sessions & disk usage without creating an archive

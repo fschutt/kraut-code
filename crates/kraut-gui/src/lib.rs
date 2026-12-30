@@ -1,13 +1,15 @@
 use azul::prelude::*;
 use chrono::Utc;
 use kraut_core::{
-    DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip, compute_disk_overview,
-    default_archive_dir, format_bytes, read_session_preview, scan_all_sessions,
+    DetectedGitHost, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
+    backup_sessions_to_git, compute_disk_overview, default_archive_dir, detect_git_hosts,
+    format_bytes, read_session_preview, scan_all_sessions,
 };
 
 struct AppState {
     sessions: Vec<UnifiedSession>,
     overview: DiskOverview,
+    git_hosts: Vec<DetectedGitHost>,
     filter: Option<SessionSource>,
     selected_idx: Option<usize>,
     preview_text: String,
@@ -19,16 +21,27 @@ impl AppState {
     fn load() -> Self {
         let sessions = scan_all_sessions();
         let overview = compute_disk_overview(&sessions);
+        let git_hosts = detect_git_hosts();
         let selected_idx = if sessions.is_empty() { None } else { Some(0) };
         let preview_text = selected_idx
             .and_then(|i| sessions.get(i))
             .map(|s| read_session_preview(s, 16_000))
             .unwrap_or_else(|| "No sessions found on this computer yet.".to_string());
         let archive_dir = default_archive_dir();
-        let status_message = format!("Archive target: {}", archive_dir.display());
+        let status_message = if let Some(h) = git_hosts.first() {
+            format!(
+                "Detected {} ({}) · Archive target: {}",
+                h.host.label(),
+                h.account.as_deref().unwrap_or("signed in"),
+                archive_dir.display()
+            )
+        } else {
+            format!("Archive target: {}", archive_dir.display())
+        };
         Self {
             sessions,
             overview,
+            git_hosts,
             filter: None,
             selected_idx,
             preview_text,
@@ -99,6 +112,42 @@ extern "C" fn on_archive_selected(mut data: RefAny, _: CallbackInfo) -> Update {
             }
             Err(e) => {
                 d.status_message = format!("Archive error: {e}");
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let Some(host) = d.git_hosts.first().map(|h| h.host) else {
+            d.status_message = "No authenticated `gh` or `glab` CLI detected.".to_string();
+            return Update::RefreshDom;
+        };
+        let idxs = d.filtered_indices();
+        let chosen: Vec<UnifiedSession> = idxs
+            .into_iter()
+            .filter_map(|i| d.sessions.get(i).cloned())
+            .collect();
+        if chosen.is_empty() {
+            d.status_message = "No sessions in current filter to back up.".to_string();
+            return Update::RefreshDom;
+        }
+        match backup_sessions_to_git(host, "kraut-session-archive", &chosen, true, false) {
+            Ok(rep) => {
+                d.refresh();
+                d.status_message = format!(
+                    "Backed up {} session(s) to private repo '{}' · {} freed · {} unique / {} dedup images",
+                    rep.sessions_pushed,
+                    rep.repo,
+                    format_bytes(rep.bytes_freed),
+                    rep.unique_images_extracted,
+                    rep.duplicate_images_deduped
+                );
+            }
+            Err(e) => {
+                d.status_message = format!("Git backup error (nothing deleted): {e}");
             }
         }
         return Update::RefreshDom;
@@ -303,6 +352,15 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         data.clone(),
         on_archive_all,
     ));
+    if let Some(h) = state.git_hosts.first() {
+        actions.add_child(action_btn(
+            format!("Backup -> Private {} & Clean", h.host.cli_name()).as_str(),
+            "#3c4a6b",
+            "#e8f0ff",
+            data.clone(),
+            on_backup_git_cleanup,
+        ));
+    }
     actions.add_child(action_btn(
         "Refresh",
         "#1b261e",
