@@ -1,0 +1,554 @@
+use ratatui::style::Color;
+use std::fmt;
+use std::str::FromStr;
+
+/// Available color themes for the Kraut Code TUI.
+/// Mirrors Claude Code's `/theme` & `/color` choices with Kraut Code defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ThemeId {
+    #[default]
+    Kraut,
+    Dark,
+    Light,
+    Ansi,
+    Monokai,
+    Dracula,
+    Nord,
+    Solarized,
+}
+
+impl ThemeId {
+    pub const ALL: &'static [ThemeId] = &[
+        ThemeId::Kraut,
+        ThemeId::Dark,
+        ThemeId::Light,
+        ThemeId::Ansi,
+        ThemeId::Monokai,
+        ThemeId::Dracula,
+        ThemeId::Nord,
+        ThemeId::Solarized,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Kraut => "kraut",
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::Ansi => "ansi",
+            Self::Monokai => "monokai",
+            Self::Dracula => "dracula",
+            Self::Nord => "nord",
+            Self::Solarized => "solarized",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Kraut => "Kraut (default)",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+            Self::Ansi => "ANSI (16-color)",
+            Self::Monokai => "Monokai",
+            Self::Dracula => "Dracula",
+            Self::Nord => "Nord",
+            Self::Solarized => "Solarized",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Kraut => "Warm terracotta & sage green on deep slate",
+            Self::Dark => "Clean dark canvas with coral highlights",
+            Self::Light => "Crisp high-contrast light terminal theme",
+            Self::Ansi => "Native 16-color ANSI terminal palette",
+            Self::Monokai => "Monokai Pro warm charcoal and brights",
+            Self::Dracula => "Dracula violet, cyan, and pink accents",
+            Self::Nord => "Arctic Nord frost and muted slate tones",
+            Self::Solarized => "Solarized Dark balanced contrast palette",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let idx = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    pub fn palette(self) -> Theme {
+        Theme::from_id(self)
+    }
+}
+
+impl fmt::Display for ThemeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ThemeId {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "kraut" | "default" => Ok(Self::Kraut),
+            "dark" => Ok(Self::Dark),
+            "light" => Ok(Self::Light),
+            "ansi" | "16" | "ansi16" => Ok(Self::Ansi),
+            "monokai" => Ok(Self::Monokai),
+            "dracula" => Ok(Self::Dracula),
+            "nord" => Ok(Self::Nord),
+            "solarized" | "solarized-dark" => Ok(Self::Solarized),
+            other => Err(format!(
+                "unknown theme '{other}' (expected: kraut, dark, light, ansi, monokai, dracula, nord, solarized)"
+            )),
+        }
+    }
+}
+
+/// Semantic color palette used across all screens and modals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    pub id: ThemeId,
+    pub bg: Color,
+    pub fg: Color,
+    pub fg_muted: Color,
+    pub fg_dim: Color,
+    pub rule: Color,
+    pub accent: Color,
+    pub accent_secondary: Color,
+    pub user_prompt: Color,
+    pub user_bg: Color,
+    pub code_fg: Color,
+    pub code_bg: Color,
+    pub selection_bg: Color,
+    pub selection_fg: Color,
+    pub modal_bg: Color,
+    pub modal_border: Color,
+    pub success: Color,
+    pub warning: Color,
+    pub error: Color,
+    pub info: Color,
+    pub effort_low: Color,
+    pub effort_medium: Color,
+    pub effort_high: Color,
+    pub effort_xhigh: Color,
+    pub effort_max: Color,
+    pub mode_bypass: Color,
+    pub mode_auto: Color,
+    pub mode_accept_edits: Color,
+    pub mode_plan: Color,
+    pub mode_manual: Color,
+    pub mode_dont_ask: Color,
+    pub diff_add_fg: Color,
+    pub diff_add_bg: Color,
+    pub diff_del_fg: Color,
+    pub diff_del_bg: Color,
+    pub diff_hunk_fg: Color,
+    pub chart_system: Color,
+    pub chart_context: Color,
+    pub chart_messages: Color,
+    pub chart_thinking: Color,
+    pub chart_tools: Color,
+    pub chart_free: Color,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::kraut()
+    }
+}
+
+impl Theme {
+    pub fn from_id(id: ThemeId) -> Self {
+        match id {
+            ThemeId::Kraut => Self::kraut(),
+            ThemeId::Dark => Self::dark(),
+            ThemeId::Light => Self::light(),
+            ThemeId::Ansi => Self::ansi(),
+            ThemeId::Monokai => Self::monokai(),
+            ThemeId::Dracula => Self::dracula(),
+            ThemeId::Nord => Self::nord(),
+            ThemeId::Solarized => Self::solarized(),
+        }
+    }
+
+    pub fn kraut() -> Self {
+        Self {
+            id: ThemeId::Kraut,
+            bg: Color::Reset,
+            fg: Color::Rgb(236, 234, 228),
+            fg_muted: Color::Rgb(154, 152, 146),
+            fg_dim: Color::Rgb(106, 104, 100),
+            rule: Color::Rgb(78, 76, 72),
+            accent: Color::Rgb(217, 119, 87), // warm terracotta
+            accent_secondary: Color::Rgb(138, 179, 128), // sage green
+            user_prompt: Color::Rgb(217, 119, 87),
+            user_bg: Color::Rgb(42, 42, 40),
+            code_fg: Color::Rgb(176, 211, 168),
+            code_bg: Color::Rgb(36, 38, 36),
+            selection_bg: Color::Rgb(54, 52, 48),
+            selection_fg: Color::Rgb(255, 250, 240),
+            modal_bg: Color::Rgb(28, 28, 27),
+            modal_border: Color::Rgb(92, 90, 86),
+            success: Color::Rgb(126, 198, 124),
+            warning: Color::Rgb(229, 181, 103),
+            error: Color::Rgb(224, 108, 117),
+            info: Color::Rgb(122, 168, 216),
+            effort_low: Color::Rgb(140, 140, 136),
+            effort_medium: Color::Rgb(122, 168, 216),
+            effort_high: Color::Rgb(138, 179, 128),
+            effort_xhigh: Color::Rgb(217, 119, 87),
+            effort_max: Color::Rgb(235, 190, 96),
+            mode_bypass: Color::Rgb(224, 108, 138),
+            mode_auto: Color::Rgb(126, 198, 124),
+            mode_accept_edits: Color::Rgb(122, 168, 216),
+            mode_plan: Color::Rgb(138, 192, 196),
+            mode_manual: Color::Rgb(154, 152, 146),
+            mode_dont_ask: Color::Rgb(229, 181, 103),
+            diff_add_fg: Color::Rgb(144, 218, 140),
+            diff_add_bg: Color::Rgb(28, 48, 30),
+            diff_del_fg: Color::Rgb(238, 130, 136),
+            diff_del_bg: Color::Rgb(54, 28, 30),
+            diff_hunk_fg: Color::Rgb(122, 168, 216),
+            chart_system: Color::Rgb(122, 168, 216),
+            chart_context: Color::Rgb(138, 179, 128),
+            chart_messages: Color::Rgb(217, 119, 87),
+            chart_thinking: Color::Rgb(186, 148, 212),
+            chart_tools: Color::Rgb(229, 181, 103),
+            chart_free: Color::Rgb(62, 62, 60),
+        }
+    }
+
+    pub fn dark() -> Self {
+        Self {
+            id: ThemeId::Dark,
+            bg: Color::Reset,
+            fg: Color::Rgb(235, 235, 235),
+            fg_muted: Color::Rgb(150, 150, 156),
+            fg_dim: Color::Rgb(102, 102, 108),
+            rule: Color::Rgb(74, 74, 80),
+            accent: Color::Rgb(224, 122, 95),
+            accent_secondary: Color::Rgb(129, 178, 229),
+            user_prompt: Color::Rgb(224, 122, 95),
+            user_bg: Color::Rgb(40, 40, 44),
+            code_fg: Color::Rgb(149, 200, 240),
+            code_bg: Color::Rgb(34, 34, 38),
+            selection_bg: Color::Rgb(52, 54, 64),
+            selection_fg: Color::Rgb(255, 255, 255),
+            modal_bg: Color::Rgb(24, 24, 28),
+            modal_border: Color::Rgb(88, 88, 96),
+            success: Color::Rgb(115, 201, 145),
+            warning: Color::Rgb(238, 198, 102),
+            error: Color::Rgb(238, 108, 112),
+            info: Color::Rgb(129, 178, 229),
+            effort_low: Color::Rgb(140, 140, 148),
+            effort_medium: Color::Rgb(129, 178, 229),
+            effort_high: Color::Rgb(115, 201, 145),
+            effort_xhigh: Color::Rgb(204, 148, 238),
+            effort_max: Color::Rgb(238, 198, 102),
+            mode_bypass: Color::Rgb(238, 112, 148),
+            mode_auto: Color::Rgb(115, 201, 145),
+            mode_accept_edits: Color::Rgb(129, 178, 229),
+            mode_plan: Color::Rgb(112, 204, 204),
+            mode_manual: Color::Rgb(150, 150, 156),
+            mode_dont_ask: Color::Rgb(238, 198, 102),
+            diff_add_fg: Color::Rgb(136, 218, 158),
+            diff_add_bg: Color::Rgb(24, 48, 34),
+            diff_del_fg: Color::Rgb(242, 128, 132),
+            diff_del_bg: Color::Rgb(54, 24, 28),
+            diff_hunk_fg: Color::Rgb(129, 178, 229),
+            chart_system: Color::Rgb(129, 178, 229),
+            chart_context: Color::Rgb(115, 201, 145),
+            chart_messages: Color::Rgb(224, 122, 95),
+            chart_thinking: Color::Rgb(204, 148, 238),
+            chart_tools: Color::Rgb(238, 198, 102),
+            chart_free: Color::Rgb(60, 60, 66),
+        }
+    }
+
+    pub fn light() -> Self {
+        Self {
+            id: ThemeId::Light,
+            bg: Color::Rgb(250, 249, 245),
+            fg: Color::Rgb(34, 34, 32),
+            fg_muted: Color::Rgb(96, 96, 92),
+            fg_dim: Color::Rgb(136, 136, 132),
+            rule: Color::Rgb(206, 204, 196),
+            accent: Color::Rgb(192, 82, 48),
+            accent_secondary: Color::Rgb(56, 122, 68),
+            user_prompt: Color::Rgb(192, 82, 48),
+            user_bg: Color::Rgb(238, 236, 228),
+            code_fg: Color::Rgb(42, 98, 148),
+            code_bg: Color::Rgb(236, 234, 226),
+            selection_bg: Color::Rgb(224, 218, 206),
+            selection_fg: Color::Rgb(20, 20, 18),
+            modal_bg: Color::Rgb(245, 244, 238),
+            modal_border: Color::Rgb(176, 172, 164),
+            success: Color::Rgb(40, 128, 64),
+            warning: Color::Rgb(168, 112, 12),
+            error: Color::Rgb(186, 44, 52),
+            info: Color::Rgb(36, 102, 176),
+            effort_low: Color::Rgb(118, 118, 114),
+            effort_medium: Color::Rgb(36, 102, 176),
+            effort_high: Color::Rgb(40, 128, 64),
+            effort_xhigh: Color::Rgb(148, 56, 176),
+            effort_max: Color::Rgb(168, 112, 12),
+            mode_bypass: Color::Rgb(178, 38, 88),
+            mode_auto: Color::Rgb(40, 128, 64),
+            mode_accept_edits: Color::Rgb(36, 102, 176),
+            mode_plan: Color::Rgb(24, 124, 134),
+            mode_manual: Color::Rgb(96, 96, 92),
+            mode_dont_ask: Color::Rgb(168, 112, 12),
+            diff_add_fg: Color::Rgb(28, 110, 48),
+            diff_add_bg: Color::Rgb(222, 242, 224),
+            diff_del_fg: Color::Rgb(162, 34, 42),
+            diff_del_bg: Color::Rgb(248, 226, 226),
+            diff_hunk_fg: Color::Rgb(36, 102, 176),
+            chart_system: Color::Rgb(36, 102, 176),
+            chart_context: Color::Rgb(40, 128, 64),
+            chart_messages: Color::Rgb(192, 82, 48),
+            chart_thinking: Color::Rgb(148, 56, 176),
+            chart_tools: Color::Rgb(168, 112, 12),
+            chart_free: Color::Rgb(218, 216, 208),
+        }
+    }
+
+    pub fn ansi() -> Self {
+        Self {
+            id: ThemeId::Ansi,
+            bg: Color::Reset,
+            fg: Color::White,
+            fg_muted: Color::Gray,
+            fg_dim: Color::DarkGray,
+            rule: Color::DarkGray,
+            accent: Color::Yellow,
+            accent_secondary: Color::Green,
+            user_prompt: Color::Cyan,
+            user_bg: Color::Reset,
+            code_fg: Color::Cyan,
+            code_bg: Color::Reset,
+            selection_bg: Color::Blue,
+            selection_fg: Color::White,
+            modal_bg: Color::Black,
+            modal_border: Color::Gray,
+            success: Color::Green,
+            warning: Color::Yellow,
+            error: Color::Red,
+            info: Color::Cyan,
+            effort_low: Color::Gray,
+            effort_medium: Color::Cyan,
+            effort_high: Color::Green,
+            effort_xhigh: Color::Magenta,
+            effort_max: Color::Yellow,
+            mode_bypass: Color::LightMagenta,
+            mode_auto: Color::Green,
+            mode_accept_edits: Color::Cyan,
+            mode_plan: Color::Blue,
+            mode_manual: Color::Gray,
+            mode_dont_ask: Color::Yellow,
+            diff_add_fg: Color::Green,
+            diff_add_bg: Color::Reset,
+            diff_del_fg: Color::Red,
+            diff_del_bg: Color::Reset,
+            diff_hunk_fg: Color::Cyan,
+            chart_system: Color::Cyan,
+            chart_context: Color::Green,
+            chart_messages: Color::Yellow,
+            chart_thinking: Color::Magenta,
+            chart_tools: Color::Blue,
+            chart_free: Color::DarkGray,
+        }
+    }
+
+    pub fn monokai() -> Self {
+        Self {
+            id: ThemeId::Monokai,
+            bg: Color::Rgb(39, 40, 34),
+            fg: Color::Rgb(248, 248, 242),
+            fg_muted: Color::Rgb(166, 162, 140),
+            fg_dim: Color::Rgb(117, 113, 94),
+            rule: Color::Rgb(73, 72, 62),
+            accent: Color::Rgb(253, 151, 31),
+            accent_secondary: Color::Rgb(166, 226, 46),
+            user_prompt: Color::Rgb(249, 38, 114),
+            user_bg: Color::Rgb(50, 51, 44),
+            code_fg: Color::Rgb(102, 217, 239),
+            code_bg: Color::Rgb(46, 47, 40),
+            selection_bg: Color::Rgb(68, 68, 56),
+            selection_fg: Color::Rgb(255, 255, 248),
+            modal_bg: Color::Rgb(34, 35, 30),
+            modal_border: Color::Rgb(117, 113, 94),
+            success: Color::Rgb(166, 226, 46),
+            warning: Color::Rgb(230, 219, 116),
+            error: Color::Rgb(249, 38, 114),
+            info: Color::Rgb(102, 217, 239),
+            effort_low: Color::Rgb(117, 113, 94),
+            effort_medium: Color::Rgb(102, 217, 239),
+            effort_high: Color::Rgb(166, 226, 46),
+            effort_xhigh: Color::Rgb(174, 129, 255),
+            effort_max: Color::Rgb(253, 151, 31),
+            mode_bypass: Color::Rgb(249, 38, 114),
+            mode_auto: Color::Rgb(166, 226, 46),
+            mode_accept_edits: Color::Rgb(102, 217, 239),
+            mode_plan: Color::Rgb(174, 129, 255),
+            mode_manual: Color::Rgb(166, 162, 140),
+            mode_dont_ask: Color::Rgb(230, 219, 116),
+            diff_add_fg: Color::Rgb(166, 226, 46),
+            diff_add_bg: Color::Rgb(42, 54, 32),
+            diff_del_fg: Color::Rgb(249, 38, 114),
+            diff_del_bg: Color::Rgb(62, 32, 42),
+            diff_hunk_fg: Color::Rgb(102, 217, 239),
+            chart_system: Color::Rgb(102, 217, 239),
+            chart_context: Color::Rgb(166, 226, 46),
+            chart_messages: Color::Rgb(253, 151, 31),
+            chart_thinking: Color::Rgb(174, 129, 255),
+            chart_tools: Color::Rgb(230, 219, 116),
+            chart_free: Color::Rgb(73, 72, 62),
+        }
+    }
+
+    pub fn dracula() -> Self {
+        Self {
+            id: ThemeId::Dracula,
+            bg: Color::Rgb(40, 42, 54),
+            fg: Color::Rgb(248, 248, 242),
+            fg_muted: Color::Rgb(168, 174, 200),
+            fg_dim: Color::Rgb(98, 114, 164),
+            rule: Color::Rgb(68, 71, 90),
+            accent: Color::Rgb(189, 147, 249),
+            accent_secondary: Color::Rgb(80, 250, 123),
+            user_prompt: Color::Rgb(255, 121, 198),
+            user_bg: Color::Rgb(50, 53, 68),
+            code_fg: Color::Rgb(139, 233, 253),
+            code_bg: Color::Rgb(46, 48, 62),
+            selection_bg: Color::Rgb(68, 71, 90),
+            selection_fg: Color::Rgb(255, 255, 255),
+            modal_bg: Color::Rgb(33, 34, 44),
+            modal_border: Color::Rgb(98, 114, 164),
+            success: Color::Rgb(80, 250, 123),
+            warning: Color::Rgb(241, 250, 140),
+            error: Color::Rgb(255, 85, 85),
+            info: Color::Rgb(139, 233, 253),
+            effort_low: Color::Rgb(98, 114, 164),
+            effort_medium: Color::Rgb(139, 233, 253),
+            effort_high: Color::Rgb(80, 250, 123),
+            effort_xhigh: Color::Rgb(189, 147, 249),
+            effort_max: Color::Rgb(255, 184, 108),
+            mode_bypass: Color::Rgb(255, 121, 198),
+            mode_auto: Color::Rgb(80, 250, 123),
+            mode_accept_edits: Color::Rgb(139, 233, 253),
+            mode_plan: Color::Rgb(189, 147, 249),
+            mode_manual: Color::Rgb(168, 174, 200),
+            mode_dont_ask: Color::Rgb(241, 250, 140),
+            diff_add_fg: Color::Rgb(80, 250, 123),
+            diff_add_bg: Color::Rgb(32, 56, 44),
+            diff_del_fg: Color::Rgb(255, 110, 110),
+            diff_del_bg: Color::Rgb(64, 34, 42),
+            diff_hunk_fg: Color::Rgb(139, 233, 253),
+            chart_system: Color::Rgb(139, 233, 253),
+            chart_context: Color::Rgb(80, 250, 123),
+            chart_messages: Color::Rgb(255, 121, 198),
+            chart_thinking: Color::Rgb(189, 147, 249),
+            chart_tools: Color::Rgb(255, 184, 108),
+            chart_free: Color::Rgb(68, 71, 90),
+        }
+    }
+
+    pub fn nord() -> Self {
+        Self {
+            id: ThemeId::Nord,
+            bg: Color::Rgb(46, 52, 64),
+            fg: Color::Rgb(236, 239, 244),
+            fg_muted: Color::Rgb(165, 176, 194),
+            fg_dim: Color::Rgb(108, 120, 142),
+            rule: Color::Rgb(67, 76, 94),
+            accent: Color::Rgb(136, 192, 208),
+            accent_secondary: Color::Rgb(163, 190, 140),
+            user_prompt: Color::Rgb(129, 161, 193),
+            user_bg: Color::Rgb(59, 66, 82),
+            code_fg: Color::Rgb(143, 188, 187),
+            code_bg: Color::Rgb(52, 59, 72),
+            selection_bg: Color::Rgb(67, 76, 94),
+            selection_fg: Color::Rgb(236, 239, 244),
+            modal_bg: Color::Rgb(40, 45, 56),
+            modal_border: Color::Rgb(76, 86, 106),
+            success: Color::Rgb(163, 190, 140),
+            warning: Color::Rgb(235, 203, 139),
+            error: Color::Rgb(191, 97, 106),
+            info: Color::Rgb(129, 161, 193),
+            effort_low: Color::Rgb(108, 120, 142),
+            effort_medium: Color::Rgb(129, 161, 193),
+            effort_high: Color::Rgb(163, 190, 140),
+            effort_xhigh: Color::Rgb(180, 142, 173),
+            effort_max: Color::Rgb(235, 203, 139),
+            mode_bypass: Color::Rgb(191, 97, 106),
+            mode_auto: Color::Rgb(163, 190, 140),
+            mode_accept_edits: Color::Rgb(136, 192, 208),
+            mode_plan: Color::Rgb(180, 142, 173),
+            mode_manual: Color::Rgb(165, 176, 194),
+            mode_dont_ask: Color::Rgb(235, 203, 139),
+            diff_add_fg: Color::Rgb(163, 190, 140),
+            diff_add_bg: Color::Rgb(46, 62, 52),
+            diff_del_fg: Color::Rgb(208, 114, 122),
+            diff_del_bg: Color::Rgb(68, 44, 52),
+            diff_hunk_fg: Color::Rgb(136, 192, 208),
+            chart_system: Color::Rgb(129, 161, 193),
+            chart_context: Color::Rgb(163, 190, 140),
+            chart_messages: Color::Rgb(208, 135, 112),
+            chart_thinking: Color::Rgb(180, 142, 173),
+            chart_tools: Color::Rgb(235, 203, 139),
+            chart_free: Color::Rgb(67, 76, 94),
+        }
+    }
+
+    pub fn solarized() -> Self {
+        Self {
+            id: ThemeId::Solarized,
+            bg: Color::Rgb(0, 43, 54),
+            fg: Color::Rgb(238, 232, 213),
+            fg_muted: Color::Rgb(147, 161, 161),
+            fg_dim: Color::Rgb(101, 123, 131),
+            rule: Color::Rgb(7, 54, 66),
+            accent: Color::Rgb(203, 75, 22),
+            accent_secondary: Color::Rgb(133, 153, 0),
+            user_prompt: Color::Rgb(38, 139, 210),
+            user_bg: Color::Rgb(7, 54, 66),
+            code_fg: Color::Rgb(42, 161, 152),
+            code_bg: Color::Rgb(7, 54, 66),
+            selection_bg: Color::Rgb(7, 54, 66),
+            selection_fg: Color::Rgb(253, 246, 227),
+            modal_bg: Color::Rgb(0, 35, 44),
+            modal_border: Color::Rgb(88, 110, 117),
+            success: Color::Rgb(133, 153, 0),
+            warning: Color::Rgb(181, 137, 0),
+            error: Color::Rgb(220, 50, 47),
+            info: Color::Rgb(38, 139, 210),
+            effort_low: Color::Rgb(101, 123, 131),
+            effort_medium: Color::Rgb(38, 139, 210),
+            effort_high: Color::Rgb(133, 153, 0),
+            effort_xhigh: Color::Rgb(211, 54, 130),
+            effort_max: Color::Rgb(181, 137, 0),
+            mode_bypass: Color::Rgb(211, 54, 130),
+            mode_auto: Color::Rgb(133, 153, 0),
+            mode_accept_edits: Color::Rgb(38, 139, 210),
+            mode_plan: Color::Rgb(42, 161, 152),
+            mode_manual: Color::Rgb(147, 161, 161),
+            mode_dont_ask: Color::Rgb(181, 137, 0),
+            diff_add_fg: Color::Rgb(133, 153, 0),
+            diff_add_bg: Color::Rgb(10, 54, 42),
+            diff_del_fg: Color::Rgb(220, 50, 47),
+            diff_del_bg: Color::Rgb(58, 36, 40),
+            diff_hunk_fg: Color::Rgb(38, 139, 210),
+            chart_system: Color::Rgb(38, 139, 210),
+            chart_context: Color::Rgb(133, 153, 0),
+            chart_messages: Color::Rgb(203, 75, 22),
+            chart_thinking: Color::Rgb(108, 113, 196),
+            chart_tools: Color::Rgb(181, 137, 0),
+            chart_free: Color::Rgb(7, 54, 66),
+        }
+    }
+}

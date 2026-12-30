@@ -1,0 +1,1481 @@
+use crate::tui_v2::render::{effort_color, mode_color, pad_or_truncate, styled_diff_line, truncate_chars};
+use crate::tui_v2::theme::{Theme, ThemeId};
+use crate::tui_v2::view_model::{
+    ActiveModal, ContextStatKind, EffortLevelView, HelpTab, ItemStatus, PermissionModeView,
+    PermissionPromptState, TuiState,
+};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
+
+/// Dispatches rendering of all 14 interactive modals / overlays.
+/// Returns an optional cursor `(x, y)` position when the modal has an active text input.
+pub fn render_modal(
+    frame: &mut Frame,
+    full_area: Rect,
+    convo_area: Rect,
+    hint_area: Rect,
+    state: &TuiState,
+    modal: &ActiveModal,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    match modal {
+        ActiveModal::ModelPicker {
+            filter,
+            selected,
+            scroll,
+        } => render_model_picker(frame, full_area, state, filter, *selected, *scroll, theme),
+        ActiveModal::EffortPicker { selected } => {
+            render_effort_picker(frame, full_area, state, *selected, theme);
+            None
+        }
+        ActiveModal::PermissionsModal {
+            tab,
+            selected,
+            scroll,
+        } => {
+            render_permissions_modal(frame, full_area, state, *tab, *selected, *scroll, theme);
+            None
+        }
+        ActiveModal::ResumePicker {
+            filter,
+            selected,
+            scroll,
+        } => render_resume_picker(frame, full_area, state, filter, *selected, *scroll, theme),
+        ActiveModal::ContextModal { scroll } => {
+            render_context_modal(frame, full_area, state, *scroll, theme);
+            None
+        }
+        ActiveModal::DiffModal {
+            title,
+            lines,
+            scroll,
+        } => {
+            render_diff_modal(frame, full_area, title, lines, *scroll, theme);
+            None
+        }
+        ActiveModal::RewindPicker { selected, scroll } => {
+            render_rewind_picker(frame, full_area, state, *selected, *scroll, theme);
+            None
+        }
+        ActiveModal::ConfigModal { selected } => {
+            render_config_modal(frame, full_area, state, *selected, theme);
+            None
+        }
+        ActiveModal::ThemePicker {
+            selected,
+            original_theme,
+        } => {
+            render_theme_picker(frame, full_area, *selected, *original_theme, theme);
+            None
+        }
+        ActiveModal::HelpModal { tab, scroll } => {
+            render_help_modal(frame, full_area, state, *tab, *scroll, theme);
+            None
+        }
+        ActiveModal::UsageModal => {
+            render_usage_modal(frame, full_area, state, theme);
+            None
+        }
+        ActiveModal::ListInspectorModal {
+            title,
+            subtitle,
+            items,
+            filter,
+            selected,
+            scroll,
+        } => render_list_inspector(
+            frame,
+            full_area,
+            title,
+            subtitle.as_deref(),
+            items,
+            filter,
+            *selected,
+            *scroll,
+            theme,
+        ),
+        ActiveModal::PermissionPromptModal(prompt) => {
+            render_permission_prompt(frame, full_area, prompt, theme);
+            None
+        }
+        ActiveModal::BtwOverlay {
+            question,
+            answer,
+            streaming,
+            submitted,
+        } => render_btw_overlay(
+            frame,
+            convo_area,
+            hint_area,
+            question,
+            answer,
+            *streaming,
+            *submitted,
+            theme,
+        ),
+    }
+}
+
+fn centered_modal_rect(area: Rect, pct_w: u16, max_w: u16, pct_h: u16, max_h: u16) -> Rect {
+    let w = ((area.width as u32 * pct_w as u32) / 100)
+        .max(24)
+        .min(max_w as u32)
+        .min(area.width as u32) as u16;
+    let h = ((area.height as u32 * pct_h as u32) / 100)
+        .max(8)
+        .min(max_h as u32)
+        .min(area.height as u32) as u16;
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + (area.height.saturating_sub(h)) / 2;
+    Rect::new(x, y, w, h)
+}
+
+fn modal_block(title: &str, footer_hint: &str, theme: &Theme) -> Block<'static> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme.modal_border))
+        .style(Style::default().bg(theme.modal_bg).fg(theme.fg))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .title_bottom(Line::from(Span::styled(
+            format!(" {footer_hint} "),
+            Style::default().fg(theme.fg_dim),
+        )))
+}
+
+/// 1. OpenCode-style grouped-by-provider ModelPicker with live search and ●/○ auth dots.
+fn render_model_picker(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    filter: &str,
+    selected: usize,
+    scroll: usize,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let rect = centered_modal_rect(area, 82, 92, 78, 28);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Select Model",
+        "type to filter · ↑↓ navigate · enter select · esc cancel",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 3 || inner.width < 12 {
+        return None;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(1)])
+        .split(inner);
+
+    // Search input line
+    let search_line = Line::from(vec![
+        Span::styled(" ⌕ ", Style::default().fg(theme.accent)),
+        if filter.is_empty() {
+            Span::styled("Search provider or model…", Style::default().fg(theme.fg_dim))
+        } else {
+            Span::styled(filter.to_string(), Style::default().fg(theme.fg))
+        },
+    ]);
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![search_line, sep]), chunks[0]);
+
+    let models = state.filtered_models(filter);
+    let mut rows: Vec<(bool, Line<'static>)> = Vec::new(); // (is_selected_row, line)
+    let mut last_provider = "";
+    let mut selected_row_idx = 0usize;
+    let w = chunks[1].width as usize;
+
+    if models.is_empty() {
+        rows.push((
+            false,
+            Line::from(Span::styled(
+                "  No matching models.",
+                Style::default().fg(theme.fg_muted),
+            )),
+        ));
+    } else {
+        for (idx, m) in models.iter().enumerate() {
+            if m.provider != last_provider {
+                last_provider = &m.provider;
+                let (dot, dot_col) = if m.authenticated {
+                    ("●", theme.success)
+                } else {
+                    ("○", theme.fg_dim)
+                };
+                let auth_tag = if m.authenticated {
+                    "connected"
+                } else {
+                    "no key"
+                };
+                rows.push((
+                    false,
+                    Line::from(vec![
+                        Span::raw("  "),
+                        Span::styled(format!("{dot} "), Style::default().fg(dot_col)),
+                        Span::styled(
+                            m.provider.to_uppercase(),
+                            Style::default()
+                                .fg(theme.accent_secondary)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            format!("  ({auth_tag})"),
+                            Style::default().fg(theme.fg_dim),
+                        ),
+                    ]),
+                ));
+            }
+
+            let is_sel = idx == selected;
+            if is_sel {
+                selected_row_idx = rows.len();
+            }
+            let is_current = state.model_name == m.display_name || state.model_name == m.model_id;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let prefix = if is_sel { "  ❯ " } else { "    " };
+            let active_mark = if is_current { "✓ " } else { "  " };
+            let meta = match (&m.context_window, &m.pricing) {
+                (Some(ctx), Some(price)) => format!("{ctx} · {price}"),
+                (Some(ctx), None) => ctx.clone(),
+                (None, Some(price)) => price.clone(),
+                (None, None) => String::new(),
+            };
+
+            let name_w = (w / 2).max(16);
+            let name_col = pad_or_truncate(&m.display_name, name_w);
+            let meta_max = w.saturating_sub(6 + name_w + 1);
+            let meta_col = truncate_chars(&meta, meta_max);
+            let used = 6 + name_col.chars().count() + meta_col.chars().count();
+            let tail = " ".repeat(w.saturating_sub(used));
+
+            rows.push((
+                is_sel,
+                Line::from(vec![
+                    Span::styled(prefix, Style::default().fg(theme.accent).bg(bg)),
+                    Span::styled(active_mark, Style::default().fg(theme.success).bg(bg)),
+                    Span::styled(
+                        name_col,
+                        Style::default()
+                            .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                            .bg(bg)
+                            .add_modifier(if is_sel {
+                                Modifier::BOLD
+                            } else {
+                                Modifier::empty()
+                            }),
+                    ),
+                    Span::styled(meta_col, Style::default().fg(theme.fg_dim).bg(bg)),
+                    Span::styled(tail, Style::default().bg(bg)),
+                ]),
+            ));
+        }
+    }
+
+    let vh = chunks[1].height as usize;
+    let effective_scroll = if selected_row_idx < scroll {
+        selected_row_idx
+    } else if selected_row_idx >= scroll + vh {
+        selected_row_idx + 1 - vh
+    } else {
+        scroll
+    };
+
+    let visible: Vec<Line<'static>> = rows
+        .into_iter()
+        .skip(effective_scroll)
+        .take(vh)
+        .map(|(_, l)| l)
+        .collect();
+    frame.render_widget(Paragraph::new(visible), chunks[1]);
+
+    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    Some((cursor_x, chunks[0].y))
+}
+
+/// 2. EffortPicker with `◉`/`○` radio indicators.
+fn render_effort_picker(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    selected: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 64, 66, 48, 12);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Reasoning Effort",
+        "↑↓ navigate · enter select · esc cancel",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let mut lines = vec![Line::from("")];
+    for (idx, level) in EffortLevelView::ALL.iter().enumerate() {
+        let is_sel = idx == selected;
+        let is_active = *level == state.effort;
+        let bg = if is_sel {
+            theme.selection_bg
+        } else {
+            theme.modal_bg
+        };
+        let radio = if is_active { "◉" } else { "○" };
+        let label = pad_or_truncate(level.as_str(), 10);
+        let desc = truncate_chars(level.description(), inner.width.saturating_sub(18) as usize);
+        let used = 6 + label.chars().count() + desc.chars().count();
+        let tail = " ".repeat((inner.width as usize).saturating_sub(used));
+
+        lines.push(Line::from(vec![
+            Span::styled(
+                if is_sel { " ❯ " } else { "   " },
+                Style::default().fg(theme.accent).bg(bg),
+            ),
+            Span::styled(
+                format!("{radio} "),
+                Style::default().fg(effort_color(*level, theme)).bg(bg),
+            ),
+            Span::styled(
+                label,
+                Style::default()
+                    .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ", Style::default().bg(bg)),
+            Span::styled(desc, Style::default().fg(theme.fg_muted).bg(bg)),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// 3. PermissionsModal with mode switcher and allow/deny/ask rules viewer.
+fn render_permissions_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    tab: usize,
+    selected: usize,
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 78, 84, 72, 22);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Permissions",
+        "tab switch view · ↑↓ navigate · enter apply mode · esc close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 4 {
+        return;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(1)])
+        .split(inner);
+
+    let tab_style = |active: bool| {
+        if active {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::default().fg(theme.fg_muted)
+        }
+    };
+    let tabs = Line::from(vec![
+        Span::raw("  "),
+        Span::styled("Modes", tab_style(tab == 0)),
+        Span::styled("   │   ", Style::default().fg(theme.rule)),
+        Span::styled(
+            format!(
+                "Rules ({}/{}/{})",
+                state.permission_rules.allow.len(),
+                state.permission_rules.deny.len(),
+                state.permission_rules.ask.len()
+            ),
+            tab_style(tab == 1),
+        ),
+    ]);
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![tabs, sep]), chunks[0]);
+
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let w = chunks[1].width as usize;
+
+    if tab == 0 {
+        lines.push(Line::from(""));
+        for (idx, mode) in PermissionModeView::ALL.iter().enumerate() {
+            let is_sel = idx == selected;
+            let is_active = *mode == state.mode;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let radio = if is_active { "◉" } else { "○" };
+            let name = pad_or_truncate(mode.as_str(), 19);
+            let desc = truncate_chars(mode.description(), w.saturating_sub(26));
+            let used = 5 + name.chars().count() + desc.chars().count();
+            let tail = " ".repeat(w.saturating_sub(used));
+
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default().fg(theme.accent).bg(bg),
+                ),
+                Span::styled(
+                    format!("{radio} "),
+                    Style::default().fg(mode_color(*mode, theme)).bg(bg),
+                ),
+                Span::styled(
+                    name,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(desc, Style::default().fg(theme.fg_muted).bg(bg)),
+                Span::styled(tail, Style::default().bg(bg)),
+            ]));
+        }
+    } else {
+        push_rule_section(&mut lines, "Allow", &state.permission_rules.allow, theme.success, theme);
+        push_rule_section(&mut lines, "Ask", &state.permission_rules.ask, theme.warning, theme);
+        push_rule_section(&mut lines, "Deny", &state.permission_rules.deny, theme.error, theme);
+    }
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll as u16, 0)),
+        chunks[1],
+    );
+}
+
+fn push_rule_section(
+    lines: &mut Vec<Line<'static>>,
+    title: &str,
+    rules: &[String],
+    color: ratatui::style::Color,
+    theme: &Theme,
+) {
+    lines.push(Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            format!("{title} ({})", rules.len()),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    if rules.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "    (none configured)",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        for r in rules {
+            lines.push(Line::from(vec![
+                Span::styled("    • ", Style::default().fg(color)),
+                Span::styled(r.clone(), Style::default().fg(theme.fg)),
+            ]));
+        }
+    }
+    lines.push(Line::from(""));
+}
+
+/// 4. ResumePicker with search filter, preview snippet, message count, and timestamp.
+fn render_resume_picker(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    filter: &str,
+    selected: usize,
+    scroll: usize,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let rect = centered_modal_rect(area, 86, 98, 76, 26);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Resume Session",
+        "type to filter · ↑↓ navigate · enter resume · esc cancel",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 3 {
+        return None;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(1)])
+        .split(inner);
+
+    let search = Line::from(vec![
+        Span::styled(" ⌕ ", Style::default().fg(theme.accent)),
+        if filter.is_empty() {
+            Span::styled("Filter sessions…", Style::default().fg(theme.fg_dim))
+        } else {
+            Span::styled(filter.to_string(), Style::default().fg(theme.fg))
+        },
+    ]);
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![search, sep]), chunks[0]);
+
+    let sessions = state.filtered_sessions(filter);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let w = chunks[1].width as usize;
+
+    if sessions.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No saved sessions found.",
+            Style::default().fg(theme.fg_muted),
+        )));
+    } else {
+        for (idx, s) in sessions.iter().enumerate() {
+            let is_sel = idx == selected;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let title_w = w.saturating_sub(28).max(16);
+            let title_col = pad_or_truncate(&s.title, title_w);
+            let meta = format!("{} msgs · {}", s.message_count, s.updated_at);
+            let meta_col = truncate_chars(&meta, w.saturating_sub(title_w + 5));
+            let tail1 = " ".repeat(w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()));
+
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default().fg(theme.accent).bg(bg),
+                ),
+                Span::styled(
+                    title_col,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" ", Style::default().bg(bg)),
+                Span::styled(meta_col, Style::default().fg(theme.fg_dim).bg(bg)),
+                Span::styled(tail1, Style::default().bg(bg)),
+            ]));
+
+            let preview = truncate_chars(&s.preview, w.saturating_sub(5));
+            let tail2 = " ".repeat(w.saturating_sub(3 + preview.chars().count()));
+            lines.push(Line::from(vec![
+                Span::styled("   ", Style::default().bg(bg)),
+                Span::styled(preview, Style::default().fg(theme.fg_muted).bg(bg)),
+                Span::styled(tail2, Style::default().bg(bg)),
+            ]));
+        }
+    }
+
+    let line_scroll = (scroll * 2) as u16;
+    frame.render_widget(Paragraph::new(lines).scroll((line_scroll, 0)), chunks[1]);
+
+    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    Some((cursor_x, chunks[0].y))
+}
+
+/// 5. ContextModal with horizontal token breakdown bar chart.
+fn render_context_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 76, 82, 66, 20);
+    frame.render_widget(Clear, rect);
+    let block = modal_block("Context Usage", "↑↓ scroll · esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let total: u64 = state
+        .context_stats
+        .iter()
+        .map(|s| s.tokens)
+        .sum::<u64>()
+        .max(state.usage.context_limit)
+        .max(1);
+    let used: u64 = state
+        .context_stats
+        .iter()
+        .filter(|s| s.kind != ContextStatKind::Free)
+        .map(|s| s.tokens)
+        .sum();
+    let pct = ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u16;
+
+    let mut lines = vec![
+        Line::from(""),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                format!("{}/{} tokens ({pct}%)", format_tokens(used), format_tokens(total)),
+                Style::default()
+                    .fg(theme.fg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  ·  {}", state.model_name),
+                Style::default().fg(theme.fg_muted),
+            ),
+        ]),
+        Line::from(""),
+    ];
+
+    let bar_w = inner.width.saturating_sub(6).min(64) as usize;
+    if bar_w > 4 {
+        let mut bar_spans = vec![Span::raw("  ")];
+        let mut filled = 0usize;
+        for stat in &state.context_stats {
+            let color = context_stat_color(stat.kind, theme);
+            let seg = ((stat.tokens as f64 / total as f64) * bar_w as f64).round() as usize;
+            let seg = seg.min(bar_w.saturating_sub(filled));
+            if seg > 0 {
+                let ch = if stat.kind == ContextStatKind::Free {
+                    "░"
+                } else {
+                    "█"
+                };
+                bar_spans.push(Span::styled(ch.repeat(seg), Style::default().fg(color)));
+                filled += seg;
+            }
+        }
+        if filled < bar_w {
+            bar_spans.push(Span::styled(
+                "░".repeat(bar_w - filled),
+                Style::default().fg(theme.chart_free),
+            ));
+        }
+        lines.push(Line::from(bar_spans));
+        lines.push(Line::from(""));
+    }
+
+    if state.context_stats.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No context breakdown available yet.",
+            Style::default().fg(theme.fg_muted),
+        )));
+    } else {
+        for stat in &state.context_stats {
+            let color = context_stat_color(stat.kind, theme);
+            let spct = (stat.tokens as f64 / total as f64) * 100.0;
+            let row_bar_w = bar_w.min(20);
+            let seg = ((stat.tokens as f64 / total as f64) * row_bar_w as f64)
+                .round()
+                .min(row_bar_w as f64) as usize;
+            let label = pad_or_truncate(&stat.label, 18);
+            lines.push(Line::from(vec![
+                Span::styled("  ■ ", Style::default().fg(color)),
+                Span::styled(label, Style::default().fg(theme.fg)),
+                Span::styled(
+                    format!("{:>7}  {:>5.1}%  ", format_tokens(stat.tokens), spct),
+                    Style::default().fg(theme.fg_muted),
+                ),
+                Span::styled("█".repeat(seg), Style::default().fg(color)),
+                Span::styled(
+                    "░".repeat(row_bar_w.saturating_sub(seg)),
+                    Style::default().fg(theme.chart_free),
+                ),
+            ]));
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+}
+
+fn context_stat_color(kind: ContextStatKind, theme: &Theme) -> ratatui::style::Color {
+    match kind {
+        ContextStatKind::System => theme.chart_system,
+        ContextStatKind::ContextFiles => theme.chart_context,
+        ContextStatKind::Messages => theme.chart_messages,
+        ContextStatKind::Thinking => theme.chart_thinking,
+        ContextStatKind::Tools => theme.chart_tools,
+        ContextStatKind::Free => theme.chart_free,
+    }
+}
+
+/// 6. DiffModal scrollable colored unified diff viewer.
+fn render_diff_modal(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    diff_lines: &[crate::tui_v2::view_model::DiffLine],
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 92, 120, 86, 36);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(title, "↑↓/j/k scroll · PgUp/PgDn page · esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if diff_lines.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                "  No diff changes to display.",
+                Style::default().fg(theme.fg_muted),
+            ))),
+            inner,
+        );
+        return;
+    }
+
+    let vh = inner.height as usize;
+    let max_scroll = diff_lines.len().saturating_sub(vh);
+    let start = scroll.min(max_scroll);
+
+    let lines: Vec<Line<'static>> = diff_lines
+        .iter()
+        .skip(start)
+        .take(vh)
+        .map(|dl| styled_diff_line(dl, theme, " "))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// 7. RewindPicker checkpoint restorer.
+fn render_rewind_picker(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    selected: usize,
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 78, 88, 68, 22);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Rewind to Checkpoint",
+        "↑↓ navigate · enter restore files · esc cancel",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let mut lines = Vec::new();
+    let w = inner.width as usize;
+
+    if state.checkpoints.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "  No checkpoints recorded in this session yet.",
+            Style::default().fg(theme.fg_muted),
+        )));
+    } else {
+        for (idx, cp) in state.checkpoints.iter().enumerate() {
+            let is_sel = idx == selected;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let title = format!("Turn {} · {}", cp.turn_index, cp.label);
+            let meta = format!("{} files · {}", cp.files_changed.len(), cp.timestamp);
+            let title_col = pad_or_truncate(&title, w.saturating_sub(24).max(16));
+            let meta_col = truncate_chars(&meta, w.saturating_sub(title_col.chars().count() + 4));
+            let tail1 = " ".repeat(w.saturating_sub(3 + title_col.chars().count() + 1 + meta_col.chars().count()));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default().fg(theme.accent).bg(bg),
+                ),
+                Span::styled(
+                    title_col,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" ", Style::default().bg(bg)),
+                Span::styled(meta_col, Style::default().fg(theme.fg_dim).bg(bg)),
+                Span::styled(tail1, Style::default().bg(bg)),
+            ]));
+
+            let summary = truncate_chars(&cp.summary, w.saturating_sub(5));
+            let tail2 = " ".repeat(w.saturating_sub(3 + summary.chars().count()));
+            lines.push(Line::from(vec![
+                Span::styled("   ", Style::default().bg(bg)),
+                Span::styled(summary, Style::default().fg(theme.fg_muted).bg(bg)),
+                Span::styled(tail2, Style::default().bg(bg)),
+            ]));
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).scroll(((scroll * 2) as u16, 0)), inner);
+}
+
+/// 8. ConfigModal interactive settings screen.
+fn render_config_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    selected: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 72, 76, 62, 18);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Settings",
+        "↑↓ navigate · ←/→ or enter change · esc close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let cfg = &state.config;
+    let rows: Vec<(&str, String, &str)> = vec![
+        ("Theme", cfg.theme.display_name().to_string(), "Color palette (/theme)"),
+        (
+            "Fast mode",
+            on_off(cfg.fast_mode),
+            "Prefer faster response latency",
+        ),
+        (
+            "Focus mode",
+            on_off(cfg.focus_mode),
+            "Compact header & output (ctrl+o)",
+        ),
+        (
+            "Scroll speed",
+            format!("{} lines", cfg.scroll_speed),
+            "Wheel / arrow step size",
+        ),
+        (
+            "Thinking display",
+            if cfg.show_thinking {
+                "expanded".to_string()
+            } else {
+                "collapsed".to_string()
+            },
+            "Show extended thinking blocks",
+        ),
+        (
+            "Output style",
+            cfg.output_style.as_str().to_string(),
+            "Assistant response verbosity",
+        ),
+        (
+            "Keybindings",
+            cfg.keybindings_preset.as_str().to_string(),
+            "Navigation key preset",
+        ),
+    ];
+
+    let w = inner.width as usize;
+    let mut lines = vec![Line::from("")];
+    for (idx, (name, value, desc)) in rows.iter().enumerate() {
+        let is_sel = idx == selected;
+        let bg = if is_sel {
+            theme.selection_bg
+        } else {
+            theme.modal_bg
+        };
+        let name_col = pad_or_truncate(name, 20);
+        let val_col = pad_or_truncate(value, 18);
+        let desc_col = truncate_chars(desc, w.saturating_sub(42));
+        let used = 3 + name_col.chars().count() + val_col.chars().count() + desc_col.chars().count();
+        let tail = " ".repeat(w.saturating_sub(used));
+
+        lines.push(Line::from(vec![
+            Span::styled(
+                if is_sel { " ❯ " } else { "   " },
+                Style::default().fg(theme.accent).bg(bg),
+            ),
+            Span::styled(
+                name_col,
+                Style::default()
+                    .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(val_col, Style::default().fg(theme.accent).bg(bg)),
+            Span::styled(desc_col, Style::default().fg(theme.fg_dim).bg(bg)),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// 9. ThemePicker with live preview while navigating Up/Down.
+fn render_theme_picker(
+    frame: &mut Frame,
+    area: Rect,
+    selected: usize,
+    original_theme: ThemeId,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 72, 78, 66, 18);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Theme (live preview)",
+        "↑↓ preview · enter apply · esc revert",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let w = inner.width as usize;
+    let mut lines = vec![Line::from("")];
+    for (idx, id) in ThemeId::ALL.iter().enumerate() {
+        let is_sel = idx == selected;
+        let is_orig = *id == original_theme;
+        let bg = if is_sel {
+            theme.selection_bg
+        } else {
+            theme.modal_bg
+        };
+        let p = id.palette();
+        let name = pad_or_truncate(id.display_name(), 18);
+        let mark = if is_orig { " (saved)" } else { "" };
+        let desc = truncate_chars(
+            &format!("{}{mark}", id.description()),
+            w.saturating_sub(32),
+        );
+        let used = 12 + name.chars().count() + desc.chars().count();
+        let tail = " ".repeat(w.saturating_sub(used));
+
+        lines.push(Line::from(vec![
+            Span::styled(
+                if is_sel { " ❯ " } else { "   " },
+                Style::default().fg(theme.accent).bg(bg),
+            ),
+            Span::styled("●", Style::default().fg(p.accent).bg(bg)),
+            Span::styled("●", Style::default().fg(p.accent_secondary).bg(bg)),
+            Span::styled("●", Style::default().fg(p.info).bg(bg)),
+            Span::styled("●", Style::default().fg(p.warning).bg(bg)),
+            Span::styled("  ", Style::default().bg(bg)),
+            Span::styled(
+                name,
+                Style::default()
+                    .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ", Style::default().bg(bg)),
+            Span::styled(desc, Style::default().fg(theme.fg_muted).bg(bg)),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(vec![
+        Span::raw("   "),
+        Span::styled("Preview: ", Style::default().fg(theme.fg_dim)),
+        Span::styled("❯ ", Style::default().fg(theme.user_prompt)),
+        Span::styled("fn main() ", Style::default().fg(theme.code_fg).bg(theme.code_bg)),
+        Span::styled("+added ", Style::default().fg(theme.diff_add_fg).bg(theme.diff_add_bg)),
+        Span::styled("-removed", Style::default().fg(theme.diff_del_fg).bg(theme.diff_del_bg)),
+    ]));
+
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// 10. HelpModal tabbed: Slash Commands, Keybindings, CLI Flags, Providers.
+fn render_help_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &TuiState,
+    tab: HelpTab,
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 86, 98, 78, 28);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Help",
+        "tab/←/→ switch tab · ↑↓ scroll · esc close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 4 {
+        return;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(1)])
+        .split(inner);
+
+    let mut tab_spans = vec![Span::raw("  ")];
+    for (i, t) in HelpTab::ALL.iter().enumerate() {
+        if i > 0 {
+            tab_spans.push(Span::styled("  │  ", Style::default().fg(theme.rule)));
+        }
+        let st = if *t == tab {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::default().fg(theme.fg_muted)
+        };
+        tab_spans.push(Span::styled(t.label(), st));
+    }
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![Line::from(tab_spans), sep]), chunks[0]);
+
+    let w = chunks[1].width as usize;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    match tab {
+        HelpTab::SlashCommands => {
+            for cmd in &state.slash_commands {
+                let left = if cmd.args.is_empty() {
+                    cmd.command.clone()
+                } else {
+                    format!("{} {}", cmd.command, cmd.args)
+                };
+                lines.push(kv_line(&left, &cmd.description, 28, w, theme));
+            }
+        }
+        HelpTab::Keybindings => {
+            let keys = [
+                ("Enter", "Submit prompt or accept selection"),
+                ("Shift+Enter / Ctrl+J", "Insert newline in prompt"),
+                ("Shift+Tab", "Cycle permission mode"),
+                ("Tab", "Accept slash autocomplete"),
+                ("Up / Down", "History or popup navigation"),
+                ("PgUp / PgDn", "Scroll transcript"),
+                ("End / Home", "Jump to bottom / top"),
+                ("Ctrl+O", "Toggle focus mode"),
+                ("Ctrl+L", "Clear transcript screen"),
+                ("Ctrl+W", "Delete previous word"),
+                ("Ctrl+A / Ctrl+E", "Start / end of input"),
+                ("Esc", "Close modal, popup, or interrupt"),
+                ("Ctrl+C / Ctrl+D", "Quit (double Ctrl+C while busy)"),
+            ];
+            for (k, d) in keys {
+                lines.push(kv_line(k, d, 24, w, theme));
+            }
+        }
+        HelpTab::CliFlags => {
+            for item in &state.cli_flags_help {
+                lines.push(kv_line(&item.key, &item.value, 32, w, theme));
+            }
+        }
+        HelpTab::Providers => {
+            for item in &state.providers_help {
+                let (dot, col) = status_dot(item.status, theme);
+                lines.push(Line::from(vec![
+                    Span::styled(format!("  {dot} "), Style::default().fg(col)),
+                    Span::styled(
+                        pad_or_truncate(&item.key, 20),
+                        Style::default()
+                            .fg(theme.fg)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        truncate_chars(&item.value, w.saturating_sub(26)),
+                        Style::default().fg(theme.fg_muted),
+                    ),
+                ]));
+            }
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
+}
+
+/// 11. UsageModal showing tokens, cache read/write, cost USD, turns, and session ID.
+fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+    let rect = centered_modal_rect(area, 64, 68, 60, 17);
+    frame.render_widget(Clear, rect);
+    let block = modal_block("Usage & Cost", "esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let u = &state.usage;
+    let w = inner.width as usize;
+    let lines = vec![
+        Line::from(""),
+        kv_line("Session ID", &state.session_id, 22, w, theme),
+        kv_line("Model", &format!("{} ({})", state.model_name, state.provider_name), 22, w, theme),
+        kv_line("Effort", state.effort.as_str(), 22, w, theme),
+        Line::from(Span::styled(
+            format!("  {}", "─".repeat(w.saturating_sub(4))),
+            Style::default().fg(theme.rule),
+        )),
+        kv_line("Turns", &u.turn_count.to_string(), 22, w, theme),
+        kv_line("Input tokens", &format_tokens(u.input_tokens), 22, w, theme),
+        kv_line("Output tokens", &format_tokens(u.output_tokens), 22, w, theme),
+        kv_line("Cache read tokens", &format_tokens(u.cache_read_tokens), 22, w, theme),
+        kv_line("Cache write tokens", &format_tokens(u.cache_write_tokens), 22, w, theme),
+        kv_line("Total tokens", &format_tokens(u.total_tokens()), 22, w, theme),
+        kv_line(
+            "Estimated cost",
+            &format!("${:.4} USD", u.cost_usd),
+            22,
+            w,
+            theme,
+        ),
+        kv_line(
+            "Context window",
+            &format!(
+                "{} / {} ({}%)",
+                format_tokens(u.context_used),
+                format_tokens(u.context_limit),
+                u.context_percent()
+            ),
+            22,
+            w,
+            theme,
+        ),
+    ];
+
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// 12. Reusable ListInspectorModal for `/mcp`, `/hooks`, `/memory`, `/skills`,
+/// `/plugin`, `/tasks`, `/agents`, `/workflows`, `/providers`, `/status`, `/doctor`, `/changelog`.
+#[allow(clippy::too_many_arguments)]
+fn render_list_inspector(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    subtitle: Option<&str>,
+    items: &[crate::tui_v2::view_model::KeyValueItem],
+    filter: &str,
+    selected: usize,
+    scroll: usize,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let rect = centered_modal_rect(area, 82, 96, 76, 26);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(title, "type to filter · ↑↓ scroll · esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 3 {
+        return None;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(1)])
+        .split(inner);
+
+    let sub_hint = subtitle.unwrap_or("Filter items…");
+    let header_line = Line::from(vec![
+        Span::styled(" ⌕ ", Style::default().fg(theme.accent)),
+        if filter.is_empty() {
+            Span::styled(sub_hint.to_string(), Style::default().fg(theme.fg_dim))
+        } else {
+            Span::styled(filter.to_string(), Style::default().fg(theme.fg))
+        },
+    ]);
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![header_line, sep]), chunks[0]);
+
+    let q = filter.trim().to_ascii_lowercase();
+    let filtered: Vec<_> = items
+        .iter()
+        .filter(|it| {
+            q.is_empty()
+                || it.key.to_ascii_lowercase().contains(&q)
+                || it.value.to_ascii_lowercase().contains(&q)
+                || it
+                    .detail
+                    .as_deref()
+                    .is_some_and(|d| d.to_ascii_lowercase().contains(&q))
+        })
+        .collect();
+
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let w = chunks[1].width as usize;
+
+    if filtered.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No entries.",
+            Style::default().fg(theme.fg_muted),
+        )));
+    } else {
+        for (idx, it) in filtered.iter().enumerate() {
+            let is_sel = idx == selected;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let (dot, dot_col) = status_dot(it.status, theme);
+            let key_w = (w / 3).clamp(14, 30);
+            let key_col = pad_or_truncate(&it.key, key_w);
+            let val_max = w.saturating_sub(key_w + 6);
+            let val_col = truncate_chars(&it.value, val_max);
+            let used = 5 + key_col.chars().count() + val_col.chars().count();
+            let tail = " ".repeat(w.saturating_sub(used));
+
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default().fg(theme.accent).bg(bg),
+                ),
+                Span::styled(format!("{dot} "), Style::default().fg(dot_col).bg(bg)),
+                Span::styled(
+                    key_col,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(val_col, Style::default().fg(theme.fg_muted).bg(bg)),
+                Span::styled(tail, Style::default().bg(bg)),
+            ]));
+
+            if let Some(detail) = &it.detail {
+                let d_text = truncate_chars(detail, w.saturating_sub(7));
+                lines.push(Line::from(vec![
+                    Span::styled("     ", Style::default().bg(bg)),
+                    Span::styled(d_text, Style::default().fg(theme.fg_dim).bg(bg)),
+                ]));
+            }
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
+
+    let cursor_x = chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
+    Some((cursor_x, chunks[0].y))
+}
+
+/// 13. PermissionPromptModal for approving/denying tool calls with optional diff preview.
+fn render_permission_prompt(
+    frame: &mut Frame,
+    area: Rect,
+    prompt: &PermissionPromptState,
+    theme: &Theme,
+) {
+    let has_diff = !prompt.diff.is_empty();
+    let max_h = if has_diff { 24 } else { 13 };
+    let rect = centered_modal_rect(area, 82, 92, 68, max_h);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Permission Required",
+        "[y] Allow once  ·  [a] Allow always for session  ·  [n/Esc] Deny",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let mut lines: Vec<Line<'static>> = vec![
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("  Tool: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                prompt.tool_name.clone(),
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                prompt.summary.clone(),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+    ];
+
+    if has_diff {
+        let max_diff = inner.height.saturating_sub(9) as usize;
+        for dl in prompt.diff.iter().take(max_diff.max(1)) {
+            lines.push(styled_diff_line(dl, theme, "  "));
+        }
+        if prompt.diff.len() > max_diff && max_diff > 0 {
+            lines.push(Line::from(Span::styled(
+                format!("  … +{} more diff lines", prompt.diff.len() - max_diff),
+                Style::default().fg(theme.fg_dim),
+            )));
+        }
+        lines.push(Line::from(""));
+    }
+
+    let choices = [
+        ("[y]", "Allow once", theme.success),
+        ("[a]", "Allow always for session", theme.info),
+        ("[n]", "Deny", theme.error),
+    ];
+    let mut choice_spans = vec![Span::raw("  ")];
+    for (idx, (key, label, col)) in choices.iter().enumerate() {
+        let is_sel = idx == prompt.selected;
+        let style = if is_sel {
+            Style::default()
+                .fg(theme.selection_fg)
+                .bg(*col)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(*col)
+        };
+        choice_spans.push(Span::styled(format!(" {key} {label} "), style));
+        choice_spans.push(Span::raw("  "));
+    }
+    lines.push(Line::from(choice_spans));
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+/// 14. BtwOverlay floating quick side-question card anchored above the prompt bar.
+#[allow(clippy::too_many_arguments)]
+fn render_btw_overlay(
+    frame: &mut Frame,
+    convo_area: Rect,
+    hint_area: Rect,
+    question: &str,
+    answer: &str,
+    streaming: bool,
+    submitted: bool,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let w = hint_area.width.saturating_sub(4).clamp(28, 86);
+    let max_h = convo_area.height.clamp(5, 12);
+    let answer_lines = if answer.is_empty() {
+        0
+    } else {
+        answer.lines().count().min(6)
+    };
+    let h = (4 + answer_lines as u16).min(max_h).max(5);
+    let x = hint_area.x + 2;
+    let y = hint_area.y.saturating_sub(h);
+    let rect = Rect::new(x, y, w, h);
+
+    frame.render_widget(Clear, rect);
+    let title = if streaming {
+        " /btw · thinking… "
+    } else {
+        " /btw "
+    };
+    let footer = if submitted {
+        " enter ask again · esc dismiss "
+    } else {
+        " enter ask · esc cancel "
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme.accent_secondary))
+        .style(Style::default().bg(theme.modal_bg))
+        .title(Span::styled(
+            title,
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .title_bottom(Line::from(Span::styled(
+            footer,
+            Style::default().fg(theme.fg_dim),
+        )));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let mut lines = vec![Line::from(vec![
+        Span::styled("? ", Style::default().fg(theme.accent)),
+        if question.is_empty() {
+            Span::styled("Ask a quick side question…", Style::default().fg(theme.fg_dim))
+        } else {
+            Span::styled(question.to_string(), Style::default().fg(theme.fg))
+        },
+    ])];
+
+    if !answer.is_empty() || streaming {
+        lines.push(Line::from(Span::styled(
+            "─".repeat(inner.width as usize),
+            Style::default().fg(theme.rule),
+        )));
+        for l in answer.lines().take(6) {
+            lines.push(Line::from(Span::styled(
+                l.to_string(),
+                Style::default().fg(theme.fg_muted),
+            )));
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+
+    if !submitted {
+        let cx = inner.x + 2 + (question.chars().count() as u16).min(inner.width.saturating_sub(3));
+        Some((cx, inner.y))
+    } else {
+        None
+    }
+}
+
+fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {
+    let k_col = pad_or_truncate(key, key_w.min(total_w / 2));
+    let v_col = truncate_chars(value, total_w.saturating_sub(k_col.chars().count() + 4));
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            k_col,
+            Style::default()
+                .fg(theme.accent_secondary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(v_col, Style::default().fg(theme.fg)),
+    ])
+}
+
+fn status_dot(status: ItemStatus, theme: &Theme) -> (&'static str, ratatui::style::Color) {
+    match status {
+        ItemStatus::None => ("·", theme.fg_dim),
+        ItemStatus::Ok => ("●", theme.success),
+        ItemStatus::Inactive => ("○", theme.fg_dim),
+        ItemStatus::Warning => ("▲", theme.warning),
+        ItemStatus::Error => ("✕", theme.error),
+    }
+}
+
+fn on_off(b: bool) -> String {
+    if b { "on".to_string() } else { "off".to_string() }
+}
+
+fn format_tokens(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}

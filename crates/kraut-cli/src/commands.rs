@@ -1,0 +1,1450 @@
+use crate::cli::{
+    AuthCommands, AutoModeCommands, Cli, Commands, DaemonCommands, EngineCommands,
+    MarketplaceCommands, McpCommands, PluginCommands, ProviderCommands, SelfHostedRunnerCommands,
+};
+use kraut_config::{McpConfig, McpServerConfig, Settings, resolve_api_key};
+use kraut_core::session::{SessionStore, project_dir};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// Dispatch and execute any top-level CLI subcommand.
+pub async fn handle_subcommand(
+    cmd: &Commands,
+    cwd: &Path,
+    settings: &Settings,
+    loaded_paths: &[PathBuf],
+    cli: &Cli,
+) -> anyhow::Result<()> {
+    match cmd {
+        Commands::Doctor => cmd_doctor(cwd, settings, loaded_paths, cli),
+        Commands::Auth { command } => cmd_auth(command.as_ref(), settings),
+        Commands::Config { path } => cmd_config(settings, loaded_paths, *path),
+        Commands::Sessions { json } => cmd_sessions(cwd, *json),
+        Commands::Agents(args) => {
+            let mgr = kraut_core::BgManager::new();
+            let items = mgr.list();
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            if items.is_empty() {
+                let target_cwd = args.cwd.as_deref().unwrap_or(cwd);
+                println!("No background agents running. Saved sessions:");
+                return cmd_sessions(target_cwd, false);
+            }
+            for rec in items {
+                let name = rec.name.as_deref().unwrap_or("-");
+                println!(
+                    "{}  {:<8}  pid:{:<6}  {:<12}  {}  {}",
+                    rec.id,
+                    rec.status,
+                    rec.pid,
+                    name,
+                    rec.started_at.format("%Y-%m-%d %H:%M"),
+                    rec.prompt.chars().take(48).collect::<String>().replace('\n', " ")
+                );
+            }
+            Ok(())
+        }
+        Commands::Mcp { command } => cmd_mcp(command.as_ref(), cwd, cli),
+        Commands::AutoMode { command } => cmd_auto_mode(command, settings),
+        Commands::Usage { json } => {
+            let log = kraut_core::UsageLog::new();
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&log.summarize())?);
+            } else {
+                print!("{}", log.format_table());
+            }
+            Ok(())
+        }
+        Commands::Engine { command } => cmd_engine(command).await,
+        Commands::Purge {
+            path,
+            all,
+            dry_run,
+            interactive: _,
+            yes,
+        } => cmd_purge(cwd, path.as_deref(), *all, *dry_run, *yes),
+        Commands::Import {
+            source,
+            dry_run,
+            yes: _,
+        } => cmd_import(source.as_deref(), *dry_run),
+        Commands::Plugin { command } => cmd_plugin(command, cwd, settings),
+        Commands::Providers {
+            category,
+            json,
+            command,
+        } => match command {
+            Some(ProviderCommands::Info {
+                provider,
+                json: info_json,
+            }) => cmd_provider_info(cwd, settings, provider, *info_json || *json),
+            None => cmd_providers(cwd, settings, category.as_deref(), *json),
+        },
+        Commands::Models {
+            provider,
+            rankings,
+            refresh_pricing,
+            json,
+        } => {
+            if *refresh_pricing {
+                let cache = kraut_core::refresh_pricing_cache().await?;
+                println!(
+                    "Refreshed pricing cache: {} models saved to {}",
+                    cache.models.len(),
+                    kraut_core::pricing_cache_path().display()
+                );
+            }
+            if *rankings {
+                if *json {
+                    let rows: Vec<Value> = kraut_core::MODEL_RANKINGS
+                        .iter()
+                        .map(|r| {
+                            json!({
+                                "pattern": r.pattern,
+                                "name": r.display_name,
+                                "coding": r.coding,
+                                "reasoning": r.reasoning,
+                                "security": r.security,
+                                "speed": r.speed,
+                                "tier": r.tier,
+                                "strengthScore": r.strength_score(),
+                            })
+                        })
+                        .collect();
+                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                } else {
+                    print!("{}", kraut_core::format_rankings_table());
+                }
+                return Ok(());
+            }
+            cmd_models(cwd, settings, provider.as_deref(), *json)
+        }
+        Commands::Update => {
+            println!("Current version: v{}", env!("CARGO_PKG_VERSION"));
+            println!("To update: curl -fsSL https://krautcode.app/install.sh | sh");
+            Ok(())
+        }
+        Commands::SetupToken => {
+            println!(
+                "Long-lived OAuth tokens require a Claude subscription via the official Claude Code CLI.\n\
+                 In Kraut Code, set ANTHROPIC_API_KEY (or another provider key) or write your key to ~/.config/kraut/key."
+            );
+            Ok(())
+        }
+        Commands::AcceptProgram { path } => {
+            match path {
+                Some(p) => println!(
+                    "Kraut Code does not maintain a program-approval ledger yet (requested: {}).",
+                    p.display()
+                ),
+                None => println!("No moved or newly installed program changes tracked."),
+            }
+            Ok(())
+        }
+        Commands::Attach { id } => {
+            let mgr = kraut_core::BgManager::new();
+            let Some(rec) = mgr.find(id) else {
+                anyhow::bail!("No background agent matching '{id}' (run `kraut agents` to list).");
+            };
+            println!(
+                "Agent {} ({}, session {}). Recent output:\n{}",
+                rec.id,
+                rec.status,
+                rec.session_id,
+                mgr.read_logs(&rec.id, 40).unwrap_or_default()
+            );
+            println!("To continue interactively: kraut --resume={}", rec.session_id);
+            Ok(())
+        }
+        Commands::Logs { id } => {
+            let mgr = kraut_core::BgManager::new();
+            let output = mgr.read_logs(id, 100)?;
+            print!("{output}");
+            Ok(())
+        }
+        Commands::Respawn { id, all } => {
+            let mgr = kraut_core::BgManager::new();
+            let exe = std::env::current_exe()?;
+            let targets: Vec<_> = if *all {
+                mgr.list()
+            } else if let Some(target_id) = id {
+                mgr.find(target_id).into_iter().collect()
+            } else {
+                anyhow::bail!("Specify an agent ID or pass --all.");
+            };
+            if targets.is_empty() {
+                println!("No matching background agents found.");
+                return Ok(());
+            }
+            for rec in targets {
+                if rec.status == kraut_core::BgStatus::Running {
+                    let _ = mgr.stop(&rec.id);
+                }
+                let args = vec![
+                    "--print".into(),
+                    "--output-format".into(),
+                    "stream-json".into(),
+                    format!("--resume={}", rec.session_id),
+                    rec.prompt.clone(),
+                ];
+                let new_rec = mgr.spawn(
+                    &exe,
+                    &args,
+                    &rec.cwd,
+                    &rec.session_id,
+                    rec.name.as_deref(),
+                    &rec.prompt,
+                    rec.model.as_deref(),
+                    rec.worktree.as_deref(),
+                )?;
+                println!("Respawned {} -> {} (pid {})", rec.id, new_rec.id, new_rec.pid);
+            }
+            Ok(())
+        }
+        Commands::Rm { id, .. } => {
+            let mgr = kraut_core::BgManager::new();
+            let rec = mgr.remove(id, false)?;
+            if let Some(wt) = &rec.worktree {
+                match kraut_core::remove_worktree(wt, false) {
+                    Ok(()) => println!("Removed worktree {}", wt.display()),
+                    Err(e) => eprintln!("Warning: kept worktree {}: {e}", wt.display()),
+                }
+            }
+            println!(
+                "Removed background agent {} (conversation kept: kraut --resume={})",
+                rec.id, rec.session_id
+            );
+            Ok(())
+        }
+        Commands::Stop { id } => {
+            let mgr = kraut_core::BgManager::new();
+            let rec = mgr.stop(id)?;
+            println!("Stopped background agent {} (pid {})", rec.id, rec.pid);
+            Ok(())
+        }
+        Commands::Install { target, force: _ } => {
+            let ver = target.as_deref().unwrap_or("latest");
+            println!(
+                "Current version: v{}\n\
+                 To install Kraut Code ({ver}): curl -fsSL https://krautcode.app/install.sh | sh",
+                env!("CARGO_PKG_VERSION")
+            );
+            Ok(())
+        }
+        Commands::Ultrareview { target, .. } => {
+            println!(
+                "`ultrareview` is an Anthropic-hosted cloud multi-agent review feature and is not available in Kraut Code{}.",
+                target
+                    .as_deref()
+                    .map(|t| format!(" (target: {t})"))
+                    .unwrap_or_default()
+            );
+            Ok(())
+        }
+        Commands::Gateway { check, config } => {
+            println!(
+                "`gateway` is an Anthropic enterprise auth/telemetry gateway and is not implemented in Kraut Code (checks: {check:?}, config: {config:?})."
+            );
+            Ok(())
+        }
+        Commands::RemoteControl(_) => {
+            println!(
+                "`remote-control` is an Anthropic-hosted cloud feature (claude.ai/code) and is not available in Kraut Code."
+            );
+            Ok(())
+        }
+        Commands::Daemon { command, .. } => {
+            match command.as_ref() {
+                Some(DaemonCommands::Status) => {
+                    println!("Kraut Code daemon is not running (on-demand daemon not yet implemented).");
+                }
+                _ => {
+                    println!(
+                        "The background supervisor `daemon` command is not yet implemented in Kraut Code."
+                    );
+                }
+            }
+            Ok(())
+        }
+        Commands::SelfHostedRunner(args) => {
+            let sub = match args.command.as_ref() {
+                Some(SelfHostedRunnerCommands::Setup { .. }) => "setup",
+                Some(SelfHostedRunnerCommands::Doctor { .. }) => "doctor",
+                Some(SelfHostedRunnerCommands::Orchestrator { .. }) => "orchestrator",
+                Some(SelfHostedRunnerCommands::DecodeToken { .. }) => "decode-token",
+                None => "runner",
+            };
+            println!(
+                "`self-hosted-runner {sub}` is an Anthropic-hosted cloud runner feature and is not available in Kraut Code."
+            );
+            Ok(())
+        }
+        Commands::Project { .. } => {
+            println!("`kraut project purge` is now `kraut purge`.");
+            Ok(())
+        }
+    }
+}
+
+fn known_providers() -> Vec<(&'static str, &'static [&'static str], &'static str)> {
+    vec![
+        (
+            "anthropic",
+            &["KRAUT_API_KEY", "ANTHROPIC_API_KEY"],
+            "https://api.anthropic.com",
+        ),
+        ("openai", &["OPENAI_API_KEY"], "https://api.openai.com/v1"),
+        (
+            "openrouter",
+            &["OPENROUTER_API_KEY"],
+            "https://openrouter.ai/api/v1",
+        ),
+        (
+            "google",
+            &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        ),
+        (
+            "groq",
+            &["GROQ_API_KEY"],
+            "https://api.groq.com/openai/v1",
+        ),
+        ("xai", &["XAI_API_KEY"], "https://api.x.ai/v1"),
+        (
+            "deepseek",
+            &["DEEPSEEK_API_KEY"],
+            "https://api.deepseek.com/v1",
+        ),
+        (
+            "mistral",
+            &["MISTRAL_API_KEY"],
+            "https://api.mistral.ai/v1",
+        ),
+        ("ollama", &["OLLAMA_HOST"], "http://localhost:11434/v1"),
+    ]
+}
+
+fn detect_env_var(names: &[&str], settings: &Settings) -> Option<String> {
+    for name in names {
+        if let Ok(v) = std::env::var(name)
+            && !v.trim().is_empty()
+        {
+            return Some((*name).to_string());
+        }
+        if let Some(v) = settings.env.get(*name)
+            && !v.trim().is_empty()
+        {
+            return Some(format!("settings.env.{name}"));
+        }
+    }
+    None
+}
+
+fn mask_key_prefix(key: &str) -> String {
+    let prefix: String = key.chars().take(7).collect();
+    format!("{prefix}...")
+}
+
+fn cmd_doctor(
+    cwd: &Path,
+    settings: &Settings,
+    loaded_paths: &[PathBuf],
+    cli: &Cli,
+) -> anyhow::Result<()> {
+    println!("Kraut Code v{}", env!("CARGO_PKG_VERSION"));
+    println!("Website: https://krautcode.app");
+    println!(
+        "Platform: {}-{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    println!("CWD: {}", cwd.display());
+    println!("Settings loaded ({}):", loaded_paths.len());
+    for p in loaded_paths {
+        println!("  ✓ {}", p.display());
+    }
+    if let Some(home) = dirs::home_dir() {
+        for dir in [".claude", ".kraut"] {
+            let p = home.join(dir);
+            let status = if p.is_dir() { "✓" } else { "·" };
+            println!("Config dir {status} {}", p.display());
+        }
+    }
+    match resolve_api_key(settings) {
+        Ok(k) => println!("Auth (Anthropic): ✓ configured ({})", mask_key_prefix(&k)),
+        Err(e) => println!("Auth (Anthropic): ✗ {e}"),
+    }
+    let detected_providers: Vec<&str> = known_providers()
+        .into_iter()
+        .filter_map(|(name, vars, _)| {
+            detect_env_var(vars, settings).map(|_| name)
+        })
+        .collect();
+    if !detected_providers.is_empty() {
+        println!("Detected provider env vars: {}", detected_providers.join(", "));
+    }
+    let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
+    println!("MCP servers configured: {}", mcp.mcp_servers.len());
+    let sessions = SessionStore::list_for_cwd(cwd);
+    println!("Sessions for this directory: {}", sessions.len());
+    Ok(())
+}
+
+fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Result<()> {
+    match command {
+        None | Some(AuthCommands::Status { .. }) => {
+            let text_mode = matches!(
+                command,
+                Some(AuthCommands::Status { text: true, .. })
+            );
+            let anthropic_ok = resolve_api_key(settings);
+            let mut providers = serde_json::Map::new();
+            for (name, vars, _) in known_providers() {
+                let source = if name == "anthropic" {
+                    if let Some(s) = detect_env_var(vars, settings) {
+                        Some(s)
+                    } else if anthropic_ok.is_ok() {
+                        Some("keyfile_or_helper".to_string())
+                    } else {
+                        None
+                    }
+                } else {
+                    detect_env_var(vars, settings)
+                };
+                providers.insert(
+                    name.to_string(),
+                    json!({
+                        "configured": source.is_some(),
+                        "source": source,
+                    }),
+                );
+            }
+            if text_mode {
+                match &anthropic_ok {
+                    Ok(k) => println!("Authenticated (Anthropic key starts with {})", mask_key_prefix(k)),
+                    Err(e) => println!("Anthropic not authenticated: {e}"),
+                }
+                for (name, vars, _) in known_providers() {
+                    if name == "anthropic" {
+                        continue;
+                    }
+                    if let Some(src) = detect_env_var(vars, settings) {
+                        println!("Provider {name}: configured via {src}");
+                    }
+                }
+                if anthropic_ok.is_err() {
+                    std::process::exit(1);
+                }
+            } else {
+                let payload = json!({
+                    "loggedIn": anthropic_ok.is_ok(),
+                    "authMethod": if anthropic_ok.is_ok() { "api_key" } else { "none" },
+                    "apiProvider": "anthropic",
+                    "providers": providers,
+                });
+                println!("{}", serde_json::to_string_pretty(&payload)?);
+                if anthropic_ok.is_err() {
+                    std::process::exit(1);
+                }
+            }
+            Ok(())
+        }
+        Some(AuthCommands::Login {
+            provider,
+            key,
+            claudeai,
+            console,
+            email: _,
+            sso,
+        }) => {
+            let canonical = kraut_config::canonical_provider_id(provider);
+            if let Some(k) = key {
+                kraut_config::set_api_key(&canonical, k).map_err(anyhow::Error::msg)?;
+                println!("Stored API key for '{canonical}' in OS keyring (service: kraut-code).");
+                return Ok(());
+            }
+            if *claudeai || *sso {
+                println!(
+                    "Browser OAuth / Claude subscription login is managed by the official Claude Code CLI.\n\
+                     In Kraut Code, store an API key in your OS keyring with:"
+                );
+            } else if *console {
+                println!("Store your Anthropic Console API key in your OS keyring:");
+            } else {
+                println!("Store an API key for '{canonical}' in your OS keyring:");
+            }
+            println!("  kraut auth login --provider {canonical} --key <YOUR_KEY>");
+            println!("  • Or export ANTHROPIC_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY / GEMINI_API_KEY");
+            println!("  • Or save to ~/.config/kraut/key");
+            Ok(())
+        }
+        Some(AuthCommands::Logout { provider }) => {
+            let canonical = kraut_config::canonical_provider_id(provider);
+            kraut_config::delete_api_key(&canonical).map_err(anyhow::Error::msg)?;
+            println!("Removed stored API key for '{canonical}' from OS keyring.");
+            if canonical == "anthropic"
+                && let Some(home) = dirs::home_dir()
+            {
+                let key_path = home.join(".config/kraut/key");
+                if key_path.is_file() {
+                    std::fs::remove_file(&key_path)?;
+                    println!("Removed {}", key_path.display());
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_config(settings: &Settings, loaded_paths: &[PathBuf], only_paths: bool) -> anyhow::Result<()> {
+    if only_paths {
+        for p in loaded_paths {
+            println!("{}", p.display());
+        }
+    } else {
+        println!("{}", serde_json::to_string_pretty(settings)?);
+    }
+    Ok(())
+}
+
+fn cmd_sessions(cwd: &Path, as_json: bool) -> anyhow::Result<()> {
+    let sessions = SessionStore::list_for_cwd(cwd);
+    if as_json {
+        let items: Vec<Value> = sessions
+            .iter()
+            .map(|s| {
+                json!({
+                    "sessionId": s.session_id,
+                    "path": s.path,
+                    "updated": s.updated,
+                    "messageCount": s.message_count,
+                    "preview": s.preview,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+    if sessions.is_empty() {
+        println!("No sessions found for {}", cwd.display());
+    } else {
+        for s in sessions {
+            let short = &s.session_id[..s.session_id.len().min(8)];
+            println!(
+                "{short}  {:>4} msgs  {}  {}",
+                s.message_count,
+                s.updated.format("%Y-%m-%d %H:%M"),
+                s.preview
+            );
+        }
+    }
+    Ok(())
+}
+
+fn mcp_scope_path(cwd: &Path, scope: Option<&str>) -> anyhow::Result<PathBuf> {
+    match scope.unwrap_or("local") {
+        "user" => dirs::home_dir()
+            .map(|h| h.join(".claude.json"))
+            .ok_or_else(|| anyhow::anyhow!("cannot resolve home directory")),
+        "project" => Ok(cwd.join(".mcp.json")),
+        "local" => Ok(cwd.join(".claude").join("mcp.json")),
+        other => anyhow::bail!("invalid scope '{other}' (expected: local, user, project)"),
+    }
+}
+
+fn read_json_object(path: &Path) -> anyhow::Result<serde_json::Map<String, Value>> {
+    if !path.is_file() {
+        return Ok(serde_json::Map::new());
+    }
+    let text = std::fs::read_to_string(path)?;
+    let val: Value = serde_json::from_str(&text)?;
+    Ok(val.as_object().cloned().unwrap_or_default())
+}
+
+fn write_json_object(path: &Path, obj: &serde_json::Map<String, Value>) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let text = serde_json::to_string_pretty(&Value::Object(obj.clone()))?;
+    std::fs::write(path, format!("{text}\n"))?;
+    Ok(())
+}
+
+fn upsert_mcp_server(path: &Path, name: &str, cfg: &McpServerConfig) -> anyhow::Result<()> {
+    let mut root = read_json_object(path)?;
+    let servers = root
+        .entry("mcpServers".to_string())
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    let Some(map) = servers.as_object_mut() else {
+        anyhow::bail!("{}: 'mcpServers' is not a JSON object", path.display());
+    };
+    map.insert(name.to_string(), serde_json::to_value(cfg)?);
+    write_json_object(path, &root)
+}
+
+fn remove_mcp_server(path: &Path, name: &str) -> anyhow::Result<bool> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let mut root = read_json_object(path)?;
+    let removed = root
+        .get_mut("mcpServers")
+        .and_then(Value::as_object_mut)
+        .and_then(|m| m.remove(name))
+        .is_some();
+    if removed {
+        write_json_object(path, &root)?;
+    }
+    Ok(removed)
+}
+
+fn parse_kv_pairs(items: &[String], sep: char) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut map = BTreeMap::new();
+    for item in items {
+        let Some((k, v)) = item.split_once(sep) else {
+            anyhow::bail!("invalid entry '{item}' (expected key{sep}value)");
+        };
+        map.insert(k.trim().to_string(), v.trim().to_string());
+    }
+    Ok(map)
+}
+
+fn cmd_mcp(command: Option<&McpCommands>, cwd: &Path, cli: &Cli) -> anyhow::Result<()> {
+    match command {
+        None | Some(McpCommands::List) => {
+            let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
+            if mcp.mcp_servers.is_empty() {
+                println!("No MCP servers configured.");
+                return Ok(());
+            }
+            for (name, cfg) in &mcp.mcp_servers {
+                match cfg {
+                    McpServerConfig::Stdio { command, args, .. } => {
+                        let cmdline = if args.is_empty() {
+                            command.clone()
+                        } else {
+                            format!("{command} {}", args.join(" "))
+                        };
+                        println!("{name}: stdio  {cmdline}");
+                    }
+                    McpServerConfig::Http { transport, url, .. } => {
+                        println!("{name}: {transport}  {url}");
+                    }
+                }
+            }
+            Ok(())
+        }
+        Some(McpCommands::Get { name }) => {
+            let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
+            match mcp.mcp_servers.get(name) {
+                Some(cfg) => {
+                    println!("{}", serde_json::to_string_pretty(cfg)?);
+                    Ok(())
+                }
+                None => anyhow::bail!("MCP server '{name}' not found"),
+            }
+        }
+        Some(McpCommands::Add {
+            scope,
+            transport,
+            env,
+            header,
+            name,
+            command_or_url,
+            args,
+            web,
+            ..
+        }) => {
+            if *web {
+                anyhow::bail!("`--web` claude.ai connectors require the official Claude Code CLI");
+            }
+            let kind = transport.as_deref().unwrap_or("stdio");
+            let server_cfg = match kind {
+                "stdio" => McpServerConfig::Stdio {
+                    command: command_or_url.clone(),
+                    args: args.clone(),
+                    env: parse_kv_pairs(env, '=')?,
+                },
+                "http" | "sse" => McpServerConfig::Http {
+                    transport: kind.to_string(),
+                    url: command_or_url.clone(),
+                    headers: parse_kv_pairs(header, ':')?,
+                },
+                other => anyhow::bail!(
+                    "unsupported transport '{other}' (expected: stdio, http, sse)"
+                ),
+            };
+            let path = mcp_scope_path(cwd, scope.as_deref())?;
+            upsert_mcp_server(&path, name, &server_cfg)?;
+            println!("Added MCP server '{name}' ({kind}) to {}", path.display());
+            Ok(())
+        }
+        Some(McpCommands::AddJson {
+            scope, name, json, ..
+        }) => {
+            let raw = if json == "-" {
+                let mut buf = String::new();
+                std::io::stdin().read_to_string(&mut buf)?;
+                buf
+            } else {
+                json.clone()
+            };
+            let server_cfg: McpServerConfig = serde_json::from_str(&raw)?;
+            let path = mcp_scope_path(cwd, scope.as_deref())?;
+            upsert_mcp_server(&path, name, &server_cfg)?;
+            println!("Added MCP server '{name}' to {}", path.display());
+            Ok(())
+        }
+        Some(McpCommands::AddFromClaudeDesktop { scope }) => {
+            let Some(home) = dirs::home_dir() else {
+                anyhow::bail!("cannot resolve home directory");
+            };
+            let desktop_cfg = home
+                .join("Library/Application Support/Claude/claude_desktop_config.json");
+            if !desktop_cfg.is_file() {
+                anyhow::bail!(
+                    "Claude Desktop config not found at {}",
+                    desktop_cfg.display()
+                );
+            }
+            let cfg: McpConfig = serde_json::from_str(&std::fs::read_to_string(&desktop_cfg)?)?;
+            let target = mcp_scope_path(cwd, scope.as_deref())?;
+            let mut count = 0usize;
+            for (name, server) in &cfg.mcp_servers {
+                upsert_mcp_server(&target, name, server)?;
+                count += 1;
+            }
+            println!(
+                "Imported {count} MCP server(s) from Claude Desktop into {}",
+                target.display()
+            );
+            Ok(())
+        }
+        Some(McpCommands::Remove { name, scope }) => {
+            let candidates: Vec<PathBuf> = match scope.as_deref() {
+                Some(s) => vec![mcp_scope_path(cwd, Some(s))?],
+                None => vec![
+                    mcp_scope_path(cwd, Some("local"))?,
+                    mcp_scope_path(cwd, Some("project"))?,
+                    mcp_scope_path(cwd, Some("user"))?,
+                ],
+            };
+            let mut removed_any = false;
+            for path in candidates {
+                if remove_mcp_server(&path, name)? {
+                    println!("Removed MCP server '{name}' from {}", path.display());
+                    removed_any = true;
+                    if scope.is_some() {
+                        break;
+                    }
+                }
+            }
+            if !removed_any {
+                anyhow::bail!("MCP server '{name}' not found");
+            }
+            Ok(())
+        }
+        Some(McpCommands::ResetProjectChoices) => {
+            let local_settings = cwd.join(".claude").join("settings.local.json");
+            if local_settings.is_file() {
+                let mut obj = read_json_object(&local_settings)?;
+                let mut changed = false;
+                for key in [
+                    "enabledMcpjsonServers",
+                    "disabledMcpjsonServers",
+                    "enableAllProjectMcpServers",
+                ] {
+                    if obj.remove(key).is_some() {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    write_json_object(&local_settings, &obj)?;
+                    println!("Reset project MCP choices in {}", local_settings.display());
+                    return Ok(());
+                }
+            }
+            println!("No project MCP server choices found to reset.");
+            Ok(())
+        }
+        Some(McpCommands::Login { name, .. }) => {
+            println!("MCP OAuth login is not yet implemented in Kraut Code (server: {name}).");
+            Ok(())
+        }
+        Some(McpCommands::Logout { name }) => {
+            println!("MCP OAuth logout is not yet implemented in Kraut Code (server: {name}).");
+            Ok(())
+        }
+        Some(McpCommands::Serve { .. }) => {
+            println!("`kraut mcp serve` is not yet implemented in Kraut Code.");
+            Ok(())
+        }
+    }
+}
+
+fn default_auto_mode() -> Value {
+    json!({
+        "environment": [],
+        "allow": [
+            "Read-only file inspection",
+            "Running project tests and type checks"
+        ],
+        "soft_deny": [
+            "Modifying files outside the working directory",
+            "Installing global packages"
+        ],
+        "hard_deny": [
+            "Destructive filesystem commands (e.g. rm -rf /)",
+            "Reading or exfiltrating credentials and private keys"
+        ]
+    })
+}
+
+fn cmd_auto_mode(command: &AutoModeCommands, settings: &Settings) -> anyhow::Result<()> {
+    match command {
+        AutoModeCommands::Config => {
+            let cfg = settings
+                .extra
+                .get("autoMode")
+                .cloned()
+                .unwrap_or_else(default_auto_mode);
+            println!("{}", serde_json::to_string_pretty(&cfg)?);
+            Ok(())
+        }
+        AutoModeCommands::Defaults { label } => {
+            let mut defaults = default_auto_mode();
+            if let Some(prefix) = label.as_deref() {
+                let p = prefix.to_ascii_lowercase();
+                if let Some(obj) = defaults.as_object_mut() {
+                    for (_, val) in obj.iter_mut() {
+                        if let Some(arr) = val.as_array_mut() {
+                            arr.retain(|item| {
+                                item.as_str()
+                                    .is_some_and(|s| s.to_ascii_lowercase().starts_with(&p))
+                            });
+                        }
+                    }
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&defaults)?);
+            Ok(())
+        }
+        AutoModeCommands::Critique { .. } => {
+            println!(
+                "AI critique of auto mode rules requires an active session; run `kraut` and ask it to review your autoMode config."
+            );
+            Ok(())
+        }
+        AutoModeCommands::Reset { yes } => {
+            let Some(home) = dirs::home_dir() else {
+                anyhow::bail!("cannot resolve home directory");
+            };
+            let candidates = [
+                home.join(".kraut").join("settings.json"),
+                home.join(".claude").join("settings.json"),
+            ];
+            let mut found = Vec::new();
+            for p in &candidates {
+                if p.is_file() {
+                    let obj = read_json_object(p)?;
+                    if obj.contains_key("autoMode") {
+                        found.push(p.clone());
+                    }
+                }
+            }
+            if found.is_empty() {
+                println!("No custom autoMode configuration found in user settings.");
+                return Ok(());
+            }
+            if !yes {
+                println!("Pass --yes to remove `autoMode` from:");
+                for p in &found {
+                    println!("  {}", p.display());
+                }
+                return Ok(());
+            }
+            for p in found {
+                let mut obj = read_json_object(&p)?;
+                obj.remove("autoMode");
+                write_json_object(&p, &obj)?;
+                println!("Removed autoMode from {}", p.display());
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_purge(
+    cwd: &Path,
+    path: Option<&Path>,
+    all: bool,
+    dry_run: bool,
+    yes: bool,
+) -> anyhow::Result<()> {
+    if all && path.is_some() {
+        anyhow::bail!("--all cannot be used together with [path]");
+    }
+    let targets: Vec<PathBuf> = if all {
+        let Some(home) = dirs::home_dir() else {
+            anyhow::bail!("cannot resolve home directory");
+        };
+        let projects = home.join(".claude").join("projects");
+        if projects.exists() {
+            vec![projects]
+        } else {
+            Vec::new()
+        }
+    } else {
+        let dir = project_dir(path.unwrap_or(cwd));
+        if dir.exists() { vec![dir] } else { Vec::new() }
+    };
+
+    if targets.is_empty() {
+        println!("Nothing to purge.");
+        return Ok(());
+    }
+
+    for dir in &targets {
+        if dry_run {
+            println!("Would delete {}", dir.display());
+        } else if !yes && path.is_some() {
+            println!("Would delete {} (re-run with --yes to confirm)", dir.display());
+        } else {
+            std::fs::remove_dir_all(dir)?;
+            println!("Deleted {}", dir.display());
+        }
+    }
+    Ok(())
+}
+
+fn cmd_import(source: Option<&str>, dry_run: bool) -> anyhow::Result<()> {
+    let Some(home) = dirs::home_dir() else {
+        anyhow::bail!("cannot resolve home directory");
+    };
+    let sources: Vec<(&str, PathBuf)> = vec![
+        ("codex", home.join(".codex")),
+        ("gemini", home.join(".gemini")),
+        ("cursor", home.join(".cursor")),
+        ("opencode", home.join(".config").join("opencode")),
+        ("claude", home.join(".claude")),
+    ];
+    let filtered: Vec<(&str, PathBuf)> = match source {
+        Some(s) => {
+            let lower = s.to_ascii_lowercase();
+            let matches: Vec<_> = sources
+                .into_iter()
+                .filter(|(name, _)| *name == lower)
+                .collect();
+            if matches.is_empty() {
+                anyhow::bail!(
+                    "unknown import source '{s}' (supported: codex, gemini, cursor, opencode, claude)"
+                );
+            }
+            matches
+        }
+        None => sources,
+    };
+
+    let prefix = if dry_run { "[dry-run] " } else { "" };
+    println!("{prefix}Detected agent configurations:");
+    let mut found_any = false;
+    for (name, path) in filtered {
+        if path.exists() {
+            found_any = true;
+            println!("  ✓ {name}: {}", path.display());
+        } else {
+            println!("  · {name}: not found ({})", path.display());
+        }
+    }
+    if found_any {
+        println!(
+            "Note: Kraut Code natively reads ~/.claude/settings.json, ~/.claude.json, CLAUDE.md, and AGENTS.md.\n\
+             Automated migration from Codex/Gemini/Cursor/OpenCode is planned."
+        );
+    }
+    Ok(())
+}
+
+fn cmd_plugin(command: &PluginCommands, _cwd: &Path, settings: &Settings) -> anyhow::Result<()> {
+    match command {
+        PluginCommands::List { json, .. } => {
+            let mut entries: Vec<Value> = Vec::new();
+            for (name, enabled) in &settings.enabled_plugins {
+                entries.push(json!({
+                    "name": name,
+                    "enabled": enabled,
+                    "source": "settings.enabledPlugins",
+                }));
+            }
+            if let Some(home) = dirs::home_dir() {
+                for rel in [".claude/plugins", ".claude/skills", ".kraut/plugins"] {
+                    let dir = home.join(rel);
+                    if let Ok(rd) = std::fs::read_dir(&dir) {
+                        for entry in rd.flatten() {
+                            let p = entry.path();
+                            if p.is_dir() {
+                                let name = entry.file_name().to_string_lossy().to_string();
+                                entries.push(json!({
+                                    "name": name,
+                                    "path": p,
+                                    "source": rel,
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else if entries.is_empty() {
+                println!("No plugins found.");
+            } else {
+                for e in entries {
+                    let name = e["name"].as_str().unwrap_or("?");
+                    let src = e["source"].as_str().unwrap_or("?");
+                    println!("{name}  ({src})");
+                }
+            }
+            Ok(())
+        }
+        PluginCommands::Validate { path, json, .. } => {
+            let mut ok = path.exists();
+            let mut errors: Vec<String> = Vec::new();
+            if !ok {
+                errors.push(format!("path does not exist: {}", path.display()));
+            } else if path.is_file() {
+                match std::fs::read_to_string(path)
+                    .and_then(|t| serde_json::from_str::<Value>(&t).map_err(Into::into))
+                {
+                    Ok(_) => {}
+                    Err(e) => {
+                        ok = false;
+                        errors.push(format!("invalid JSON: {e}"));
+                    }
+                }
+            } else {
+                for candidate in [
+                    path.join(".claude-plugin/plugin.json"),
+                    path.join("plugin.json"),
+                    path.join(".claude-plugin/marketplace.json"),
+                    path.join("marketplace.json"),
+                ] {
+                    if candidate.is_file()
+                        && let Err(e) = std::fs::read_to_string(&candidate)
+                            .and_then(|t| serde_json::from_str::<Value>(&t).map_err(Into::into))
+                    {
+                        ok = false;
+                        errors.push(format!("{}: invalid JSON: {e}", candidate.display()));
+                    }
+                }
+            }
+            if *json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "valid": ok,
+                        "path": path,
+                        "errors": errors,
+                    }))?
+                );
+            } else if ok {
+                println!("Valid: {}", path.display());
+            } else {
+                for err in &errors {
+                    eprintln!("error: {err}");
+                }
+            }
+            if !ok {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
+        PluginCommands::Marketplace { command } => match command {
+            MarketplaceCommands::List { json } => {
+                let mut val = json!({});
+                if let Some(home) = dirs::home_dir() {
+                    let p = home.join(".claude/plugins/known_marketplaces.json");
+                    if p.is_file()
+                        && let Ok(text) = std::fs::read_to_string(&p)
+                        && let Ok(parsed) = serde_json::from_str::<Value>(&text)
+                    {
+                        val = parsed;
+                    }
+                }
+                if *json {
+                    println!("{}", serde_json::to_string_pretty(&val)?);
+                } else if val.as_object().is_some_and(|m| m.is_empty()) {
+                    println!("No marketplaces configured.");
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&val)?);
+                }
+                Ok(())
+            }
+            MarketplaceCommands::Add { source, .. } => {
+                println!("Plugin marketplace management is not yet implemented in Kraut Code (source: {source}).");
+                Ok(())
+            }
+            MarketplaceCommands::Remove { name, .. } => {
+                println!("Plugin marketplace management is not yet implemented in Kraut Code (name: {name}).");
+                Ok(())
+            }
+            MarketplaceCommands::Update { .. } => {
+                println!("Plugin marketplace updates are not yet implemented in Kraut Code.");
+                Ok(())
+            }
+        },
+        _ => {
+            println!("This `plugin` subcommand is not yet implemented in Kraut Code. Try `kraut plugin list` or `kraut plugin validate <path>`.");
+            Ok(())
+        }
+    }
+}
+
+fn cmd_providers(
+    cwd: &Path,
+    settings: &Settings,
+    category_filter: Option<&str>,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let filter_cat = match category_filter {
+        Some(s) => Some(
+            s.parse::<kraut_config::ProviderCategory>()
+                .map_err(anyhow::Error::msg)?,
+        ),
+        None => None,
+    };
+
+    let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
+    let providers = registry.list_providers();
+    let entries: Vec<_> = providers
+        .into_iter()
+        .filter(|p| {
+            let meta = kraut_config::provider_meta(&p.id);
+            filter_cat.is_none_or(|c| meta.category == c)
+        })
+        .collect();
+
+    if as_json {
+        let items: Vec<Value> = entries
+            .iter()
+            .map(|p| {
+                let meta = kraut_config::provider_meta(&p.id);
+                let desc = kraut_config::builtin_provider(&p.id);
+                let custom = registry.providers_file().get(&p.id);
+                let auth_src = kraut_config::describe_auth_source(desc, custom, settings);
+                json!({
+                    "id": p.id,
+                    "name": p.display_name,
+                    "category": meta.category.as_str(),
+                    "privacy": meta.privacy,
+                    "aliases": meta.aliases,
+                    "docsUrl": meta.docs_url,
+                    "notes": meta.notes,
+                    "configured": p.configured,
+                    "authSource": auth_src,
+                    "custom": p.is_custom,
+                    "envVars": p.env_vars,
+                    "baseUrl": p.base_url,
+                    "sampleModels": p.models,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+
+    println!("Kraut Code Providers  (use `--model <prefix>:<model>` or `kraut providers info <id>`)\n");
+    for cat in [
+        kraut_config::ProviderCategory::Frontier,
+        kraut_config::ProviderCategory::Local,
+        kraut_config::ProviderCategory::Private,
+        kraut_config::ProviderCategory::Cloud,
+    ] {
+        if filter_cat.is_some_and(|c| c != cat) {
+            continue;
+        }
+        let group: Vec<_> = entries
+            .iter()
+            .filter(|p| kraut_config::provider_meta(&p.id).category == cat)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        println!("{} ({})", cat.heading(), cat.as_str());
+        for p in group {
+            let meta = kraut_config::provider_meta(&p.id);
+            let desc = kraut_config::builtin_provider(&p.id);
+            let custom = registry.providers_file().get(&p.id);
+            let auth_src = kraut_config::describe_auth_source(desc, custom, settings);
+            let mark = if p.configured { "✓" } else { "·" };
+            let status = match auth_src.as_deref() {
+                Some(src) => format!("[{src}]"),
+                None if !p.env_vars.is_empty() => format!("(set {})", p.env_vars[0]),
+                None => "(unconfigured)".to_string(),
+            };
+            let prefix = meta.aliases.first().copied().unwrap_or(&p.id);
+            println!(
+                "  {mark} {:<12} {:<22} {:<18} {}",
+                format!("{prefix}:"),
+                p.display_name,
+                meta.privacy,
+                status
+            );
+        }
+        println!();
+    }
+    println!("Tips:");
+    println!("  • Details & examples:  kraut providers info venice");
+    println!("  • Store key securely:  kraut auth login --provider <id> --key <KEY>");
+    println!("  • Filter private/EU:   kraut providers --category private");
+    println!("  • Custom endpoints:    ~/.kraut/providers.json  or  ~/.config/opencode/opencode.json");
+    Ok(())
+}
+
+fn cmd_provider_info(
+    cwd: &Path,
+    settings: &Settings,
+    raw_id: &str,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let canonical = kraut_config::canonical_provider_id(raw_id);
+    let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
+    let Some(p) = registry.list_providers().into_iter().find(|x| x.id == canonical) else {
+        anyhow::bail!(
+            "Unknown provider '{raw_id}'. Run `kraut providers` to list all supported providers."
+        );
+    };
+    let meta = kraut_config::provider_meta(&p.id);
+    let desc = kraut_config::builtin_provider(&p.id);
+    let custom = registry.providers_file().get(&p.id);
+    let auth_src = kraut_config::describe_auth_source(desc, custom, settings);
+    let prefix = meta.aliases.first().copied().unwrap_or(&p.id);
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "id": p.id,
+                "name": p.display_name,
+                "category": meta.category.as_str(),
+                "privacy": meta.privacy,
+                "aliases": meta.aliases,
+                "baseUrl": p.base_url,
+                "docsUrl": meta.docs_url,
+                "notes": meta.notes,
+                "configured": p.configured,
+                "authSource": auth_src,
+                "envVars": p.env_vars,
+                "models": p.models,
+            }))?
+        );
+        return Ok(());
+    }
+
+    println!("{} ({})", p.display_name, p.id);
+    println!("  Category:   {}", meta.category.heading());
+    println!("  Privacy:    {}", meta.privacy);
+    println!("  Endpoint:   {}", p.base_url);
+    if !meta.aliases.is_empty() {
+        println!(
+            "  Prefixes:   {}",
+            meta.aliases
+                .iter()
+                .map(|a| format!("{a}:<model>"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    println!(
+        "  Auth:       {}",
+        auth_src.as_deref().unwrap_or("not configured")
+    );
+    println!("  Docs/Keys:  {}", meta.docs_url);
+    println!("  Notes:      {}\n", meta.notes);
+
+    if p.needs_api_key && !p.env_vars.is_empty() {
+        let env_var = &p.env_vars[0];
+        println!("Setup:");
+        println!(
+            "  kraut auth login --provider {} --key \"${env_var}\"   # OS keyring (recommended)",
+            p.id
+        );
+        println!("  export {env_var}=\"<your-key>\"");
+        println!();
+    } else if p.id == "huggingface" {
+        println!("Setup:");
+        println!("  kraut engine diag                    # Inspect Apple Silicon / CUDA / RAM");
+        println!("  kraut engine install                 # Install uv + venv + MLX / PyTorch");
+        println!();
+    }
+
+    println!("Examples:");
+    for m in p.models.iter().take(4) {
+        let extra = if p.id == "huggingface" {
+            " --auto-install"
+        } else {
+            ""
+        };
+        let pricing = kraut_core::lookup_pricing(&p.id, m);
+        println!(
+            "  kraut --model {prefix}:{m}{extra}   ({})",
+            pricing.format_short()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_models(
+    cwd: &Path,
+    settings: &Settings,
+    provider_filter: Option<&str>,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
+    let filter = provider_filter.map(kraut_config::canonical_provider_id);
+    let mut items: Vec<Value> = Vec::new();
+    for p in registry.list_providers() {
+        if let Some(ref f) = filter
+            && p.id != *f
+        {
+            continue;
+        }
+        let meta = kraut_config::provider_meta(&p.id);
+        let prefix = meta.aliases.first().copied().unwrap_or(&p.id);
+        for m in p.models {
+            let pricing = kraut_core::lookup_pricing_cached(&p.id, &m);
+            let prof = kraut_core::profile_for_model(&p.id, &m);
+            items.push(json!({
+                "provider": p.id,
+                "id": format!("{prefix}:{m}"),
+                "model": m,
+                "configured": p.configured,
+                "inputPerM": pricing.input_per_m,
+                "outputPerM": pricing.output_per_m,
+                "cacheReadPerM": pricing.cache_read_per_m,
+                "contextWindow": pricing.context_window,
+                "estimatedPrice": pricing.estimated,
+                "family": prof.family,
+                "harnessNote": prof.note,
+            }));
+        }
+    }
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+    if items.is_empty() {
+        println!(
+            "No models listed for provider '{}'.",
+            provider_filter.unwrap_or("")
+        );
+        return Ok(());
+    }
+    println!("  {:<46} {:<24} {}", "MODEL", "PRICE (in/out per 1M)", "HARNESS");
+    for item in items {
+        let id = item["id"].as_str().unwrap_or("");
+        let ok = if item["configured"].as_bool().unwrap_or(false) {
+            "●"
+        } else {
+            "○"
+        };
+        let p_in = item["inputPerM"].as_f64().unwrap_or(0.0);
+        let p_out = item["outputPerM"].as_f64().unwrap_or(0.0);
+        let ctx_k = item["contextWindow"].as_u64().unwrap_or(0) / 1_000;
+        let est = if item["estimatedPrice"].as_bool().unwrap_or(false) {
+            "~"
+        } else {
+            ""
+        };
+        let price = if p_in == 0.0 && p_out == 0.0 {
+            format!("free (local) · {ctx_k}k")
+        } else {
+            format!("{est}${p_in:.2}/${p_out:.2} · {ctx_k}k")
+        };
+        let fam = item["family"].as_str().unwrap_or("generic");
+        println!("  {ok} {id:<44} {price:<24} {fam}");
+    }
+    Ok(())
+}
+
+
+async fn cmd_engine(cmd: &EngineCommands) -> anyhow::Result<()> {
+    match cmd {
+        EngineCommands::Diag => {
+            let hw = kraut_core::detect_hardware();
+            println!("{}", kraut_core::format_diagnostics(&hw));
+            Ok(())
+        }
+        EngineCommands::Status => {
+            let hw = kraut_core::detect_hardware();
+            println!("{}", kraut_core::format_diagnostics(&hw));
+            let local_models = kraut_core::discover_local_models();
+            if !local_models.is_empty() {
+                println!("Discovered local models ({}):", local_models.len());
+                for m in local_models.iter().take(12) {
+                    println!("  • [{}] {} ({}) -> {}", m.source, m.id, m.kind, m.path.display());
+                }
+            }
+            match kraut_core::server_status() {
+                Some(s) => {
+                    println!(
+                        "Managed server: ✓ running ({}, model={}, endpoint={}, pid={})",
+                        s.backend, s.model, s.base_url, s.pid
+                    );
+                    println!("Log: {}", s.log_path.display());
+                }
+                None => println!("Managed server: · not running"),
+            }
+            Ok(())
+        }
+        EngineCommands::Install => {
+            let venv = kraut_core::install_local_runtime(print_engine_progress).await?;
+            println!("Local runtime ready at {}", venv.display());
+            Ok(())
+        }
+        EngineCommands::Start {
+            model,
+            auto_install,
+        } => {
+            let stripped = model
+                .strip_prefix("hf:")
+                .or_else(|| model.strip_prefix("huggingface:"))
+                .unwrap_or(model);
+            let state =
+                kraut_core::ensure_hf_server(stripped, *auto_install, print_engine_progress)
+                    .await?;
+            println!(
+                "Ready: {} serving {} at {} (pid {})",
+                state.backend, state.model, state.base_url, state.pid
+            );
+            Ok(())
+        }
+        EngineCommands::Stop => {
+            if kraut_core::stop_server()? {
+                println!("Stopped local inference server.");
+            } else {
+                println!("No managed local inference server was running.");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn print_engine_progress(ev: kraut_core::EngineProgress) {
+    match ev {
+        kraut_core::EngineProgress::Step { title } => println!("[STEP] {title}"),
+        kraut_core::EngineProgress::Diag { message } => println!("[DIAG] {message}"),
+        kraut_core::EngineProgress::Log { line } => println!("  {line}"),
+        kraut_core::EngineProgress::Ready { state } => {
+            println!(
+                "[READY] {} ({}) -> {}",
+                state.backend, state.model, state.base_url
+            );
+        }
+    }
+}

@@ -1,0 +1,1944 @@
+mod cli;
+mod commands;
+mod tui_v2;
+
+use clap::Parser;
+use cli::{Cli, InputFormat, OutputFormat, PermissionPromptTarget};
+use kraut_config::{
+    EffortLevel, McpConfig, PermissionMode, SettingSource, Settings, TrustStore,
+    discover_context_files, resolve_model_alias,
+};
+use kraut_core::bg::BgManager;
+use kraut_core::checkpoint::CheckpointManager;
+use kraut_core::hooks::run_hooks;
+use kraut_core::mcp_runtime::McpRuntime;
+use kraut_core::modes::{OutputStyle, ProactivityMode, ThinkingDisplay, ThinkingMode};
+use kraut_core::output::{
+    compile_and_validate_json_schema, parse_autocompact_window, parse_file_specs,
+    parse_stream_json_user_line,
+};
+use kraut_core::plugins::{fetch_plugin_urls, load_plugins};
+use kraut_core::providers::{AnyProvider, ProviderRegistry};
+use kraut_core::session::SessionStore;
+use kraut_core::slash::{all_commands, find_command};
+use kraut_core::subagents::{load_custom_agents, resolve_active_agent};
+use kraut_core::tools::resolve_enabled_tools;
+use kraut_core::worktree::{create_worktree, detect_pr_session_hint, launch_in_tmux};
+use kraut_core::{
+    AgentConfig, AgentEvent, Message, PermissionEngine, PermissionRequest, PermissionResponse,
+    Role, Usage, build_system_prompt, compact_messages_summary, compute_context_breakdown,
+    run_agent_turn,
+};
+use std::collections::HashMap;
+use std::io::{BufRead, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tui_v2::{
+    ActiveModal, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine, EffortLevelView,
+    ItemStatus, KeyValueItem, PermissionChoice, PermissionModeView, PermissionPromptState,
+    PermissionRules, ProviderModelItem, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
+    TuiCommand, TuiEvent, TuiExit, TuiState, UsageStats,
+};
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+
+    if cli.debug.is_some()
+        || cli.debug_file.is_some()
+        || cli.undocumented.debug_to_stderr
+        || cli.verbose
+    {
+        let filter = cli
+            .debug
+            .as_ref()
+            .and_then(|o| o.as_deref())
+            .unwrap_or(if cli.verbose { "info" } else { "warn" });
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr)
+            .init();
+    }
+
+    let initial_cwd = std::env::current_dir()?;
+    let sources = parse_setting_sources(
+        cli.setting_sources.as_deref(),
+        cli.restricted,
+        cli.safe_mode,
+    );
+    let (mut settings, loaded_paths) =
+        Settings::load_merged(&initial_cwd, &sources, cli.settings.as_deref())?;
+
+    if let Some(ref cmd) = cli.command {
+        return commands::handle_subcommand(cmd, &initial_cwd, &settings, &loaded_paths, &cli)
+            .await;
+    }
+
+    // Handle `--worktree` / `-w`, `--on-branch`, `--ref`, and optional `--tmux`.
+    let mut cwd = initial_cwd.clone();
+    let mut created_worktree: Option<PathBuf> = None;
+    if let Some(ref wt_opt) = cli.worktree {
+        let wt = create_worktree(
+            &initial_cwd,
+            wt_opt.as_deref(),
+            cli.undocumented.git_ref.as_deref(),
+            cli.undocumented.on_branch.as_deref(),
+        )?;
+        eprintln!("Created worktree {} ({}) at {}", wt.name, wt.branch, wt.path.display());
+        if let Some(ref tmux_opt) = cli.tmux {
+            let exe = std::env::current_exe()?;
+            let mut cmd_args = vec![exe.display().to_string()];
+            for a in std::env::args().skip(1) {
+                if a == "--tmux" || a.starts_with("--tmux=") || a == "-w" || a == "--worktree" || a.starts_with("--worktree=") {
+                    continue;
+                }
+                cmd_args.push(a);
+            }
+            let classic = matches!(tmux_opt.as_deref(), Some("classic"));
+            launch_in_tmux(&wt.name, &wt.path, &cmd_args, classic)?;
+            println!("Launched tmux session '{}' in {}", wt.name, wt.path.display());
+            return Ok(());
+        }
+        cwd = wt.path.clone();
+        created_worktree = Some(wt.path);
+    }
+
+    // Handle `--plugin-dir`, `--plugin-dir-no-mcp`, and `--plugin-url`.
+    let mut all_plugin_dirs = cli.plugin_dir.clone();
+    let skip_plugin_mcp = !cli.undocumented.plugin_dir_no_mcp.is_empty();
+    all_plugin_dirs.extend(cli.undocumented.plugin_dir_no_mcp.clone());
+    if !cli.safe_mode && !cli.plugin_url.is_empty() {
+        let (fetched, fetch_warnings) = fetch_plugin_urls(&cli.plugin_url).await;
+        for w in fetch_warnings {
+            eprintln!("plugin warning: {w}");
+        }
+        all_plugin_dirs.extend(fetched);
+    }
+    let (loaded_plugins, plugin_warnings) = if cli.safe_mode {
+        (Vec::new(), Vec::new())
+    } else {
+        load_plugins(&all_plugin_dirs, skip_plugin_mcp)
+    };
+    for w in &plugin_warnings {
+        eprintln!("plugin warning: {w}");
+    }
+    for p in &loaded_plugins {
+        for (ev, matchers) in &p.hooks {
+            settings
+                .hooks
+                .entry(ev.clone())
+                .or_default()
+                .extend(matchers.clone());
+        }
+    }
+
+    // Handle `--init`, `--init-only`, `--maintenance` hooks.
+    if cli.undocumented.init || cli.undocumented.init_only || cli.undocumented.maintenance {
+        let ev = if cli.undocumented.maintenance {
+            "Maintenance"
+        } else {
+            "Setup"
+        };
+        let _ = run_hooks(&settings.hooks, ev, "", &serde_json::json!({})).await;
+        if cli.undocumented.init_only {
+            let _ = run_hooks(&settings.hooks, "SessionStart", "", &serde_json::json!({})).await;
+            return Ok(());
+        }
+    }
+
+    // Handle `--agents <json-or-file>` and `--agent <name>`.
+    let custom_agents = load_custom_agents(cli.agents.as_deref())?;
+    let active_agent =
+        resolve_active_agent(&custom_agents, cli.agent.as_deref(), settings.agent.as_deref());
+
+    let mut registry = ProviderRegistry::new(&cwd, settings.clone());
+
+    let raw_model = match (
+        &cli.provider,
+        cli.model
+            .as_deref()
+            .or_else(|| active_agent.and_then(|a| a.model.as_deref())),
+    ) {
+        (Some(p), Some(m)) if !m.contains('/') && !m.contains(':') => format!("{p}:{m}"),
+        (Some(p), None) => registry
+            .default_model_for(p)
+            .map(|dm| format!("{p}:{dm}"))
+            .unwrap_or_else(|| p.clone()),
+        (_, Some(m)) => m.to_string(),
+        (None, None) => settings
+            .model
+            .clone()
+            .or_else(|| registry.providers_file().default_model.clone())
+            .unwrap_or_else(|| "sonnet".to_string()),
+    };
+    let direct_local_path = kraut_core::resolve_local_model_path(&raw_model);
+    let auto_pool = if direct_local_path.is_some() {
+        None
+    } else if kraut_core::is_auto_all(&raw_model) {
+        let ollama_models = kraut_core::detect_ollama_installed_models().await;
+        let running_hf = kraut_core::server_status().map(|s| s.model);
+        if let Some(state) = kraut_core::server_status() {
+            registry.set_base_url_override("huggingface", state.base_url);
+        }
+        let pool = kraut_core::build_accessible_pool(
+            &registry.list_providers(),
+            &ollama_models,
+            running_hf.as_deref(),
+        );
+        if pool.is_empty() {
+            None
+        } else {
+            Some(pool)
+        }
+    } else {
+        kraut_core::parse_auto_pool(&raw_model)
+    };
+    let effective_raw_model = auto_pool
+        .as_ref()
+        .and_then(|pool| pool.first())
+        .map(String::as_str)
+        .unwrap_or(&raw_model);
+    let (provider_id, mut model_id) = if direct_local_path.is_some() {
+        ("huggingface".to_string(), raw_model.clone())
+    } else {
+        registry.resolve_spec(effective_raw_model)
+    };
+    if let Some(ref local_path) = direct_local_path {
+        match kraut_core::ensure_local_path_server(local_path, cli.auto_install, |ev| match ev {
+            kraut_core::EngineProgress::Step { title } => eprintln!("[STEP] {title}"),
+            kraut_core::EngineProgress::Diag { message } => eprintln!("[DIAG] {message}"),
+            kraut_core::EngineProgress::Log { line } => eprintln!("  {line}"),
+            kraut_core::EngineProgress::Ready { state } => {
+                eprintln!("[READY] {} ({}) -> {}", state.backend, state.model, state.base_url);
+            }
+        })
+        .await
+        {
+            Ok(state) => {
+                registry.set_base_url_override("huggingface", state.base_url);
+                model_id = state.model;
+            }
+            Err(e) => {
+                eprintln!("local engine warning: {e}");
+            }
+        }
+    }
+    if let Some(ref pool) = auto_pool
+        && cli.verbose
+    {
+        eprintln!("Auto-router pool active ({} models): {}", pool.len(), pool.join(", "));
+    }
+
+    // If the user selected `hf:<model>`, start (or reuse) the built-in local inference engine.
+    if provider_id == "huggingface" && direct_local_path.is_none() {
+        let hw = kraut_core::detect_hardware();
+        let resolved = kraut_core::resolve_hf_model(&model_id, &hw.gpu_branch);
+        if cli.auto_install || kraut_core::server_status().is_none() {
+            match kraut_core::ensure_hf_server(&model_id, cli.auto_install, |ev| match ev {
+                kraut_core::EngineProgress::Step { title } => eprintln!("[STEP] {title}"),
+                kraut_core::EngineProgress::Diag { message } => eprintln!("[DIAG] {message}"),
+                kraut_core::EngineProgress::Log { line } => eprintln!("  {line}"),
+                kraut_core::EngineProgress::Ready { state } => {
+                    eprintln!("[READY] {} ({}) -> {}", state.backend, state.model, state.base_url);
+                }
+            })
+            .await
+            {
+                Ok(state) => {
+                    registry.set_base_url_override("huggingface", state.base_url);
+                    model_id = state.model;
+                }
+                Err(e) => {
+                    eprintln!("local engine warning: {e}");
+                    model_id = resolved;
+                }
+            }
+        } else if let Some(state) = kraut_core::server_status() {
+            registry.set_base_url_override("huggingface", state.base_url);
+            model_id = state.model;
+        }
+    }
+    if cli.undocumented.include_unsupported_models && cli.verbose {
+        eprintln!("Allowing unverified/custom model ID: {provider_id}/{model_id}");
+    }
+    if cli.allow_account_switch && cli.verbose {
+        eprintln!("Account switch allowed on session resume.");
+    }
+    if let Some(ref tm) = cli.undocumented.teammate_mode
+        && cli.verbose
+    {
+        eprintln!("Teammate mode: {tm}");
+    }
+    if (!cli.undocumented.channels.is_empty()
+        || !cli.undocumented.dangerously_load_development_channels.is_empty())
+        && cli.verbose
+    {
+        eprintln!(
+            "Channel servers requested: {:?} {:?}",
+            cli.undocumented.channels, cli.undocumented.dangerously_load_development_channels
+        );
+    }
+
+    let effort = match cli
+        .effort
+        .as_deref()
+        .or_else(|| active_agent.and_then(|a| a.effort.as_deref()))
+    {
+        Some(s) => s.parse::<EffortLevel>().map_err(anyhow::Error::msg)?,
+        None => settings.effort_level.unwrap_or_default(),
+    };
+
+    let thinking_mode = match cli
+        .undocumented
+        .thinking
+        .as_deref()
+        .or(settings.thinking.as_deref())
+    {
+        Some(s) => s.parse::<ThinkingMode>().map_err(anyhow::Error::msg)?,
+        None => ThinkingMode::Enabled,
+    };
+
+    let thinking_display = match cli
+        .undocumented
+        .thinking_display
+        .as_deref()
+        .or(settings.thinking_display.as_deref())
+    {
+        Some(s) => s.parse::<ThinkingDisplay>().map_err(anyhow::Error::msg)?,
+        None => ThinkingDisplay::Summarized,
+    };
+
+    let proactivity = match cli.undocumented.proactivity.as_deref() {
+        Some(s) => s.parse::<ProactivityMode>().map_err(anyhow::Error::msg)?,
+        None => ProactivityMode::Default,
+    };
+
+    let fast_mode = match cli.undocumented.fast_mode.as_deref() {
+        Some("on" | "true" | "1") => true,
+        Some("off" | "false" | "0") => false,
+        _ => settings.fast_mode.unwrap_or(false),
+    };
+
+    let autocompact_tokens = match cli.autocompact.as_deref() {
+        Some(spec) => parse_autocompact_window(spec, 160_000).map_err(anyhow::Error::msg)?,
+        None if settings.auto_compact_enabled == Some(true) => Some(160_000),
+        None => None,
+    };
+
+    let mode = if (cli.dangerously_skip_permissions || cli.allow_dangerously_skip_permissions)
+        && cli.dangerously_skip_permissions
+        && !cli.restricted
+    {
+        PermissionMode::BypassPermissions
+    } else if let Some(m) = cli.permission_mode.as_deref() {
+        let parsed = m.parse::<PermissionMode>().map_err(anyhow::Error::msg)?;
+        if cli.restricted && parsed == PermissionMode::BypassPermissions {
+            anyhow::bail!("--restricted refuses bypassPermissions");
+        }
+        parsed
+    } else if cli.undocumented.enable_auto_mode {
+        PermissionMode::Auto
+    } else {
+        settings
+            .permissions
+            .default_mode
+            .unwrap_or(PermissionMode::Manual)
+    };
+
+    let fallback_models: Vec<String> = cli
+        .fallback_model
+        .as_deref()
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(resolve_model_alias)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let system_prompt = if let Some(p) = &cli.undocumented.system_prompt_file {
+        Some(std::fs::read_to_string(p)?)
+    } else {
+        cli.system_prompt.clone()
+    };
+    let mut append_system_prompt = if let Some(p) = &cli.undocumented.append_system_prompt_file {
+        Some(std::fs::read_to_string(p)?)
+    } else {
+        cli.append_system_prompt.clone()
+    };
+    if let Some(a) = active_agent
+        && !a.prompt.trim().is_empty()
+    {
+        let mut s = append_system_prompt.unwrap_or_default();
+        if !s.is_empty() {
+            s.push_str("\n\n");
+        }
+        s.push_str(&a.prompt);
+        append_system_prompt = Some(s);
+    }
+
+    let append_subagent_system_prompt =
+        if let Some(p) = &cli.undocumented.append_subagent_system_prompt_file {
+            Some(std::fs::read_to_string(p)?)
+        } else {
+            cli.undocumented.append_subagent_system_prompt.clone()
+        };
+
+    let enabled_tools = if let Some(Some(agent_tools)) = active_agent.map(|a| a.tools.as_ref()) {
+        agent_tools.clone()
+    } else {
+        resolve_enabled_tools(cli.tools.as_deref(), cli.restricted)
+    };
+
+    // Parse `--file <file_id:relative_path>` specs (informational context if present locally).
+    let file_specs = parse_file_specs(&cli.file);
+    if !file_specs.is_empty() && cli.verbose {
+        eprintln!("Registered {} --file spec(s)", file_specs.len());
+    }
+
+    // Session resolution (--continue / --resume / --from-pr / --session-id)
+    let session_id = if cli.continue_session {
+        SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id)
+    } else if let Some(r) = &cli.resume {
+        r.clone()
+            .or_else(|| SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id))
+    } else if let Some(Some(pr_val)) = &cli.from_pr {
+        detect_pr_session_hint(pr_val)
+            .or_else(|| SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id))
+    } else {
+        cli.session_id.clone()
+    };
+
+    let persist = !cli.no_session_persistence;
+    let resume_store = SessionStore::new(&cwd, session_id.clone(), persist);
+    let mut existing_messages = if session_id.is_some() {
+        resume_store.load_messages()
+    } else {
+        Vec::new()
+    };
+    if let Some(n) = cli
+        .undocumented
+        .resume_session_at
+        .as_deref()
+        .and_then(|s| s.parse::<usize>().ok())
+    {
+        existing_messages.truncate(n);
+    }
+    if cli.undocumented.resume_drops_turn.is_some() && !existing_messages.is_empty() {
+        existing_messages.pop();
+    }
+
+    let session = if cli.fork_session {
+        SessionStore::new(&cwd, None, persist)
+    } else {
+        resume_store
+    };
+
+    // Handle `--rewind-files <id>` (restore files and exit).
+    if let Some(ref target_id) = cli.undocumented.rewind_files {
+        let mut cp = CheckpointManager::new(&session.session_id);
+        cp.load()?;
+        let restored = cp.rewind_to(target_id)?;
+        let _ = cp.save();
+        println!(
+            "Rewound {} file(s) to checkpoint {target_id}.",
+            restored.len()
+        );
+        for p in restored {
+            println!("  ↺ {}", p.display());
+        }
+        return Ok(());
+    }
+
+    // Handle `--bg` / `--background`: spawn detached child process & return ID.
+    if cli.background {
+        let prompt = cli.prompt.clone().unwrap_or_default();
+        if prompt.trim().is_empty() {
+            anyhow::bail!("--bg requires a prompt argument");
+        }
+        let exe = std::env::current_exe()?;
+        let mut bg_args = vec![
+            "--print".to_string(),
+            "--output-format".to_string(),
+            "stream-json".to_string(),
+            format!("--session-id={}", session.session_id),
+            format!("--model={provider_id}/{model_id}"),
+            format!("--effort={effort}"),
+        ];
+        if cli.dangerously_skip_permissions {
+            bg_args.push("--dangerously-skip-permissions".to_string());
+        }
+        bg_args.push(prompt.clone());
+        let mgr = BgManager::new();
+        let rec = mgr.spawn(
+            &exe,
+            &bg_args,
+            &cwd,
+            &session.session_id,
+            cli.name.as_deref(),
+            &prompt,
+            Some(&format!("{provider_id}/{model_id}")),
+            created_worktree.as_deref(),
+        )?;
+        println!("{}", rec.id);
+        return Ok(());
+    }
+
+    // Connect live MCP servers via official `rmcp` SDK (unless `--safe-mode`).
+    let mut mcp_cfg = McpConfig::load(&cwd, cli.strict_mcp_config, &cli.mcp_config);
+    for p in &loaded_plugins {
+        mcp_cfg.mcp_servers.extend(p.mcp_config.mcp_servers.clone());
+    }
+    let mcp_runtime = if cli.safe_mode || mcp_cfg.mcp_servers.is_empty() {
+        McpRuntime::empty()
+    } else {
+        McpRuntime::connect_all(&mcp_cfg).await
+    };
+    let mcp_arc = Arc::new(mcp_runtime);
+
+    let agent_cfg = AgentConfig {
+        provider_id: provider_id.clone(),
+        model: model_id.clone(),
+        fallback_models,
+        effort,
+        thinking_mode,
+        thinking_display,
+        max_thinking_tokens: cli
+            .undocumented
+            .max_thinking_tokens
+            .or(settings.max_thinking_tokens),
+        task_budget: cli
+            .undocumented
+            .task_budget
+            .and_then(|v| u32::try_from(v).ok())
+            .or(settings.task_budget),
+        fast_mode,
+        brief: cli.brief,
+        proactivity,
+        advisor: cli.undocumented.advisor.clone(),
+        plan_mode_instructions: cli.undocumented.plan_mode_instructions.clone(),
+        output_style: OutputStyle::Default,
+        cwd: cwd.clone(),
+        add_dirs: cli.add_dir.clone(),
+        system_prompt,
+        append_system_prompt,
+        append_subagent_system_prompt,
+        permission_prompt_tool: cli.undocumented.permission_prompt_tool.clone(),
+        exclude_dynamic_system_prompt_sections: cli.exclude_dynamic_system_prompt_sections,
+        system_prompt_snapshot: !matches!(cli.system_prompt_snapshot.as_deref(), Some("off")),
+        autocompact_tokens,
+        include_hook_events: cli.include_hook_events,
+        enabled_tools,
+        max_turns: cli.max_turns,
+        max_budget_usd: cli.max_budget_usd,
+        bare: cli.bare || cli.safe_mode,
+        restricted: cli.restricted,
+        betas: cli.betas.clone(),
+        cache_ttl: cli.cache_ttl.clone(),
+        auto_pool,
+        hooks: if cli.bare || cli.safe_mode {
+            Default::default()
+        } else {
+            settings.hooks.clone()
+        },
+    };
+
+    let permissions = PermissionEngine::new(
+        mode,
+        &settings.permissions,
+        &cli.allowed_tools,
+        &cli.disallowed_tools,
+        cli.restricted,
+    );
+
+    if cli.print {
+        let mut agent_cfg = agent_cfg;
+        let mut active_provider_id = provider_id.clone();
+        let res = if cli.input_format == InputFormat::StreamJson {
+            let provider = registry.build_provider(&active_provider_id, cli.betas.clone())?;
+            run_headless_stream_json_stdin(
+                provider,
+                agent_cfg,
+                existing_messages,
+                permissions,
+                session,
+                &mcp_arc,
+                cli.output_format,
+                cli.replay_user_messages,
+                cli.include_partial_messages,
+                cli.json_schema.as_deref(),
+            )
+            .await
+        } else {
+            let mut prompt = cli.prompt.clone().unwrap_or_default();
+            if prompt.is_empty() {
+                std::io::stdin().read_to_string(&mut prompt)?;
+            }
+            let prompt = prompt.trim().to_string();
+            if prompt.is_empty() {
+                anyhow::bail!("--print requires a prompt argument or stdin input");
+            }
+            if let Some(pool) = agent_cfg.auto_pool.take() {
+                let decision = kraut_core::auto_router::select_from_pool_async(&pool, &prompt).await;
+                let (pid, mid) = registry.resolve_spec(&decision.chosen_spec);
+                if cli.verbose || cli.output_format == OutputFormat::Text {
+                    eprintln!(
+                        "auto-router: {} -> {pid}:{mid} · effort={} ({})",
+                        decision.complexity, decision.effort, decision.reason
+                    );
+                }
+                active_provider_id = pid.clone();
+                agent_cfg.provider_id = pid;
+                agent_cfg.model = mid;
+                agent_cfg.effort = decision.effort;
+            }
+            let provider = registry.build_provider(&active_provider_id, cli.betas.clone())?;
+            run_headless(
+                provider,
+                agent_cfg,
+                existing_messages,
+                permissions,
+                session,
+                &mcp_arc,
+                prompt,
+                cli.output_format,
+                cli.json_schema.as_deref(),
+                cli.permission_prompts,
+                cli.prompt_suggestions.is_some()
+                    && !matches!(
+                        cli.prompt_suggestions.as_ref().and_then(|o| o.as_deref()),
+                        Some("false" | "0" | "no" | "off")
+                    ),
+                cli.forward_subagent_text,
+            )
+            .await
+        };
+        return res;
+    }
+
+    // Trust dialog check (matches Claude Code behavior).
+    let trust_store = TrustStore::load();
+    let show_trust_dialog = !cli.dangerously_skip_permissions
+        && !cli.internal.ignore_persisted_trust
+        && !trust_store.is_trusted(&cwd);
+
+    run_interactive_tui(
+        registry,
+        settings,
+        loaded_paths,
+        cli.strict_mcp_config,
+        cli.mcp_config.clone(),
+        mcp_arc,
+        loaded_plugins,
+        agent_cfg,
+        existing_messages,
+        permissions,
+        session,
+        trust_store,
+        show_trust_dialog,
+        cli.prompt,
+        cli.undocumented.prefill,
+        cli.disable_slash_commands,
+        cli.ax_screen_reader,
+        cli.undocumented.watch_artifact.as_deref().map(PathBuf::from),
+        cli.undocumented.watch_artifact_no_autoreact,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_headless(
+    provider: AnyProvider,
+    cfg: AgentConfig,
+    mut messages: Vec<Message>,
+    mut permissions: PermissionEngine,
+    session: SessionStore,
+    mcp: &McpRuntime,
+    prompt: String,
+    output_format: OutputFormat,
+    json_schema: Option<&str>,
+    _permission_prompts: PermissionPromptTarget,
+    emit_prompt_suggestions: bool,
+    forward_subagent_text: bool,
+) -> anyhow::Result<()> {
+    let mut checkpoints = CheckpointManager::new(&session.session_id);
+    let _ = checkpoints.load();
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
+    let _ = tx.send(AgentEvent::SessionStarted {
+        session_id: session.session_id.clone(),
+        model: format!("{}/{}", cfg.provider_id, cfg.model),
+    });
+
+    let collector = tokio::spawn(async move {
+        let mut full_text = String::new();
+        let mut cost = 0.0_f64;
+        while let Some(ev) = rx.recv().await {
+            match output_format {
+                OutputFormat::StreamJson => {
+                    if !forward_subagent_text && matches!(ev, AgentEvent::ThinkingDelta { .. }) {
+                        continue;
+                    }
+                    if let Ok(line) = serde_json::to_string(&ev) {
+                        println!("{line}");
+                    }
+                }
+                OutputFormat::Text => match ev {
+                    AgentEvent::TextDelta { text } => print!("{text}"),
+                    AgentEvent::Error { message } => eprintln!("error: {message}"),
+                    _ => {}
+                },
+                OutputFormat::Json => match ev {
+                    AgentEvent::TextDelta { text } => full_text.push_str(&text),
+                    AgentEvent::TurnComplete { cost_usd, .. } => cost = cost_usd,
+                    AgentEvent::Error { message } => eprintln!("error: {message}"),
+                    _ => {}
+                },
+            }
+        }
+        if output_format == OutputFormat::Text {
+            println!();
+        }
+        (full_text, cost)
+    });
+
+    let usage = run_agent_turn(
+        &provider,
+        &cfg,
+        &mut messages,
+        &mut permissions,
+        &session,
+        Some(mcp),
+        Some(&mut checkpoints),
+        prompt,
+        tx,
+        None::<fn(_) -> oneshot::Receiver<_>>,
+    )
+    .await?;
+
+    let (full_text, cost) = collector.await?;
+    if emit_prompt_suggestions
+        && output_format == OutputFormat::StreamJson
+        && let Some(suggestion) =
+            kraut_core::suggest_next_prompt(&provider, &cfg, &full_text).await
+    {
+        println!(
+            "{}",
+            serde_json::json!({
+                "type": "prompt_suggestion",
+                "suggestion": suggestion,
+            })
+        );
+    }
+    let validated = if let Some(schema) = json_schema {
+        Some(compile_and_validate_json_schema(schema, &full_text).map_err(anyhow::Error::msg)?)
+    } else {
+        None
+    };
+
+    if output_format == OutputFormat::Json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "type": "result",
+                "session_id": session.session_id,
+                "provider": cfg.provider_id,
+                "model": cfg.model,
+                "result": full_text,
+                "structured_output": validated,
+                "usage": usage,
+                "total_cost_usd": cost,
+            }))?
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_headless_stream_json_stdin(
+    provider: AnyProvider,
+    cfg: AgentConfig,
+    mut messages: Vec<Message>,
+    mut permissions: PermissionEngine,
+    session: SessionStore,
+    mcp: &McpRuntime,
+    output_format: OutputFormat,
+    replay_user_messages: bool,
+    include_partial_messages: bool,
+    json_schema: Option<&str>,
+) -> anyhow::Result<()> {
+    let mut checkpoints = CheckpointManager::new(&session.session_id);
+    let _ = checkpoints.load();
+    let stdin = std::io::stdin();
+    for line_res in stdin.lock().lines() {
+        let line = line_res?;
+        let Some(prompt) = parse_stream_json_user_line(&line) else {
+            continue;
+        };
+        if replay_user_messages {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "type": "user_ack",
+                    "prompt": prompt,
+                })
+            );
+        }
+        let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
+        let printer = tokio::spawn(async move {
+            let mut text_buf = String::new();
+            while let Some(ev) = rx.recv().await {
+                if let AgentEvent::TextDelta { ref text } = ev {
+                    text_buf.push_str(text);
+                    if !include_partial_messages && output_format == OutputFormat::StreamJson {
+                        continue;
+                    }
+                }
+                if output_format == OutputFormat::StreamJson
+                    && let Ok(j) = serde_json::to_string(&ev)
+                {
+                    println!("{j}");
+                }
+            }
+            text_buf
+        });
+        let _usage = run_agent_turn(
+            &provider,
+            &cfg,
+            &mut messages,
+            &mut permissions,
+            &session,
+            Some(mcp),
+            Some(&mut checkpoints),
+            prompt,
+            tx,
+            None::<fn(_) -> oneshot::Receiver<_>>,
+        )
+        .await?;
+        let text = printer.await?;
+        if let Some(schema) = json_schema {
+            let _ = compile_and_validate_json_schema(schema, &text).map_err(anyhow::Error::msg)?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_interactive_tui(
+    registry: ProviderRegistry,
+    settings: Settings,
+    loaded_paths: Vec<PathBuf>,
+    strict_mcp: bool,
+    mcp_configs: Vec<String>,
+    mcp_runtime: Arc<McpRuntime>,
+    loaded_plugins: Vec<kraut_core::LoadedPlugin>,
+    agent_cfg: AgentConfig,
+    existing_messages: Vec<Message>,
+    permissions: PermissionEngine,
+    session: SessionStore,
+    mut trust_store: TrustStore,
+    show_trust_dialog: bool,
+    initial_prompt: Option<String>,
+    prefill: Option<String>,
+    disable_slash_commands: bool,
+    ax_screen_reader: bool,
+    watch_artifact: Option<PathBuf>,
+    watch_artifact_no_autoreact: bool,
+) -> anyhow::Result<()> {
+    let cwd_display = shorten_home(&agent_cfg.cwd);
+    let mode = permissions.mode();
+
+    let mut initial_state = TuiState::new(
+        agent_cfg.cwd.display().to_string(),
+        cwd_display,
+        agent_cfg.model.clone(),
+        provider_display_name(&registry, &agent_cfg.provider_id),
+        show_trust_dialog,
+    );
+    initial_state.effort = to_effort_view(agent_cfg.effort);
+    initial_state.mode = to_mode_view(mode);
+    initial_state.session_id = session.session_id.clone();
+    initial_state.config.fast_mode = agent_cfg.fast_mode;
+    if let Some(ref t) = settings.theme
+        && let Ok(parsed) = t.parse::<tui_v2::ThemeId>()
+    {
+        initial_state.config.theme = parsed;
+    }
+    if ax_screen_reader {
+        initial_state.config.theme = tui_v2::ThemeId::Ansi;
+    }
+    initial_state.slash_commands = if disable_slash_commands {
+        Vec::new()
+    } else {
+        build_slash_items(&loaded_plugins)
+    };
+    initial_state.models = build_model_items(&registry);
+    initial_state.permission_rules = PermissionRules {
+        allow: settings.permissions.allow.clone(),
+        deny: settings.permissions.deny.clone(),
+        ask: settings.permissions.ask.clone(),
+    };
+    initial_state.sessions = build_session_items(&agent_cfg.cwd);
+    if let Some(pf) = prefill {
+        initial_state.set_input(pf);
+    }
+    for m in &existing_messages {
+        let txt = m.text();
+        if !txt.trim().is_empty() {
+            match m.role {
+                Role::User => initial_state.entries.push(TranscriptEntry::User(txt)),
+                Role::Assistant => initial_state.entries.push(TranscriptEntry::Assistant(txt)),
+            }
+        }
+    }
+
+    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TuiCommand>();
+    let (ev_tx, ev_rx) = mpsc::unbounded_channel::<TuiEvent>();
+
+    let registry = Arc::new(registry);
+    let cfg = Arc::new(Mutex::new(agent_cfg));
+    let messages = Arc::new(Mutex::new(existing_messages));
+    let permissions = Arc::new(Mutex::new(permissions));
+    let session = Arc::new(session);
+    let checkpoints = Arc::new(Mutex::new({
+        let mut cp = CheckpointManager::new(&session.session_id);
+        let _ = cp.load();
+        cp
+    }));
+    let pending_perms: Arc<Mutex<HashMap<String, oneshot::Sender<PermissionResponse>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let active_turn: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::new(Mutex::new(None));
+    let usage_total = Arc::new(Mutex::new(Usage::default()));
+    let turn_count = Arc::new(Mutex::new(0_u64));
+
+    let initial_cmd_tx = cmd_tx.clone();
+    if let Some(artifact_path) = watch_artifact {
+        let wtx = ev_tx.clone();
+        let wcmd = cmd_tx.clone();
+        tokio::spawn(async move {
+            let mut last_mtime = std::fs::metadata(&artifact_path)
+                .and_then(|m| m.modified())
+                .ok();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                let cur = std::fs::metadata(&artifact_path)
+                    .and_then(|m| m.modified())
+                    .ok();
+                if cur != last_mtime {
+                    last_mtime = cur;
+                    let _ = wtx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Artifact updated: {}",
+                        artifact_path.display()
+                    ))));
+                    if !watch_artifact_no_autoreact {
+                        let _ = wcmd.send(TuiCommand::SubmitPrompt(format!(
+                            "The watched artifact '{}' was just updated. Please inspect the change briefly.",
+                            artifact_path.display()
+                        )));
+                    }
+                }
+            }
+        });
+    }
+    let backend = tokio::spawn(async move {
+        if let Some(p) = initial_prompt
+            && !p.trim().is_empty()
+            && !show_trust_dialog
+        {
+            let _ = initial_cmd_tx.send(TuiCommand::SubmitPrompt(p));
+        }
+
+        while let Some(cmd) = cmd_rx.recv().await {
+            match cmd {
+                TuiCommand::TrustConfirmed => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let _ = trust_store.trust(&cwd);
+                }
+                TuiCommand::TrustDeclined | TuiCommand::Quit => {
+                    if let Some(handle) = active_turn.lock().await.take() {
+                        handle.abort();
+                    }
+                    break;
+                }
+                TuiCommand::InterruptTurn => {
+                    if let Some(handle) = active_turn.lock().await.take() {
+                        handle.abort();
+                        let _ = ev_tx.send(TuiEvent::SetBusy(false));
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            "Interrupted.".into(),
+                        )));
+                    }
+                }
+                TuiCommand::PermissionDecision { id, choice } => {
+                    if let Some(tx) = pending_perms.lock().await.remove(&id) {
+                        let resp = match choice {
+                            PermissionChoice::AllowOnce => PermissionResponse::AllowOnce,
+                            PermissionChoice::AllowSession => PermissionResponse::AllowAlways,
+                            PermissionChoice::Deny => PermissionResponse::Deny,
+                        };
+                        let _ = tx.send(resp);
+                    }
+                }
+                TuiCommand::SelectModel { provider, model } => {
+                    let mut c = cfg.lock().await;
+                    c.provider_id = provider.clone();
+                    c.model = model.clone();
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "model": format!("{provider}:{model}")
+                    }));
+                    let display = provider_display_name(&registry, &provider);
+                    let _ = ev_tx.send(TuiEvent::SetModel {
+                        display_name: model.clone(),
+                        provider: display,
+                    });
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Model set to {provider}:{model} (saved)"
+                    ))));
+                }
+                TuiCommand::SelectEffort(e) => {
+                    let eff = from_effort_view(e);
+                    cfg.lock().await.effort = eff;
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "effortLevel": eff.to_string()
+                    }));
+                    let _ = ev_tx.send(TuiEvent::SetEffort(e));
+                }
+                TuiCommand::SetPermissionMode(m) => {
+                    let pm = from_mode_view(m);
+                    permissions.lock().await.set_mode(pm);
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "permissions": { "defaultMode": pm.to_string() }
+                    }));
+                    let _ = ev_tx.send(TuiEvent::SetMode(m));
+                }
+                TuiCommand::SelectTheme(t) => {
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "theme": t.as_str()
+                    }));
+                    let _ = ev_tx.send(TuiEvent::SetTheme(t));
+                }
+                TuiCommand::ConfigChanged(ui) => {
+                    let mut c = cfg.lock().await;
+                    c.fast_mode = ui.fast_mode;
+                    c.output_style = match ui.output_style {
+                        tui_v2::OutputStyle::Default => OutputStyle::Default,
+                        tui_v2::OutputStyle::Concise => OutputStyle::Concise,
+                        tui_v2::OutputStyle::Explanatory => OutputStyle::Explanatory,
+                        tui_v2::OutputStyle::Learning => OutputStyle::Learning,
+                    };
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "theme": ui.theme.as_str(),
+                        "fastMode": ui.fast_mode,
+                        "outputStyle": c.output_style.to_string(),
+                    }));
+                }
+                TuiCommand::ResumeSession(id) => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let store = SessionStore::new(&cwd, Some(id.clone()), true);
+                    let loaded = store.load_messages();
+                    *messages.lock().await = loaded.clone();
+                    let _ = ev_tx.send(TuiEvent::ClearTranscript);
+                    for m in loaded {
+                        let txt = m.text();
+                        if !txt.trim().is_empty() {
+                            let entry = match m.role {
+                                Role::User => TranscriptEntry::User(txt),
+                                Role::Assistant => TranscriptEntry::Assistant(txt),
+                            };
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
+                        }
+                    }
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Resumed session {id}"
+                    ))));
+                }
+                TuiCommand::RewindCheckpoint(id) => {
+                    match checkpoints.lock().await.rewind_to(&id) {
+                        Ok(files) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                format!("Rewound {} file(s) to checkpoint {id}.", files.len()),
+                            )));
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("Rewind failed: {e}"),
+                            )));
+                        }
+                    }
+                }
+                TuiCommand::SubmitBtw(question) => {
+                    let _ = ev_tx.send(TuiEvent::SetBtwResponse {
+                        answer: String::new(),
+                        streaming: true,
+                    });
+                    let reg = Arc::clone(&registry);
+                    let c = cfg.lock().await.clone();
+                    let tx = ev_tx.clone();
+                    tokio::spawn(async move {
+                        let Ok(provider) = reg.build_provider(&c.provider_id, c.betas.clone())
+                        else {
+                            let _ = tx.send(TuiEvent::SetBtwResponse {
+                                answer: format!("Provider '{}' not configured.", c.provider_id),
+                                streaming: false,
+                            });
+                            return;
+                        };
+                        let msgs = vec![Message::user_text(question)];
+                        let req = kraut_core::StreamRequest {
+                            model: &c.model,
+                            system: "Answer concisely as a quick side-note without tool calls.",
+                            messages: &msgs,
+                            tools: &[],
+                            effort: EffortLevel::Low,
+                            thinking_mode: ThinkingMode::Disabled,
+                            thinking_display: None,
+                            thinking_budget_override: None,
+                            max_tokens: Some(1024),
+                            task_budget: None,
+                            betas: &c.betas,
+                            fast_mode: true,
+                            cache_ttl: None,
+                        };
+                        let dtx = tx.clone();
+                        match provider
+                            .stream_message(&req, move |d| {
+                                if let kraut_core::StreamDelta::Text(t) = d {
+                                    let _ = dtx.send(TuiEvent::AppendBtwDelta(t));
+                                }
+                            })
+                            .await
+                        {
+                            Ok(_) => {
+                                let _ = tx.send(TuiEvent::SetBtwResponse {
+                                    answer: String::new(),
+                                    streaming: false,
+                                });
+                            }
+                            Err(e) => {
+                                let _ = tx.send(TuiEvent::SetBtwResponse {
+                                    answer: format!("Error: {e}"),
+                                    streaming: false,
+                                });
+                            }
+                        }
+                    });
+                }
+                TuiCommand::SubmitSlash { command, args } => {
+                    handle_tui_slash(
+                        &command,
+                        &args,
+                        &registry,
+                        &settings,
+                        &loaded_paths,
+                        strict_mcp,
+                        &mcp_configs,
+                        &mcp_runtime,
+                        &loaded_plugins,
+                        &cfg,
+                        &messages,
+                        &permissions,
+                        &checkpoints,
+                        &ev_tx,
+                    )
+                    .await;
+                }
+                TuiCommand::SubmitPrompt(prompt) => {
+                    let mut c = cfg.lock().await.clone();
+                    if let Some(ref pool) = c.auto_pool {
+                        let decision = kraut_core::auto_router::select_from_pool_async(pool, &prompt).await;
+                        let (pid, mid) = registry.resolve_spec(&decision.chosen_spec);
+                        c.provider_id = pid.clone();
+                        c.model = mid.clone();
+                        c.effort = decision.effort;
+                        c.auto_pool = None; // Avoid double-routing inside agent.rs
+                        let display = provider_display_name(&registry, &pid);
+                        let _ = ev_tx.send(TuiEvent::SetModel {
+                            display_name: mid.clone(),
+                            provider: display,
+                        });
+                        let _ = ev_tx.send(TuiEvent::SetEffort(to_effort_view(decision.effort)));
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                            "auto-router: {} -> {pid}:{mid} · effort={} ({})",
+                            decision.complexity, decision.effort, decision.reason
+                        ))));
+                    }
+                    let provider = match registry.build_provider(&c.provider_id, c.betas.clone()) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("{e} — use /model or /providers to configure."),
+                            )));
+                            let _ = ev_tx.send(TuiEvent::SetBusy(false));
+                            continue;
+                        }
+                    };
+                    *turn_count.lock().await += 1;
+                    let _ = ev_tx.send(TuiEvent::SetBusy(true));
+
+                    let msgs_arc = Arc::clone(&messages);
+                    let perms_arc = Arc::clone(&permissions);
+                    let sess_arc = Arc::clone(&session);
+                    let mcp_clone = Arc::clone(&mcp_runtime);
+                    let cp_arc = Arc::clone(&checkpoints);
+                    let pending_arc = Arc::clone(&pending_perms);
+                    let usage_arc = Arc::clone(&usage_total);
+                    let tc_arc = Arc::clone(&turn_count);
+                    let tx = ev_tx.clone();
+
+                    let handle = tokio::spawn(async move {
+                        let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<AgentEvent>();
+                        let ui_tx = tx.clone();
+                        let model_for_cost = c.model.clone();
+                        let u_arc = Arc::clone(&usage_arc);
+                        let t_arc = Arc::clone(&tc_arc);
+                        let bridge = tokio::spawn(async move {
+                            while let Some(ev) = agent_rx.recv().await {
+                                match ev {
+                                    AgentEvent::TextDelta { text } => {
+                                        let _ = ui_tx.send(TuiEvent::StreamTextDelta(text));
+                                    }
+                                    AgentEvent::ThinkingDelta { text } => {
+                                        let _ = ui_tx.send(TuiEvent::StreamThinkingDelta(text));
+                                    }
+                                    AgentEvent::ToolStarted { name, input, .. } => {
+                                        let summary =
+                                            kraut_core::tools::summarize_tool_call(&name, &input);
+                                        let _ = ui_tx.send(TuiEvent::AppendEntry(
+                                            TranscriptEntry::Tool {
+                                                name,
+                                                summary,
+                                                output: None,
+                                                status: ToolRunStatus::Running,
+                                                diff: Vec::new(),
+                                            },
+                                        ));
+                                    }
+                                    AgentEvent::ToolFinished {
+                                        output,
+                                        is_error,
+                                        diff,
+                                        ..
+                                    } => {
+                                        let diff_lines = diff
+                                            .as_deref()
+                                            .map(DiffLine::parse_unified)
+                                            .unwrap_or_default();
+                                        let _ = ui_tx.send(TuiEvent::UpdateLastTool {
+                                            output: Some(output),
+                                            status: if is_error {
+                                                ToolRunStatus::Error
+                                            } else {
+                                                ToolRunStatus::Done
+                                            },
+                                            diff: diff_lines,
+                                        });
+                                    }
+                                    AgentEvent::UsageUpdated { usage, cost_usd: _ } => {
+                                        let mut total = u_arc.lock().await;
+                                        total.add(&usage);
+                                        let turns = *t_arc.lock().await;
+                                        let cost = total.estimated_cost_usd(&model_for_cost);
+                                        let _ = ui_tx.send(TuiEvent::SetUsage(UsageStats {
+                                            input_tokens: total.input_tokens,
+                                            output_tokens: total.output_tokens,
+                                            cache_read_tokens: total.cache_read_input_tokens,
+                                            cache_write_tokens: total.cache_creation_input_tokens,
+                                            cost_usd: cost,
+                                            turn_count: turns,
+                                            context_limit: 200_000,
+                                            context_used: total.input_tokens + total.output_tokens,
+                                        }));
+                                    }
+                                    AgentEvent::Info { message } => {
+                                        let _ = ui_tx.send(TuiEvent::AppendEntry(
+                                            TranscriptEntry::System(message),
+                                        ));
+                                    }
+                                    AgentEvent::Error { message } => {
+                                        let _ = ui_tx.send(TuiEvent::AppendEntry(
+                                            TranscriptEntry::Error(message),
+                                        ));
+                                    }
+                                    AgentEvent::TurnComplete { .. } => {
+                                        let _ = ui_tx.send(TuiEvent::SetBusy(false));
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        });
+
+                        let p_arc = Arc::clone(&pending_arc);
+                        let p_ui = tx.clone();
+                        let ask = move |req: PermissionRequest| {
+                            let (rtx, rrx) = oneshot::channel();
+                            let id = req.tool_use_id.clone();
+                            let p_arc_inner = Arc::clone(&p_arc);
+                            let p_ui_inner = p_ui.clone();
+                            tokio::spawn(async move {
+                                p_arc_inner.lock().await.insert(id.clone(), rtx);
+                                let _ = p_ui_inner.send(TuiEvent::OpenPermissionPrompt(
+                                    PermissionPromptState {
+                                        id,
+                                        tool_name: req.tool_name,
+                                        summary: req.summary,
+                                        diff: Vec::new(),
+                                        selected: 0,
+                                    },
+                                ));
+                            });
+                            rrx
+                        };
+
+                        let mut msgs = msgs_arc.lock().await;
+                        let mut perms = perms_arc.lock().await;
+                        let mut cp = cp_arc.lock().await;
+                        if let Err(e) = run_agent_turn(
+                            &provider,
+                            &c,
+                            &mut msgs,
+                            &mut perms,
+                            &sess_arc,
+                            Some(&mcp_clone),
+                            Some(&mut *cp),
+                            prompt,
+                            agent_tx,
+                            Some(ask),
+                        )
+                        .await
+                        {
+                            let _ = tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                e.to_string(),
+                            )));
+                            let _ = tx.send(TuiEvent::SetBusy(false));
+                        }
+                        let _ = bridge.await;
+                    });
+                    *active_turn.lock().await = Some(handle);
+                }
+            }
+        }
+    });
+
+    let exit = tui_v2::run_tui_v2(initial_state, cmd_tx, ev_rx).await?;
+    backend.abort();
+    if matches!(exit, TuiExit::TrustDeclined) {
+        println!("Exited without trusting folder.");
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_tui_slash(
+    command: &str,
+    args: &str,
+    registry: &ProviderRegistry,
+    settings: &Settings,
+    loaded_paths: &[PathBuf],
+    strict_mcp: bool,
+    mcp_configs: &[String],
+    mcp_runtime: &McpRuntime,
+    loaded_plugins: &[kraut_core::LoadedPlugin],
+    cfg: &Arc<Mutex<AgentConfig>>,
+    messages: &Arc<Mutex<Vec<Message>>>,
+    permissions: &Arc<Mutex<PermissionEngine>>,
+    checkpoints: &Arc<Mutex<CheckpointManager>>,
+    ev_tx: &mpsc::UnboundedSender<TuiEvent>,
+) {
+    let name = command.trim_start_matches('/').to_ascii_lowercase();
+    match name.as_str() {
+        "copy" => {
+            let last = messages
+                .lock()
+                .await
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::Assistant)
+                .map(Message::text)
+                .unwrap_or_default();
+            if last.trim().is_empty() {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "Nothing to copy yet.".into(),
+                )));
+            } else {
+                match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(last)) {
+                    Ok(()) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            "Copied last assistant message to clipboard.".into(),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Clipboard error: {e}"
+                        ))));
+                    }
+                }
+            }
+        }
+        "model" if !args.is_empty() => {
+            let (pid, mid) = registry.resolve_spec(args);
+            let mut c = cfg.lock().await;
+            c.provider_id = pid.clone();
+            c.model = mid.clone();
+            let _ = ev_tx.send(TuiEvent::SetModel {
+                display_name: mid.clone(),
+                provider: provider_display_name(registry, &pid),
+            });
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Model set to {pid}/{mid}"
+            ))));
+        }
+        "effort" if !args.is_empty() => match args.parse::<EffortLevel>() {
+            Ok(eff) => {
+                cfg.lock().await.effort = eff;
+                let _ = ev_tx.send(TuiEvent::SetEffort(to_effort_view(eff)));
+            }
+            Err(e) => {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(e)));
+            }
+        },
+        "context" => {
+            let c = cfg.lock().await.clone();
+            let msgs = messages.lock().await.clone();
+            let sys = build_system_prompt(&c);
+            let ctx_bytes: usize = discover_context_files(&c.cwd, &c.add_dirs)
+                .iter()
+                .map(|(_, s)| s.len())
+                .sum();
+            let bd = compute_context_breakdown(&sys, ctx_bytes, &msgs, 200_000);
+            let _ = ev_tx.send(TuiEvent::SetContextStats(vec![
+                ContextStatItem {
+                    label: "System Prompt".into(),
+                    tokens: bd.system_prompt_tokens,
+                    kind: ContextStatKind::System,
+                },
+                ContextStatItem {
+                    label: "Context Files".into(),
+                    tokens: bd.context_files_tokens,
+                    kind: ContextStatKind::ContextFiles,
+                },
+                ContextStatItem {
+                    label: "Messages".into(),
+                    tokens: bd.user_message_tokens + bd.assistant_message_tokens,
+                    kind: ContextStatKind::Messages,
+                },
+                ContextStatItem {
+                    label: "Thinking".into(),
+                    tokens: bd.thinking_tokens,
+                    kind: ContextStatKind::Thinking,
+                },
+                ContextStatItem {
+                    label: "Tools".into(),
+                    tokens: bd.tool_tokens,
+                    kind: ContextStatKind::Tools,
+                },
+                ContextStatItem {
+                    label: "Free".into(),
+                    tokens: bd.free_tokens,
+                    kind: ContextStatKind::Free,
+                },
+            ]));
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ContextModal { scroll: 0 }));
+        }
+        "compact" => {
+            let mut msgs = messages.lock().await;
+            let (compacted, removed) = compact_messages_summary(&msgs, 6);
+            *msgs = compacted;
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Compacted conversation ({removed} older message(s) summarized)."
+            ))));
+        }
+        "rewind" | "checkpoint" | "undo" => {
+            let cp = checkpoints.lock().await;
+            let items: Vec<CheckpointItem> = cp
+                .list()
+                .iter()
+                .rev()
+                .map(|t| CheckpointItem {
+                    id: t.id.clone(),
+                    turn_index: t.turn_index,
+                    label: t.prompt_preview.clone(),
+                    timestamp: t.timestamp.format("%H:%M:%S").to_string(),
+                    files_changed: t
+                        .snapshots
+                        .iter()
+                        .map(|s| s.path.display().to_string())
+                        .collect(),
+                    summary: format!("{} file(s)", t.snapshots.len()),
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::SetCheckpoints(items));
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::RewindPicker {
+                selected: 0,
+                scroll: 0,
+            }));
+        }
+        "resume" | "continue" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let _ = ev_tx.send(TuiEvent::SetSessions(build_session_items(&cwd)));
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::ResumePicker {
+                filter: String::new(),
+                selected: 0,
+                scroll: 0,
+            }));
+        }
+        "diff" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let diff_out = tokio::process::Command::new("git")
+                .arg("diff")
+                .current_dir(&cwd)
+                .output()
+                .await
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                .unwrap_or_default();
+            let lines = if diff_out.trim().is_empty() {
+                vec![DiffLine {
+                    kind: tui_v2::DiffLineKind::Context,
+                    text: "Working tree has no unstaged git diff.".into(),
+                }]
+            } else {
+                DiffLine::parse_unified(&diff_out)
+            };
+            let _ = ev_tx.send(TuiEvent::SetDiff {
+                title: "git diff".into(),
+                lines: lines.clone(),
+            });
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::DiffModal {
+                title: "git diff".into(),
+                lines,
+                scroll: 0,
+            }));
+        }
+        "providers" | "provider" => {
+            let items: Vec<KeyValueItem> = registry
+                .list_providers()
+                .into_iter()
+                .map(|p| {
+                    let meta = kraut_config::provider_meta(&p.id);
+                    let desc = kraut_config::builtin_provider(&p.id);
+                    let custom = registry.providers_file().get(&p.id);
+                    let auth = kraut_config::describe_auth_source(desc, custom, settings);
+                    KeyValueItem::new(
+                        format!(
+                            "{} ({}:)",
+                            p.display_name,
+                            meta.aliases.first().copied().unwrap_or(&p.id)
+                        ),
+                        format!("{} · {}", meta.privacy, auth.as_deref().unwrap_or("unset")),
+                    )
+                    .with_status(if p.configured {
+                        ItemStatus::Ok
+                    } else {
+                        ItemStatus::Inactive
+                    })
+                    .with_detail(format!("{} — {}", p.base_url, meta.notes))
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Providers".into(),
+                subtitle: Some(
+                    "Configure in ~/.kraut/providers.json or ~/.config/opencode/opencode.json"
+                        .into(),
+                ),
+                items,
+            });
+        }
+        "mcp" => {
+            let mut items: Vec<KeyValueItem> = mcp_runtime
+                .statuses()
+                .iter()
+                .map(|s| {
+                    let val = if s.connected {
+                        format!("connected · {} tool(s)", s.tool_count)
+                    } else {
+                        s.error.clone().unwrap_or_else(|| "disconnected".into())
+                    };
+                    KeyValueItem::new(s.name.clone(), val).with_status(if s.connected {
+                        ItemStatus::Ok
+                    } else {
+                        ItemStatus::Error
+                    })
+                })
+                .collect();
+            if items.is_empty() {
+                let cwd = cfg.lock().await.cwd.clone();
+                let mcp = McpConfig::load(&cwd, strict_mcp, mcp_configs);
+                for (k, v) in mcp.mcp_servers {
+                    items.push(
+                        KeyValueItem::new(k, format!("{v:?}")).with_status(ItemStatus::Inactive),
+                    );
+                }
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "MCP Servers".into(),
+                subtitle: Some("Live status via rmcp 3.17 SDK".into()),
+                items,
+            });
+        }
+        "plugin" | "plugins" | "marketplace" => {
+            let items: Vec<KeyValueItem> = loaded_plugins
+                .iter()
+                .map(|p| {
+                    KeyValueItem::new(
+                        p.name.clone(),
+                        format!(
+                            "{} cmd(s), {} skill(s)",
+                            p.commands.len(),
+                            p.skills.len()
+                        ),
+                    )
+                    .with_status(ItemStatus::Ok)
+                    .with_detail(p.root.display().to_string())
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Plugins".into(),
+                subtitle: Some("Loaded via --plugin-dir".into()),
+                items,
+            });
+        }
+        "agents" | "list-agents" | "peers" => {
+            let mgr = BgManager::new();
+            let items = mgr
+                .list()
+                .into_iter()
+                .map(|r| {
+                    KeyValueItem::new(
+                        format!("{} ({})", r.id, r.name.as_deref().unwrap_or("-")),
+                        format!("{} · pid {}", r.status, r.pid),
+                    )
+                    .with_status(if r.status == kraut_core::BgStatus::Running {
+                        ItemStatus::Ok
+                    } else {
+                        ItemStatus::Inactive
+                    })
+                    .with_detail(r.prompt)
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Background Agents".into(),
+                subtitle: Some("Managed via ~/.kraut/bg".into()),
+                items,
+            });
+        }
+        "memory" => {
+            let c = cfg.lock().await.clone();
+            let items = discover_context_files(&c.cwd, &c.add_dirs)
+                .into_iter()
+                .map(|(p, content)| {
+                    KeyValueItem::new(p.display().to_string(), format!("{} bytes", content.len()))
+                        .with_status(ItemStatus::Ok)
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Memory & Context Files".into(),
+                subtitle: Some("CLAUDE.md, CLAUDE.local.md, KRAUT.md, AGENTS.md".into()),
+                items,
+            });
+        }
+        "hooks" => {
+            let items = settings
+                .hooks
+                .iter()
+                .map(|(event, matchers)| {
+                    KeyValueItem::new(event.clone(), format!("{} matcher(s)", matchers.len()))
+                        .with_status(ItemStatus::Ok)
+                })
+                .collect();
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Hooks".into(),
+                subtitle: Some("Configured in settings.json".into()),
+                items,
+            });
+        }
+        "usage" | "cost" | "stats" => {
+            let log = kraut_core::UsageLog::new();
+            let sum = log.summarize();
+            let mut items = vec![
+                KeyValueItem::new(
+                    "All-Time",
+                    format!(
+                        "{} turn(s), {} session(s), ${:.4}",
+                        sum.total_turns, sum.unique_sessions, sum.total_cost_usd
+                    ),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Today",
+                    format!("{} tokens, ${:.4}", sum.today_tokens, sum.today_cost_usd),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Last 7 Days",
+                    format!(
+                        "{} tokens, ${:.4}",
+                        sum.last_7d_tokens, sum.last_7d_cost_usd
+                    ),
+                )
+                .with_status(ItemStatus::Ok),
+            ];
+            for p in &sum.by_provider {
+                items.push(
+                    KeyValueItem::new(
+                        format!("Provider: {}", p.provider),
+                        format!("{} turns · ${:.4}", p.turns, p.cost_usd),
+                    )
+                    .with_status(ItemStatus::Ok),
+                );
+            }
+            for m in &sum.by_model {
+                items.push(
+                    KeyValueItem::new(
+                        format!("Model: {}:{}", m.provider, m.model),
+                        format!(
+                            "in:{} out:{} · ${:.4}",
+                            m.input_tokens, m.output_tokens, m.cost_usd
+                        ),
+                    )
+                    .with_status(ItemStatus::Inactive),
+                );
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Usage & Cost (Local Journal)".into(),
+                subtitle: Some(log.path().display().to_string()),
+                items,
+            });
+        }
+        "doctor" | "checkup" => {
+            let c = cfg.lock().await.clone();
+            let mut items = vec![
+                KeyValueItem::new("Version", format!("v{}", env!("CARGO_PKG_VERSION")))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Active Model", format!("{}/{}", c.provider_id, c.model))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Effort", c.effort.to_string()).with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Permission Mode",
+                    permissions.lock().await.mode().to_string(),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new("MCP Tools", mcp_runtime.tools().len().to_string())
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Plugins", loaded_plugins.len().to_string())
+                    .with_status(ItemStatus::Ok),
+            ];
+            for p in loaded_paths {
+                items.push(
+                    KeyValueItem::new("Settings", p.display().to_string())
+                        .with_status(ItemStatus::Ok),
+                );
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Doctor".into(),
+                subtitle: Some("Environment & configuration health".into()),
+                items,
+            });
+        }
+        "clear" | "reset" | "new" => {
+            messages.lock().await.clear();
+            let _ = ev_tx.send(TuiEvent::ClearTranscript);
+        }
+        "cd" if !args.is_empty() => {
+            let target = PathBuf::from(args);
+            let resolved = if target.is_absolute() {
+                target
+            } else {
+                cfg.lock().await.cwd.join(target)
+            };
+            if resolved.is_dir() {
+                cfg.lock().await.cwd = resolved.clone();
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "Changed directory to {}",
+                    resolved.display()
+                ))));
+            } else {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                    "Not a directory: {}",
+                    resolved.display()
+                ))));
+            }
+        }
+        "add-dir" if !args.is_empty() => {
+            let p = PathBuf::from(args);
+            cfg.lock().await.add_dirs.push(p.clone());
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Added directory {}",
+                p.display()
+            ))));
+        }
+        "fast" => {
+            let mut c = cfg.lock().await;
+            c.fast_mode = !c.fast_mode;
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Fast mode {}",
+                if c.fast_mode { "enabled" } else { "disabled" }
+            ))));
+        }
+        _ => {
+            if let Some(def) = find_command(&name) {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "/{} ({}) — {}",
+                    def.name,
+                    def.category.label(),
+                    def.description
+                ))));
+            } else {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                    "Unknown slash command: /{name} (type /help)"
+                ))));
+            }
+        }
+    }
+}
+
+fn build_slash_items(plugins: &[kraut_core::LoadedPlugin]) -> Vec<SlashItem> {
+    let mut items: Vec<SlashItem> = all_commands()
+        .iter()
+        .filter(|c| !c.hidden)
+        .map(|c| {
+            SlashItem::new(
+                format!("/{}", c.name),
+                c.arg_hint.unwrap_or(""),
+                c.description,
+                c.category.label(),
+            )
+        })
+        .collect();
+    for p in plugins {
+        for c in &p.commands {
+            items.push(SlashItem::new(
+                format!("/{}:{}", p.name, c.name),
+                "",
+                c.description.clone(),
+                format!("Plugin: {}", p.name),
+            ));
+        }
+        for s in &p.skills {
+            items.push(SlashItem::new(
+                format!("/{}:{}", p.name, s.name),
+                "",
+                s.description.clone(),
+                format!("Skill: {}", p.name),
+            ));
+        }
+    }
+    items
+}
+
+fn build_model_items(registry: &ProviderRegistry) -> Vec<ProviderModelItem> {
+    let mut out = Vec::new();
+    for p in registry.list_providers() {
+        for m in p.models {
+            let pricing = kraut_core::lookup_pricing(&p.id, &m);
+            let prof = kraut_core::profile_for_model(&p.id, &m);
+            out.push(ProviderModelItem {
+                provider: p.id.clone(),
+                model_id: m.clone(),
+                display_name: m,
+                authenticated: p.configured,
+                context_window: Some(format!("{}k", pricing.context_window / 1_000)),
+                pricing: Some(pricing.format_compact_price()),
+                description: Some(format!("{} · {}", p.display_name, prof.note)),
+            });
+        }
+    }
+    out
+}
+
+fn build_session_items(cwd: &Path) -> Vec<SessionItem> {
+    SessionStore::list_for_cwd(cwd)
+        .into_iter()
+        .map(|s| SessionItem {
+            id: s.session_id,
+            title: s.preview.clone(),
+            preview: s.preview,
+            message_count: s.message_count,
+            updated_at: s.updated.format("%Y-%m-%d %H:%M").to_string(),
+            cwd: cwd.display().to_string(),
+            model: None,
+        })
+        .collect()
+}
+
+fn provider_display_name(registry: &ProviderRegistry, id: &str) -> String {
+    registry
+        .list_providers()
+        .into_iter()
+        .find(|p| p.id == id)
+        .map(|p| p.display_name)
+        .unwrap_or_else(|| id.to_string())
+}
+
+fn shorten_home(path: &Path) -> String {
+    if let Some(home) = dirs::home_dir()
+        && let Ok(rel) = path.strip_prefix(&home)
+    {
+        return format!("~/{}", rel.display());
+    }
+    path.display().to_string()
+}
+
+fn to_effort_view(e: EffortLevel) -> EffortLevelView {
+    match e {
+        EffortLevel::Low => EffortLevelView::Low,
+        EffortLevel::Medium => EffortLevelView::Medium,
+        EffortLevel::High => EffortLevelView::High,
+        EffortLevel::XHigh => EffortLevelView::XHigh,
+        EffortLevel::Max => EffortLevelView::Max,
+    }
+}
+
+fn from_effort_view(e: EffortLevelView) -> EffortLevel {
+    match e {
+        EffortLevelView::Low => EffortLevel::Low,
+        EffortLevelView::Medium => EffortLevel::Medium,
+        EffortLevelView::High => EffortLevel::High,
+        EffortLevelView::XHigh => EffortLevel::XHigh,
+        EffortLevelView::Max => EffortLevel::Max,
+    }
+}
+
+fn to_mode_view(m: PermissionMode) -> PermissionModeView {
+    match m {
+        PermissionMode::Manual => PermissionModeView::Manual,
+        PermissionMode::AcceptEdits => PermissionModeView::AcceptEdits,
+        PermissionMode::Auto => PermissionModeView::Auto,
+        PermissionMode::Plan => PermissionModeView::Plan,
+        PermissionMode::DontAsk => PermissionModeView::DontAsk,
+        PermissionMode::BypassPermissions => PermissionModeView::BypassPermissions,
+    }
+}
+
+fn from_mode_view(m: PermissionModeView) -> PermissionMode {
+    match m {
+        PermissionModeView::Manual => PermissionMode::Manual,
+        PermissionModeView::AcceptEdits => PermissionMode::AcceptEdits,
+        PermissionModeView::Auto => PermissionMode::Auto,
+        PermissionModeView::Plan => PermissionMode::Plan,
+        PermissionModeView::DontAsk => PermissionMode::DontAsk,
+        PermissionModeView::BypassPermissions => PermissionMode::BypassPermissions,
+    }
+}
+
+fn parse_setting_sources(
+    spec: Option<&str>,
+    restricted: bool,
+    safe_mode: bool,
+) -> Vec<SettingSource> {
+    if restricted || safe_mode {
+        return Vec::new();
+    }
+    match spec {
+        None => vec![
+            SettingSource::User,
+            SettingSource::Project,
+            SettingSource::Local,
+        ],
+        Some(s) => s
+            .split(',')
+            .filter_map(|p| p.parse::<SettingSource>().ok())
+            .collect(),
+    }
+}

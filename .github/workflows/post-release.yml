@@ -1,0 +1,37 @@
+name: Post-release checks
+
+on:
+  workflow_run:
+    workflows: ["Release & Deploy Site"]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Base URL to verify (default: https://krautcode.app)"
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: post-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-live:
+    name: Verify krautcode.app & install.sh
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check live site and installer
+        env:
+          BASE_URL: ${{ github.event.inputs.base_url || 'https://krautcode.app' }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "$BASE_URL/" | grep -q "Kraut Code"
+          echo "Site OK: $BASE_URL/"
+          curl -fsSL "$BASE_URL/install.sh" | sh -n
+          echo "Installer syntax OK: $BASE_URL/install.sh"

@@ -1,0 +1,286 @@
+use super::*;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+fn buffer_to_string(terminal: &Terminal<TestBackend>) -> String {
+    let buf = terminal.backend().buffer();
+    let area = buf.area;
+    let mut out = String::new();
+    for y in 0..area.height {
+        for x in 0..area.width {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn render_to_string(state: &mut TuiState, width: u16, height: u16) -> String {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| render_app(f, state)).unwrap();
+    buffer_to_string(&terminal)
+}
+
+fn sample_state(show_trust: bool) -> TuiState {
+    let mut s = TuiState::new(
+        "/Users/fschutt/Development/kraut-code",
+        "~/Development/kraut-code",
+        "Sonnet 4.6",
+        "Anthropic",
+        show_trust,
+    );
+    s.effort = EffortLevelView::XHigh;
+    s.mode = PermissionModeView::BypassPermissions;
+    s.models = vec![
+        ProviderModelItem {
+            provider: "anthropic".into(),
+            model_id: "claude-sonnet-4-6".into(),
+            display_name: "Sonnet 4.6".into(),
+            authenticated: true,
+            context_window: Some("200k".into()),
+            pricing: Some("$3/$15".into()),
+            description: None,
+        },
+        ProviderModelItem {
+            provider: "anthropic".into(),
+            model_id: "claude-opus-4-6".into(),
+            display_name: "Opus 4.6".into(),
+            authenticated: true,
+            context_window: Some("200k".into()),
+            pricing: Some("$15/$75".into()),
+            description: None,
+        },
+        ProviderModelItem {
+            provider: "openai".into(),
+            model_id: "gpt-5".into(),
+            display_name: "GPT-5".into(),
+            authenticated: false,
+            context_window: Some("128k".into()),
+            pricing: None,
+            description: None,
+        },
+    ];
+    s
+}
+
+#[test]
+fn trust_dialog_renders_at_88x24_and_120x40() {
+    for (w, h) in [(88, 24), (120, 40)] {
+        let mut s = sample_state(true);
+        let screen = render_to_string(&mut s, w, h);
+        assert!(screen.contains("Trust this folder?"), "missing title at {w}x{h}");
+        assert!(
+            screen.contains("/Users/fschutt/Development/kraut-code"),
+            "missing path at {w}x{h}"
+        );
+        assert!(
+            screen.contains("Files here can run code without asking."),
+            "missing warning at {w}x{h}"
+        );
+        assert!(screen.contains("❯ No, exit"), "default selection should be No, exit");
+        assert!(screen.contains("Yes, I trust this folder"));
+        assert!(screen.contains("enter to confirm · esc to cancel"));
+    }
+}
+
+#[test]
+fn main_screen_renders_cleanly_at_88x24_and_120x40() {
+    for (w, h) in [(88, 24), (120, 40)] {
+        let mut s = sample_state(false);
+        s.entries.push(TranscriptEntry::User("Explain this repo".into()));
+        s.entries.push(TranscriptEntry::Assistant(
+            "This is **Kraut Code**, a fast Rust coding agent with `ratatui`.".into(),
+        ));
+        s.entries.push(TranscriptEntry::Tool {
+            name: "Read".into(),
+            summary: "Cargo.toml".into(),
+            output: Some("42 lines".into()),
+            status: ToolRunStatus::Done,
+            diff: DiffLine::parse_unified("@@ -1,2 +1,2 @@\n-old\n+new"),
+        });
+
+        let screen = render_to_string(&mut s, w, h);
+        assert!(screen.contains("Kraut Code v"), "missing app name at {w}x{h}");
+        assert!(
+            screen.contains("Sonnet 4.6 with xhigh effort · Anthropic"),
+            "missing model/effort header at {w}x{h}"
+        );
+        assert!(screen.contains("~/Development/kraut-code"));
+        assert!(screen.contains("◉ xhigh · /effort"), "missing effort badge at {w}x{h}");
+        assert!(
+            screen.contains("⏵⏵ bypass permissions on (shift+tab to cycle)"),
+            "missing footer mode line at {w}x{h}"
+        );
+        assert!(screen.contains("────────────────────"), "missing horizontal rule");
+    }
+}
+
+#[test]
+fn slash_popup_renders_at_88x24_and_120x40() {
+    for (w, h) in [(88, 24), (120, 40)] {
+        let mut s = sample_state(false);
+        s.set_input("/m".into());
+        assert!(s.is_slash_popup_open());
+        let screen = render_to_string(&mut s, w, h);
+        assert!(screen.contains("Commands"), "missing popup title at {w}x{h}");
+        assert!(screen.contains("/model"), "missing /model match at {w}x{h}");
+        assert!(screen.contains("/mcp"), "missing /mcp match at {w}x{h}");
+    }
+}
+
+#[test]
+fn model_picker_renders_at_88x24_and_120x40() {
+    for (w, h) in [(88, 24), (120, 40)] {
+        let mut s = sample_state(false);
+        s.active_modal = Some(ActiveModal::ModelPicker {
+            filter: String::new(),
+            selected: 0,
+            scroll: 0,
+        });
+        let screen = render_to_string(&mut s, w, h);
+        assert!(screen.contains("Select Model"), "missing title at {w}x{h}");
+        assert!(screen.contains("ANTHROPIC"), "missing anthropic group at {w}x{h}");
+        assert!(screen.contains("OPENAI"), "missing openai group at {w}x{h}");
+        assert!(screen.contains("●"), "missing connected dot");
+        assert!(screen.contains("○"), "missing disconnected dot");
+        assert!(screen.contains("Sonnet 4.6"));
+        assert!(screen.contains("GPT-5"));
+    }
+}
+
+#[test]
+fn all_14_modals_render_without_panic() {
+    let modals = vec![
+        ActiveModal::ModelPicker {
+            filter: "son".into(),
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::EffortPicker { selected: 3 },
+        ActiveModal::PermissionsModal {
+            tab: 0,
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::PermissionsModal {
+            tab: 1,
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::ResumePicker {
+            filter: String::new(),
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::ContextModal { scroll: 0 },
+        ActiveModal::DiffModal {
+            title: "Git Diff".into(),
+            lines: DiffLine::parse_unified("diff --git a/a b/a\n@@ -1 +1 @@\n-foo\n+bar"),
+            scroll: 0,
+        },
+        ActiveModal::RewindPicker {
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::ConfigModal { selected: 0 },
+        ActiveModal::ThemePicker {
+            selected: 0,
+            original_theme: ThemeId::Kraut,
+        },
+        ActiveModal::HelpModal {
+            tab: HelpTab::SlashCommands,
+            scroll: 0,
+        },
+        ActiveModal::UsageModal,
+        ActiveModal::ListInspectorModal {
+            title: "MCP Servers".into(),
+            subtitle: Some("Configured servers".into()),
+            items: vec![KeyValueItem::new("filesystem", "connected").with_status(ItemStatus::Ok)],
+            filter: String::new(),
+            selected: 0,
+            scroll: 0,
+        },
+        ActiveModal::PermissionPromptModal(PermissionPromptState {
+            id: "p1".into(),
+            tool_name: "Bash".into(),
+            summary: "cargo test".into(),
+            diff: vec![],
+            selected: 0,
+        }),
+        ActiveModal::BtwOverlay {
+            question: "What does this flag do?".into(),
+            answer: "It skips prompts.".into(),
+            streaming: false,
+            submitted: true,
+        },
+    ];
+
+    let mut s = sample_state(false);
+    s.context_stats = vec![
+        ContextStatItem {
+            label: "System".into(),
+            tokens: 4_200,
+            kind: ContextStatKind::System,
+        },
+        ContextStatItem {
+            label: "Messages".into(),
+            tokens: 12_800,
+            kind: ContextStatKind::Messages,
+        },
+        ContextStatItem {
+            label: "Free".into(),
+            tokens: 183_000,
+            kind: ContextStatKind::Free,
+        },
+    ];
+    s.sessions = vec![SessionItem {
+        id: "sess-1".into(),
+        title: "Refactor TUI".into(),
+        preview: "Let's redesign the interface…".into(),
+        message_count: 14,
+        updated_at: "2m ago".into(),
+        cwd: "~/Development/kraut-code".into(),
+        model: Some("Sonnet 4.6".into()),
+    }];
+    s.checkpoints = vec![CheckpointItem {
+        id: "cp-1".into(),
+        turn_index: 3,
+        label: "Before modal edits".into(),
+        timestamp: "14:05".into(),
+        files_changed: vec!["src/tui_v2/mod.rs".into()],
+        summary: "Updated layout constraints".into(),
+    }];
+
+    for theme_id in ThemeId::ALL {
+        s.config.theme = *theme_id;
+        for modal in &modals {
+            s.active_modal = Some(modal.clone());
+            let _ = render_to_string(&mut s, 88, 24);
+            let _ = render_to_string(&mut s, 120, 40);
+        }
+    }
+}
+
+#[test]
+fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
+    let mut s = sample_state(false);
+    s.mode = PermissionModeView::Manual;
+
+    let cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    assert_eq!(s.mode, PermissionModeView::AcceptEdits);
+    assert_eq!(cmds, vec![TuiCommand::SetPermissionMode(PermissionModeView::AcceptEdits)]);
+
+    // Open ThemePicker, move down to preview Dark, then Esc to revert to Kraut
+    s.config.theme = ThemeId::Kraut;
+    s.active_modal = Some(ActiveModal::ThemePicker {
+        selected: 0,
+        original_theme: ThemeId::Kraut,
+    });
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(s.config.theme, ThemeId::Dark);
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(s.config.theme, ThemeId::Kraut);
+    assert!(s.active_modal.is_none());
+}

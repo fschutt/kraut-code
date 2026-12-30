@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kraut-config",
+    "crates/kraut-core",
+    "crates/kraut-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Felix Schütt <felix.schuett@maps4print.com>"]
+repository = "https://github.com/fschutt/kraut-code"
+homepage = "https://krautcode.app"
+
+[workspace.dependencies]
+anyhow = "1.0"
+arboard = { version = "3.7", default-features = false }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+crossterm = { version = "0.29", features = ["event-stream"] }
+dirs = "6.0"
+futures = "0.3"
+globset = "0.4"
+ignore = "0.4"
+jsonschema = { version = "0.68", default-features = false }
+ratatui = "0.29"
+regex = "1.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest", "which-command"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+similar = "2.7"
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "process", "io-util", "io-std", "sync", "time", "fs", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.16", features = ["v4", "serde"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

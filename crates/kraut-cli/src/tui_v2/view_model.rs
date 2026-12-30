@@ -1,0 +1,1225 @@
+#![allow(dead_code)]
+
+use crate::tui_v2::theme::{Theme, ThemeId};
+use std::fmt;
+use std::str::FromStr;
+
+/// Self-contained effort level view enum (zero coupling to unmerged crates).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EffortLevelView {
+    Low,
+    Medium,
+    High,
+    #[default]
+    XHigh,
+    Max,
+}
+
+impl EffortLevelView {
+    pub const ALL: &'static [EffortLevelView] = &[
+        EffortLevelView::Low,
+        EffortLevelView::Medium,
+        EffortLevelView::High,
+        EffortLevelView::XHigh,
+        EffortLevelView::Max,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Low => "Fastest responses, minimal reasoning",
+            Self::Medium => "Balanced speed and reasoning (4k budget)",
+            Self::High => "Thorough reasoning for complex tasks (10k budget)",
+            Self::XHigh => "Deep extended thinking (20k budget)",
+            Self::Max => "Maximum reasoning depth (32k budget)",
+        }
+    }
+
+    pub fn budget_tokens(self) -> Option<u32> {
+        match self {
+            Self::Low => None,
+            Self::Medium => Some(4_096),
+            Self::High => Some(10_240),
+            Self::XHigh => Some(20_480),
+            Self::Max => Some(32_768),
+        }
+    }
+}
+
+impl fmt::Display for EffortLevelView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for EffortLevelView {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "low" => Ok(Self::Low),
+            "medium" | "med" => Ok(Self::Medium),
+            "high" => Ok(Self::High),
+            "xhigh" | "x-high" => Ok(Self::XHigh),
+            "max" => Ok(Self::Max),
+            other => Err(format!("invalid effort level '{other}'")),
+        }
+    }
+}
+
+/// Self-contained permission mode view enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PermissionModeView {
+    #[default]
+    Manual,
+    AcceptEdits,
+    Auto,
+    Plan,
+    DontAsk,
+    BypassPermissions,
+}
+
+impl PermissionModeView {
+    pub const ALL: &'static [PermissionModeView] = &[
+        PermissionModeView::Manual,
+        PermissionModeView::AcceptEdits,
+        PermissionModeView::Auto,
+        PermissionModeView::Plan,
+        PermissionModeView::DontAsk,
+        PermissionModeView::BypassPermissions,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::AcceptEdits => "acceptEdits",
+            Self::Auto => "auto",
+            Self::Plan => "plan",
+            Self::DontAsk => "dontAsk",
+            Self::BypassPermissions => "bypassPermissions",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Manual => "Prompt before running edits or shell commands",
+            Self::AcceptEdits => "Auto-approve file edits, prompt on commands",
+            Self::Auto => "Auto-approve safe actions, guard risky ones",
+            Self::Plan => "Read-only planning mode, no edits executed",
+            Self::DontAsk => "Deny anything not covered by allow rules",
+            Self::BypassPermissions => "Skip all permission prompts (use with caution)",
+        }
+    }
+
+    pub fn footer_label(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Manual => ("⏵", "manual approval"),
+            Self::AcceptEdits => ("⏵⏵", "accept edits on"),
+            Self::Auto => ("⏵⏵", "auto mode on"),
+            Self::Plan => ("⏸", "plan mode on"),
+            Self::DontAsk => ("⏵", "don't ask mode"),
+            Self::BypassPermissions => ("⏵⏵", "bypass permissions on"),
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        let idx = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+}
+
+impl fmt::Display for PermissionModeView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for PermissionModeView {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim() {
+            "manual" | "default" => Ok(Self::Manual),
+            "acceptEdits" | "accept-edits" => Ok(Self::AcceptEdits),
+            "auto" => Ok(Self::Auto),
+            "plan" => Ok(Self::Plan),
+            "dontAsk" | "dont-ask" => Ok(Self::DontAsk),
+            "bypassPermissions" | "bypass-permissions" => Ok(Self::BypassPermissions),
+            other => Err(format!("invalid permission mode '{other}'")),
+        }
+    }
+}
+
+/// Slash command entry shown in `/` autocomplete popup and `/help`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashItem {
+    pub command: String,
+    pub args: String,
+    pub description: String,
+    pub category: String,
+}
+
+impl SlashItem {
+    pub fn new(
+        command: impl Into<String>,
+        args: impl Into<String>,
+        description: impl Into<String>,
+        category: impl Into<String>,
+    ) -> Self {
+        Self {
+            command: command.into(),
+            args: args.into(),
+            description: description.into(),
+            category: category.into(),
+        }
+    }
+}
+
+/// Model entry grouped by provider for the OpenCode-style `ModelPicker`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderModelItem {
+    pub provider: String,
+    pub model_id: String,
+    pub display_name: String,
+    pub authenticated: bool,
+    pub context_window: Option<String>,
+    pub pricing: Option<String>,
+    pub description: Option<String>,
+}
+
+impl ProviderModelItem {
+    pub fn full_id(&self) -> String {
+        format!("{}/{}", self.provider, self.model_id)
+    }
+}
+
+/// Saved session entry for `ResumePicker`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionItem {
+    pub id: String,
+    pub title: String,
+    pub preview: String,
+    pub message_count: usize,
+    pub updated_at: String,
+    pub cwd: String,
+    pub model: Option<String>,
+}
+
+/// Turn / file checkpoint entry for `RewindPicker`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointItem {
+    pub id: String,
+    pub turn_index: usize,
+    pub label: String,
+    pub timestamp: String,
+    pub files_changed: Vec<String>,
+    pub summary: String,
+}
+
+/// Context window breakdown row for `ContextModal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextStatItem {
+    pub label: String,
+    pub tokens: u64,
+    pub kind: ContextStatKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextStatKind {
+    System,
+    ContextFiles,
+    Messages,
+    Thinking,
+    Tools,
+    Free,
+}
+
+/// Status dot style for `ListInspectorModal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ItemStatus {
+    #[default]
+    None,
+    Ok,
+    Inactive,
+    Warning,
+    Error,
+}
+
+/// Key/value or list row used in `ListInspectorModal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyValueItem {
+    pub key: String,
+    pub value: String,
+    pub detail: Option<String>,
+    pub status: ItemStatus,
+}
+
+impl KeyValueItem {
+    pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            value: value.into(),
+            detail: None,
+            status: ItemStatus::None,
+        }
+    }
+
+    pub fn with_status(mut self, status: ItemStatus) -> Self {
+        self.status = status;
+        self
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// Unified diff line types for inline tool cards and `DiffModal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffLineKind {
+    FileHeader,
+    HunkHeader,
+    Context,
+    Added,
+    Removed,
+}
+
+/// Single unified diff line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub text: String,
+}
+
+impl DiffLine {
+    pub fn parse_unified(diff: &str) -> Vec<DiffLine> {
+        diff.lines()
+            .map(|line| {
+                let kind = if line.starts_with("diff --git")
+                    || line.starts_with("index ")
+                    || line.starts_with("--- ")
+                    || line.starts_with("+++ ")
+                {
+                    DiffLineKind::FileHeader
+                } else if line.starts_with("@@") {
+                    DiffLineKind::HunkHeader
+                } else if line.starts_with('+') {
+                    DiffLineKind::Added
+                } else if line.starts_with('-') {
+                    DiffLineKind::Removed
+                } else {
+                    DiffLineKind::Context
+                };
+                DiffLine {
+                    kind,
+                    text: line.to_string(),
+                }
+            })
+            .collect()
+    }
+}
+
+/// Status of a tool execution card in the transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToolRunStatus {
+    Running,
+    #[default]
+    Done,
+    Error,
+}
+
+/// A single entry in the main conversation transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TranscriptEntry {
+    User(String),
+    Assistant(String),
+    Thinking {
+        text: String,
+        collapsed: bool,
+    },
+    Tool {
+        name: String,
+        summary: String,
+        output: Option<String>,
+        status: ToolRunStatus,
+        diff: Vec<DiffLine>,
+    },
+    System(String),
+    Error(String),
+}
+
+/// Live permission rule lists for `PermissionsModal`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PermissionRules {
+    pub allow: Vec<String>,
+    pub deny: Vec<String>,
+    pub ask: Vec<String>,
+}
+
+/// User decision for `PermissionPromptModal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionChoice {
+    AllowOnce,
+    AllowSession,
+    Deny,
+}
+
+/// Aggregated token/cost usage for `UsageModal` and footer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsageStats {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub cost_usd: f64,
+    pub turn_count: u64,
+    pub context_limit: u64,
+    pub context_used: u64,
+}
+
+impl UsageStats {
+    pub fn total_tokens(&self) -> u64 {
+        self.input_tokens + self.output_tokens + self.cache_read_tokens + self.cache_write_tokens
+    }
+
+    pub fn context_percent(&self) -> u16 {
+        if self.context_limit == 0 {
+            0
+        } else {
+            ((self.context_used as f64 / self.context_limit as f64) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u16
+        }
+    }
+}
+
+/// User-configurable UI settings editable via `ConfigModal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiConfig {
+    pub theme: ThemeId,
+    pub fast_mode: bool,
+    pub focus_mode: bool,
+    pub scroll_speed: u16,
+    pub show_thinking: bool,
+    pub output_style: OutputStyle,
+    pub keybindings_preset: KeybindingsPreset,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            theme: ThemeId::Kraut,
+            fast_mode: false,
+            focus_mode: false,
+            scroll_speed: 3,
+            show_thinking: true,
+            output_style: OutputStyle::Default,
+            keybindings_preset: KeybindingsPreset::Default,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutputStyle {
+    #[default]
+    Default,
+    Concise,
+    Explanatory,
+    Learning,
+}
+
+impl OutputStyle {
+    pub const ALL: &'static [OutputStyle] = &[
+        OutputStyle::Default,
+        OutputStyle::Concise,
+        OutputStyle::Explanatory,
+        OutputStyle::Learning,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Concise => "concise",
+            Self::Explanatory => "explanatory",
+            Self::Learning => "learning",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KeybindingsPreset {
+    #[default]
+    Default,
+    Vim,
+    Emacs,
+}
+
+impl KeybindingsPreset {
+    pub const ALL: &'static [KeybindingsPreset] = &[
+        KeybindingsPreset::Default,
+        KeybindingsPreset::Vim,
+        KeybindingsPreset::Emacs,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Vim => "vim",
+            Self::Emacs => "emacs",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+}
+
+/// Tab selection for `HelpModal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HelpTab {
+    #[default]
+    SlashCommands,
+    Keybindings,
+    CliFlags,
+    Providers,
+}
+
+impl HelpTab {
+    pub const ALL: &'static [HelpTab] = &[
+        HelpTab::SlashCommands,
+        HelpTab::Keybindings,
+        HelpTab::CliFlags,
+        HelpTab::Providers,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SlashCommands => "Slash Commands",
+            Self::Keybindings => "Keybindings",
+            Self::CliFlags => "CLI Flags",
+            Self::Providers => "Providers",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let idx = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+}
+
+/// Active screen/phase before or during the interactive session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScreenPhase {
+    TrustDialog,
+    Main,
+}
+
+/// State for the initial folder trust dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustScreenState {
+    pub folder_path: String,
+    pub learn_more_url: String,
+    /// `0` = No, exit (safe default); `1` = Yes, I trust this folder
+    pub selected: usize,
+}
+
+impl TrustScreenState {
+    pub fn new(folder_path: impl Into<String>) -> Self {
+        Self {
+            folder_path: folder_path.into(),
+            learn_more_url: "https://krautcode.app/docs/permissions".to_string(),
+            selected: 0,
+        }
+    }
+
+    pub fn with_learn_more_url(mut self, url: impl Into<String>) -> Self {
+        self.learn_more_url = url.into();
+        self
+    }
+
+    pub fn is_trusted_selected(&self) -> bool {
+        self.selected == 1
+    }
+}
+
+/// Pending permission request shown in `PermissionPromptModal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionPromptState {
+    pub id: String,
+    pub tool_name: String,
+    pub summary: String,
+    pub diff: Vec<DiffLine>,
+    /// 0 = Allow once, 1 = Allow always for session, 2 = Deny
+    pub selected: usize,
+}
+
+/// All 14 interactive modal/overlay screens supported by `modals.rs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActiveModal {
+    ModelPicker {
+        filter: String,
+        selected: usize,
+        scroll: usize,
+    },
+    EffortPicker {
+        selected: usize,
+    },
+    PermissionsModal {
+        /// 0 = Modes, 1 = Rules
+        tab: usize,
+        selected: usize,
+        scroll: usize,
+    },
+    ResumePicker {
+        filter: String,
+        selected: usize,
+        scroll: usize,
+    },
+    ContextModal {
+        scroll: usize,
+    },
+    DiffModal {
+        title: String,
+        lines: Vec<DiffLine>,
+        scroll: usize,
+    },
+    RewindPicker {
+        selected: usize,
+        scroll: usize,
+    },
+    ConfigModal {
+        selected: usize,
+    },
+    ThemePicker {
+        selected: usize,
+        original_theme: ThemeId,
+    },
+    HelpModal {
+        tab: HelpTab,
+        scroll: usize,
+    },
+    UsageModal,
+    ListInspectorModal {
+        title: String,
+        subtitle: Option<String>,
+        items: Vec<KeyValueItem>,
+        filter: String,
+        selected: usize,
+        scroll: usize,
+    },
+    PermissionPromptModal(PermissionPromptState),
+    BtwOverlay {
+        question: String,
+        answer: String,
+        streaming: bool,
+        submitted: bool,
+    },
+}
+
+/// Commands emitted by the TUI to the host application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuiCommand {
+    TrustConfirmed,
+    TrustDeclined,
+    SubmitPrompt(String),
+    SubmitSlash {
+        command: String,
+        args: String,
+    },
+    InterruptTurn,
+    SelectModel {
+        provider: String,
+        model: String,
+    },
+    SelectEffort(EffortLevelView),
+    SetPermissionMode(PermissionModeView),
+    SelectTheme(ThemeId),
+    ResumeSession(String),
+    RewindCheckpoint(String),
+    PermissionDecision {
+        id: String,
+        choice: PermissionChoice,
+    },
+    SubmitBtw(String),
+    ConfigChanged(UiConfig),
+    Quit,
+}
+
+/// Events pushed by the host/agent runtime into the TUI.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TuiEvent {
+    AppendEntry(TranscriptEntry),
+    StreamTextDelta(String),
+    StreamThinkingDelta(String),
+    UpdateLastTool {
+        output: Option<String>,
+        status: ToolRunStatus,
+        diff: Vec<DiffLine>,
+    },
+    SetBusy(bool),
+    SetStatus(Option<String>),
+    SetModel {
+        display_name: String,
+        provider: String,
+    },
+    SetEffort(EffortLevelView),
+    SetMode(PermissionModeView),
+    SetTheme(ThemeId),
+    SetUsage(UsageStats),
+    SetContextStats(Vec<ContextStatItem>),
+    SetDiff {
+        title: String,
+        lines: Vec<DiffLine>,
+    },
+    SetSessions(Vec<SessionItem>),
+    SetCheckpoints(Vec<CheckpointItem>),
+    SetModels(Vec<ProviderModelItem>),
+    SetSlashCommands(Vec<SlashItem>),
+    SetPermissionRules(PermissionRules),
+    OpenPermissionPrompt(PermissionPromptState),
+    OpenInspector {
+        title: String,
+        subtitle: Option<String>,
+        items: Vec<KeyValueItem>,
+    },
+    OpenModal(ActiveModal),
+    SetBtwResponse {
+        answer: String,
+        streaming: bool,
+    },
+    AppendBtwDelta(String),
+    ClearTranscript,
+    Quit,
+}
+
+/// Optional synchronous callback interface for non-channel hosts.
+pub trait TuiCallback: Send {
+    fn on_command(&mut self, cmd: TuiCommand);
+}
+
+/// Exit reason returned by `run_tui_v2`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TuiExit {
+    Quit,
+    TrustDeclined,
+    ChannelClosed,
+}
+
+/// Complete state of the Kraut Code v2 TUI.
+#[derive(Debug, Clone)]
+pub struct TuiState {
+    pub phase: ScreenPhase,
+    pub trust: TrustScreenState,
+
+    // Header / session identity
+    pub app_name: String,
+    pub app_version: String,
+    pub model_name: String,
+    pub provider_name: String,
+    pub cwd_display: String,
+    pub session_id: String,
+
+    // Mode & effort & config
+    pub effort: EffortLevelView,
+    pub mode: PermissionModeView,
+    pub config: UiConfig,
+
+    // Transcript & scroll
+    pub entries: Vec<TranscriptEntry>,
+    pub scroll: usize,
+    pub auto_scroll: bool,
+    pub total_rendered_lines: usize,
+    pub last_viewport_height: usize,
+
+    // Prompt input & history
+    pub input: String,
+    pub cursor_pos: usize, // byte offset (always on char boundary)
+    pub history: Vec<String>,
+    pub history_idx: Option<usize>,
+    pub draft_before_history: String,
+
+    // Slash autocomplete state
+    pub slash_commands: Vec<SlashItem>,
+    pub slash_selected: usize,
+    pub slash_dismissed: bool,
+
+    // Data sources for interactive modals
+    pub models: Vec<ProviderModelItem>,
+    pub sessions: Vec<SessionItem>,
+    pub checkpoints: Vec<CheckpointItem>,
+    pub context_stats: Vec<ContextStatItem>,
+    pub permission_rules: PermissionRules,
+    pub latest_diff_title: String,
+    pub latest_diff: Vec<DiffLine>,
+    pub usage: UsageStats,
+    pub cli_flags_help: Vec<KeyValueItem>,
+    pub providers_help: Vec<KeyValueItem>,
+
+    // Runtime UI state
+    pub active_modal: Option<ActiveModal>,
+    pub busy: bool,
+    pub status_message: Option<String>,
+    pub tick: usize,
+    pub quit_exit: Option<TuiExit>,
+    pub should_quit: bool,
+    pub last_ctrl_c_tick: Option<usize>,
+}
+
+impl TuiState {
+    pub fn new(
+        cwd_full: impl Into<String>,
+        cwd_display: impl Into<String>,
+        model_name: impl Into<String>,
+        provider_name: impl Into<String>,
+        show_trust_dialog: bool,
+    ) -> Self {
+        let cwd_full_s = cwd_full.into();
+        let cwd_display_s = cwd_display.into();
+        Self {
+            phase: if show_trust_dialog {
+                ScreenPhase::TrustDialog
+            } else {
+                ScreenPhase::Main
+            },
+            trust: TrustScreenState::new(cwd_full_s),
+            app_name: "Kraut Code".to_string(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            model_name: model_name.into(),
+            provider_name: provider_name.into(),
+            cwd_display: cwd_display_s,
+            session_id: "new-session".to_string(),
+            effort: EffortLevelView::XHigh,
+            mode: PermissionModeView::Manual,
+            config: UiConfig::default(),
+            entries: Vec::new(),
+            scroll: 0,
+            auto_scroll: true,
+            total_rendered_lines: 0,
+            last_viewport_height: 16,
+            input: String::new(),
+            cursor_pos: 0,
+            history: Vec::new(),
+            history_idx: None,
+            draft_before_history: String::new(),
+            slash_commands: default_slash_commands(),
+            slash_selected: 0,
+            slash_dismissed: false,
+            models: Vec::new(),
+            sessions: Vec::new(),
+            checkpoints: Vec::new(),
+            context_stats: Vec::new(),
+            permission_rules: PermissionRules::default(),
+            latest_diff_title: "Working Tree Diff".to_string(),
+            latest_diff: Vec::new(),
+            usage: UsageStats::default(),
+            cli_flags_help: default_cli_flags_help(),
+            providers_help: default_providers_help(),
+            active_modal: None,
+            busy: false,
+            status_message: None,
+            tick: 0,
+            quit_exit: None,
+            should_quit: false,
+            last_ctrl_c_tick: None,
+        }
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.config.theme.palette()
+    }
+
+    /// Returns slash commands matching the current prompt input when it starts with `/`.
+    /// Empty slice if input doesn't start with `/`, contains whitespace after the command token,
+    /// or user dismissed the popup.
+    pub fn filtered_slash_commands(&self) -> Vec<&SlashItem> {
+        if self.slash_dismissed || self.active_modal.is_some() {
+            return Vec::new();
+        }
+        let trimmed = self.input.as_str();
+        if !trimmed.starts_with('/') {
+            return Vec::new();
+        }
+        // Hide popup once user has typed a space (editing arguments).
+        if trimmed.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        let query = trimmed[1..].to_ascii_lowercase();
+        let mut exact_or_prefix = Vec::new();
+        let mut contains = Vec::new();
+        for item in &self.slash_commands {
+            let cmd = item.command.trim_start_matches('/').to_ascii_lowercase();
+            if query.is_empty() || cmd.starts_with(&query) {
+                exact_or_prefix.push(item);
+            } else if cmd.contains(&query) || item.description.to_ascii_lowercase().contains(&query)
+            {
+                contains.push(item);
+            }
+        }
+        exact_or_prefix.extend(contains);
+        exact_or_prefix
+    }
+
+    pub fn is_slash_popup_open(&self) -> bool {
+        !self.filtered_slash_commands().is_empty()
+    }
+
+    pub fn filtered_models(&self, filter: &str) -> Vec<&ProviderModelItem> {
+        let q = filter.trim().to_ascii_lowercase();
+        self.models
+            .iter()
+            .filter(|m| {
+                if q.is_empty() {
+                    return true;
+                }
+                m.provider.to_ascii_lowercase().contains(&q)
+                    || m.model_id.to_ascii_lowercase().contains(&q)
+                    || m.display_name.to_ascii_lowercase().contains(&q)
+                    || m.full_id().to_ascii_lowercase().contains(&q)
+            })
+            .collect()
+    }
+
+    pub fn filtered_sessions(&self, filter: &str) -> Vec<&SessionItem> {
+        let q = filter.trim().to_ascii_lowercase();
+        self.sessions
+            .iter()
+            .filter(|s| {
+                if q.is_empty() {
+                    return true;
+                }
+                s.title.to_ascii_lowercase().contains(&q)
+                    || s.preview.to_ascii_lowercase().contains(&q)
+                    || s.id.to_ascii_lowercase().contains(&q)
+                    || s.cwd.to_ascii_lowercase().contains(&q)
+            })
+            .collect()
+    }
+
+    /// Insert a character at `self.cursor_pos`.
+    pub fn insert_char(&mut self, c: char) {
+        self.cursor_pos = self.cursor_pos.min(self.input.len());
+        self.input.insert(self.cursor_pos, c);
+        self.cursor_pos += c.len_utf8();
+        self.slash_dismissed = false;
+        self.slash_selected = 0;
+    }
+
+    /// Delete the character immediately before `self.cursor_pos`.
+    pub fn backspace(&mut self) {
+        if self.cursor_pos == 0 {
+            return;
+        }
+        let prev = prev_char_boundary(&self.input, self.cursor_pos);
+        self.input.drain(prev..self.cursor_pos);
+        self.cursor_pos = prev;
+        self.slash_dismissed = false;
+        self.slash_selected = 0;
+    }
+
+    /// Delete the character immediately at `self.cursor_pos`.
+    pub fn delete_forward(&mut self) {
+        if self.cursor_pos >= self.input.len() {
+            return;
+        }
+        let next = next_char_boundary(&self.input, self.cursor_pos);
+        self.input.drain(self.cursor_pos..next);
+        self.slash_selected = 0;
+    }
+
+    pub fn move_cursor_left(&mut self) {
+        self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
+    }
+
+    pub fn move_cursor_right(&mut self) {
+        self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
+    }
+
+    pub fn move_cursor_home(&mut self) {
+        self.cursor_pos = 0;
+    }
+
+    pub fn move_cursor_end(&mut self) {
+        self.cursor_pos = self.input.len();
+    }
+
+    pub fn clear_input(&mut self) {
+        self.input.clear();
+        self.cursor_pos = 0;
+        self.slash_selected = 0;
+        self.slash_dismissed = false;
+        self.history_idx = None;
+    }
+
+    pub fn set_input(&mut self, text: String) {
+        self.cursor_pos = text.len();
+        self.input = text;
+        self.slash_selected = 0;
+    }
+
+    pub fn delete_word_back(&mut self) {
+        if self.cursor_pos == 0 {
+            return;
+        }
+        let mut idx = self.cursor_pos;
+        while idx > 0 {
+            let p = prev_char_boundary(&self.input, idx);
+            if !self.input[p..idx].chars().all(char::is_whitespace) {
+                break;
+            }
+            idx = p;
+        }
+        while idx > 0 {
+            let p = prev_char_boundary(&self.input, idx);
+            if self.input[p..idx].chars().all(char::is_whitespace) {
+                break;
+            }
+            idx = p;
+        }
+        self.input.drain(idx..self.cursor_pos);
+        self.cursor_pos = idx;
+    }
+
+    /// Apply a `TuiEvent` coming from the host/agent runtime.
+    pub fn apply_event(&mut self, ev: TuiEvent) {
+        match ev {
+            TuiEvent::AppendEntry(entry) => {
+                self.entries.push(entry);
+            }
+            TuiEvent::StreamTextDelta(text) => {
+                if let Some(TranscriptEntry::Assistant(last)) = self.entries.last_mut() {
+                    last.push_str(&text);
+                } else {
+                    self.entries.push(TranscriptEntry::Assistant(text));
+                }
+            }
+            TuiEvent::StreamThinkingDelta(text) => {
+                if let Some(TranscriptEntry::Thinking { text: last, .. }) = self.entries.last_mut()
+                {
+                    last.push_str(&text);
+                } else {
+                    self.entries.push(TranscriptEntry::Thinking {
+                        text,
+                        collapsed: !self.config.show_thinking,
+                    });
+                }
+            }
+            TuiEvent::UpdateLastTool {
+                output,
+                status,
+                diff,
+            } => {
+                if let Some(TranscriptEntry::Tool {
+                    output: last_out,
+                    status: last_status,
+                    diff: last_diff,
+                    ..
+                }) = self
+                    .entries
+                    .iter_mut()
+                    .rev()
+                    .find(|e| matches!(e, TranscriptEntry::Tool { .. }))
+                {
+                    *last_out = output;
+                    *last_status = status;
+                    if !diff.is_empty() {
+                        *last_diff = diff;
+                    }
+                }
+            }
+            TuiEvent::SetBusy(busy) => self.busy = busy,
+            TuiEvent::SetStatus(msg) => self.status_message = msg,
+            TuiEvent::SetModel {
+                display_name,
+                provider,
+            } => {
+                self.model_name = display_name;
+                self.provider_name = provider;
+            }
+            TuiEvent::SetEffort(effort) => self.effort = effort,
+            TuiEvent::SetMode(mode) => self.mode = mode,
+            TuiEvent::SetTheme(theme) => self.config.theme = theme,
+            TuiEvent::SetUsage(usage) => self.usage = usage,
+            TuiEvent::SetContextStats(stats) => self.context_stats = stats,
+            TuiEvent::SetDiff { title, lines } => {
+                self.latest_diff_title = title;
+                self.latest_diff = lines;
+            }
+            TuiEvent::SetSessions(sessions) => self.sessions = sessions,
+            TuiEvent::SetCheckpoints(checkpoints) => self.checkpoints = checkpoints,
+            TuiEvent::SetModels(models) => self.models = models,
+            TuiEvent::SetSlashCommands(cmds) => self.slash_commands = cmds,
+            TuiEvent::SetPermissionRules(rules) => self.permission_rules = rules,
+            TuiEvent::OpenPermissionPrompt(prompt) => {
+                self.active_modal = Some(ActiveModal::PermissionPromptModal(prompt));
+            }
+            TuiEvent::OpenInspector {
+                title,
+                subtitle,
+                items,
+            } => {
+                self.active_modal = Some(ActiveModal::ListInspectorModal {
+                    title,
+                    subtitle,
+                    items,
+                    filter: String::new(),
+                    selected: 0,
+                    scroll: 0,
+                });
+            }
+            TuiEvent::OpenModal(modal) => {
+                self.active_modal = Some(modal);
+            }
+            TuiEvent::SetBtwResponse { answer, streaming } => {
+                if let Some(ActiveModal::BtwOverlay {
+                    answer: cur,
+                    streaming: st,
+                    ..
+                }) = &mut self.active_modal
+                {
+                    *cur = answer;
+                    *st = streaming;
+                } else {
+                    self.active_modal = Some(ActiveModal::BtwOverlay {
+                        question: String::new(),
+                        answer,
+                        streaming,
+                        submitted: true,
+                    });
+                }
+            }
+            TuiEvent::AppendBtwDelta(delta) => {
+                if let Some(ActiveModal::BtwOverlay { answer, .. }) = &mut self.active_modal {
+                    answer.push_str(&delta);
+                }
+            }
+            TuiEvent::ClearTranscript => {
+                self.entries.clear();
+                self.scroll = 0;
+                self.auto_scroll = true;
+            }
+            TuiEvent::Quit => {
+                self.quit_exit = Some(TuiExit::Quit);
+                self.should_quit = true;
+            }
+        }
+    }
+}
+
+pub fn prev_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    if i == 0 {
+        return 0;
+    }
+    i -= 1;
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+pub fn next_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    if i >= s.len() {
+        return s.len();
+    }
+    i += 1;
+    while i < s.len() && !s.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+/// Default built-in slash commands matching Kraut Code & Claude Code ergonomics.
+pub fn default_slash_commands() -> Vec<SlashItem> {
+    vec![
+        SlashItem::new("/model", "[provider/model]", "Switch active model", "Session"),
+        SlashItem::new("/effort", "[low|medium|high|xhigh|max]", "Set reasoning effort", "Session"),
+        SlashItem::new("/permissions", "", "View mode & allow/deny/ask rules", "Safety"),
+        SlashItem::new("/theme", "[name]", "Preview and select color theme", "Appearance"),
+        SlashItem::new("/config", "", "Open interactive settings modal", "Appearance"),
+        SlashItem::new("/context", "", "Inspect token context breakdown", "Session"),
+        SlashItem::new("/usage", "", "Show token usage and cost stats", "Session"),
+        SlashItem::new("/diff", "", "View git diff and session edits", "Code"),
+        SlashItem::new("/rewind", "", "Restore files to a checkpoint", "Code"),
+        SlashItem::new("/resume", "", "Resume a previous session", "Session"),
+        SlashItem::new("/clear", "", "Clear conversation transcript", "Session"),
+        SlashItem::new("/compact", "[instructions]", "Compact conversation history", "Session"),
+        SlashItem::new("/btw", "<question>", "Ask a quick side question", "Session"),
+        SlashItem::new("/mcp", "", "Inspect MCP servers and tools", "Extensions"),
+        SlashItem::new("/hooks", "", "Inspect configured hooks", "Extensions"),
+        SlashItem::new("/memory", "", "Inspect project memory/context files", "Extensions"),
+        SlashItem::new("/skills", "", "List loaded skills", "Extensions"),
+        SlashItem::new("/plugin", "", "Manage plugins", "Extensions"),
+        SlashItem::new("/tasks", "", "View background tasks", "Runtime"),
+        SlashItem::new("/agents", "", "Inspect subagents", "Runtime"),
+        SlashItem::new("/workflows", "", "Inspect workflows", "Runtime"),
+        SlashItem::new("/providers", "", "Show provider auth & models", "Runtime"),
+        SlashItem::new("/status", "", "Show runtime & session status", "Runtime"),
+        SlashItem::new("/doctor", "", "Run environment diagnostics", "Runtime"),
+        SlashItem::new("/changelog", "", "View recent changes", "Help"),
+        SlashItem::new("/help", "", "Show commands, keys, flags & providers", "Help"),
+        SlashItem::new("/exit", "", "Exit Kraut Code", "Session"),
+    ]
+}
+
+fn default_cli_flags_help() -> Vec<KeyValueItem> {
+    vec![
+        KeyValueItem::new("--model <model>", "Model alias or provider/model ID"),
+        KeyValueItem::new("--effort <level>", "low | medium | high | xhigh | max"),
+        KeyValueItem::new("--permission-mode <mode>", "manual | acceptEdits | auto | plan | dontAsk | bypassPermissions"),
+        KeyValueItem::new("--dangerously-skip-permissions", "Skip trust dialog & permission prompts"),
+        KeyValueItem::new("--continue / -c", "Continue most recent session in cwd"),
+        KeyValueItem::new("--resume / -r [id]", "Resume a session by ID or latest"),
+        KeyValueItem::new("--fork-session", "Fork resumed session into a new ID"),
+        KeyValueItem::new("--add-dir <path>", "Grant access to an additional directory"),
+        KeyValueItem::new("--restricted", "Disable bypassPermissions and restrict tools"),
+        KeyValueItem::new("--safe-mode", "Load safe minimal configuration"),
+        KeyValueItem::new("--debug [filter]", "Enable tracing logs to stderr"),
+    ]
+}
+
+fn default_providers_help() -> Vec<KeyValueItem> {
+    vec![
+        KeyValueItem::new("Anthropic", "ANTHROPIC_API_KEY or ~/.config/kraut/key")
+            .with_status(ItemStatus::Inactive),
+        KeyValueItem::new("OpenAI", "OPENAI_API_KEY")
+            .with_status(ItemStatus::Inactive),
+        KeyValueItem::new("Google Gemini", "GEMINI_API_KEY")
+            .with_status(ItemStatus::Inactive),
+        KeyValueItem::new("OpenRouter", "OPENROUTER_API_KEY")
+            .with_status(ItemStatus::Inactive),
+        KeyValueItem::new("Ollama / Local", "http://localhost:11434")
+            .with_status(ItemStatus::Inactive),
+    ]
+}

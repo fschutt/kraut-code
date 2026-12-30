@@ -1,0 +1,137 @@
+pub mod anthropic;
+pub mod gemini;
+pub mod openai_compat;
+pub mod registry;
+
+use crate::types::{ContentBlock, Message, Usage};
+use kraut_config::EffortLevel;
+use serde_json::Value;
+use thiserror::Error;
+
+pub use crate::modes::ThinkingMode;
+pub use anthropic::AnthropicProvider;
+pub use gemini::GeminiProvider;
+pub use openai_compat::OpenAiCompatProvider;
+pub use registry::{ProviderInfo, ProviderRegistry};
+
+pub struct StreamRequest<'a> {
+    pub model: &'a str,
+    pub system: &'a str,
+    pub messages: &'a [Message],
+    pub tools: &'a [Value],
+    pub effort: EffortLevel,
+    pub thinking_mode: ThinkingMode,
+    pub thinking_display: Option<&'a str>,
+    pub thinking_budget_override: Option<u32>,
+    pub max_tokens: Option<u32>,
+    pub task_budget: Option<u32>,
+    pub betas: &'a [String],
+    pub fast_mode: bool,
+    pub cache_ttl: Option<&'a str>,
+}
+
+impl<'a> StreamRequest<'a> {
+    pub fn new(
+        model: &'a str,
+        system: &'a str,
+        messages: &'a [Message],
+        tools: &'a [Value],
+        effort: EffortLevel,
+    ) -> Self {
+        Self {
+            model,
+            system,
+            messages,
+            tools,
+            effort,
+            thinking_mode: ThinkingMode::Enabled,
+            thinking_display: None,
+            thinking_budget_override: None,
+            max_tokens: None,
+            task_budget: None,
+            betas: &[],
+            fast_mode: false,
+            cache_ttl: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StreamResponse {
+    pub content: Vec<ContentBlock>,
+    pub stop_reason: Option<String>,
+    pub usage: Usage,
+}
+
+#[derive(Debug, Clone)]
+pub enum StreamDelta {
+    Text(String),
+    Thinking(String),
+}
+
+#[derive(Debug, Error)]
+pub enum ProviderError {
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("API error {status} ({provider}): {body}")]
+    Status {
+        provider: String,
+        status: u16,
+        body: String,
+    },
+    #[error("stream parse error ({provider}): {message}")]
+    Parse { provider: String, message: String },
+    #[error("configuration error: {0}")]
+    Config(String),
+    #[error("missing API key for provider '{provider}' (checked: {checked})")]
+    MissingApiKey { provider: String, checked: String },
+    #[error("unsupported provider '{0}'")]
+    Unsupported(String),
+}
+
+#[derive(Clone)]
+pub enum AnyProvider {
+    Anthropic(AnthropicProvider),
+    OpenAiCompat(OpenAiCompatProvider),
+    Gemini(GeminiProvider),
+}
+
+impl AnyProvider {
+    pub fn provider_id(&self) -> &str {
+        match self {
+            Self::Anthropic(p) => p.provider_id(),
+            Self::OpenAiCompat(p) => p.provider_id(),
+            Self::Gemini(p) => p.provider_id(),
+        }
+    }
+
+    pub async fn stream_message<F>(
+        &self,
+        req: &StreamRequest<'_>,
+        on_delta: F,
+    ) -> Result<StreamResponse, ProviderError>
+    where
+        F: FnMut(StreamDelta) + Send,
+    {
+        match self {
+            Self::Anthropic(p) => p.stream_message(req, on_delta).await,
+            Self::OpenAiCompat(p) => p.stream_message(req, on_delta).await,
+            Self::Gemini(p) => p.stream_message(req, on_delta).await,
+        }
+    }
+}
+
+/// Extract the next complete SSE frame separated by `\n\n` or `\r\n\r\n`.
+pub(crate) fn next_sse_frame(buf: &mut String) -> Option<String> {
+    let lf = buf.find("\n\n");
+    let crlf = buf.find("\r\n\r\n");
+    let (idx, sep_len) = match (lf, crlf) {
+        (Some(a), Some(b)) if b <= a => (b, 4),
+        (Some(a), _) => (a, 2),
+        (None, Some(b)) => (b, 4),
+        (None, None) => return None,
+    };
+    let frame = buf[..idx].to_string();
+    buf.drain(..idx + sep_len);
+    Some(frame)
+}

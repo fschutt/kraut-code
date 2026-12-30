@@ -1,0 +1,89 @@
+pub mod agent;
+pub mod anthropic;
+pub mod auto_router;
+pub mod bg;
+pub mod cactus;
+pub mod checkpoint;
+pub mod dedup;
+pub mod hooks;
+pub mod local_engine;
+pub mod mcp_runtime;
+pub mod model_profile;
+pub mod modes;
+pub mod output;
+pub mod permissions;
+pub mod plugins;
+pub mod pricing;
+pub mod pricing_cache;
+pub mod providers;
+pub mod session;
+pub mod slash;
+pub mod subagents;
+pub mod tag_parser;
+pub mod tools;
+pub mod types;
+pub mod usage_log;
+pub mod worktree;
+
+pub use agent::{
+    AgentConfig, AgentHandle, build_system_prompt, run_agent_turn, suggest_next_prompt,
+};
+pub use auto_router::{
+    AutoRouteDecision, MODEL_RANKINGS, ModelRanking, TaskComplexity, build_accessible_pool,
+    classify_task, detect_ollama_installed_models, format_rankings_table, is_auto_all,
+    is_local_spec, parse_auto_pool, rank_model, select_from_pool,
+};
+pub use bg::{BgAgentRecord, BgManager, BgStatus};
+pub use cactus::{
+    ClassifierVerdict, classify_prompt_default, find_cactus_binary, parse_cactus_verdict_json,
+};
+pub use checkpoint::{CheckpointManager, FileSnapshot, TurnCheckpoint};
+pub use dedup::ReadDedupCache;
+pub use local_engine::{
+    DiscoveredLocalModel, EngineProgress, HardwareInfo, LocalServerState, detect_hardware,
+    discover_local_models, ensure_hf_server, ensure_local_path_server, format_diagnostics,
+    install_local_runtime, resolve_hf_model, resolve_local_model_path, runtime_dir, server_status,
+    stop_server,
+};
+pub use mcp_runtime::{McpRuntime, McpServerStatus, McpToolSpec, format_mcp_tool_name};
+pub use model_profile::{ModelHarnessProfile, profile_for_model};
+pub use modes::{
+    ContextBreakdown, OutputStyle, ProactivityMode, ThinkingDisplay, ThinkingMode,
+    compact_messages_summary, compute_context_breakdown, next_effort_level, next_permission_mode,
+    permission_mode_glyph, permission_mode_label,
+};
+pub use output::{
+    compile_and_validate_json_schema, parse_autocompact_window, parse_file_specs,
+    parse_stream_json_user_line,
+};
+pub use permissions::{PermissionDecision, PermissionEngine};
+pub use plugins::{
+    LoadedPlugin, PluginMarkdownItem, extract_plugin_zip, fetch_plugin_urls, load_plugins,
+};
+pub use pricing::{ModelPricing, estimate_cost_usd, estimate_tokens, lookup_pricing};
+pub use pricing_cache::{
+    CachedModelRate, PricingCacheFile, is_cache_fresh, load_pricing_cache, lookup_pricing_cached,
+    parse_models_dev_json, pricing_cache_path, refresh_pricing_cache,
+};
+pub use providers::{
+    AnyProvider, ProviderError, ProviderInfo, ProviderRegistry, StreamDelta, StreamRequest,
+    StreamResponse,
+};
+pub use session::{SessionEntry, SessionStore, SessionSummary};
+pub use slash::{
+    ModalKind, SlashAction, SlashCategory, SlashCommandDef, all_commands, complete_commands,
+    find_command, parse_slash_input,
+};
+pub use subagents::{CustomAgentDef, load_custom_agents, resolve_active_agent};
+pub use tag_parser::{
+    build_text_tool_instructions, needs_text_tool_prompt, normalize_response_blocks,
+    parse_raw_assistant_text,
+};
+pub use types::{
+    AgentEvent, ContentBlock, Message, PermissionRequest, PermissionResponse, Role, ToolResult,
+    Usage,
+};
+pub use usage_log::{ModelUsageTotals, UsageLog, UsageRecord, UsageSummary};
+pub use worktree::{
+    WorktreeInfo, create_worktree, detect_pr_session_hint, launch_in_tmux, remove_worktree,
+};

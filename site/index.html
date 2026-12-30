@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kraut Code — Claude Code CLI in Rust</title>
+  <meta name="description" content="A fast, single-binary Claude Code CLI clone written in Rust with ratatui. Compatible with Claude Code settings, flags, hooks, sessions, and MCP configs." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="/">
+        <img src="/favicon.svg" alt="" width="24" height="24" />
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#compat">Compatibility</a>
+        <a href="https://github.com/fschutt/kraut-code/releases">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div class="badge">Rust · ratatui · Single Binary · MIT</div>
+      <h1>Claude Code, rebuilt in Rust.</h1>
+      <p class="lead">
+        <strong>kraut</strong> is a fast terminal coding agent built with <code>ratatui</code> and <code>tokio</code>.
+        Your existing <code>~/.claude/settings.json</code>, <code>CLAUDE.md</code>, hooks, MCP configs,
+        CLI flags, and JSONL sessions carry straight over.
+      </p>
+      <div class="install-box">
+        <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
+        <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+      </div>
+    </section>
+
+    <div class="tui-preview">
+      <div class="tui-bar">KRAUT CODE  claude-sonnet-4-6  ·  effort:high  ·  mode:acceptEdits  ·  ~/dev/my-app</div>
+      <div class="tui-body"><span class="ok">❯</span> Add a --json flag to the status command and run cargo test
+
+  <span class="ok">✓</span> <span class="cyan">Read</span> src/cli.rs
+  <span class="ok">✓</span> <span class="cyan">Edit</span> src/cli.rs
+<span class="dim">    @@ -14,2 +14,4 @@</span>
+<span class="ok">    +    #[arg(long)]</span>
+<span class="ok">    +    pub json: bool,</span>
+  <span class="ok">✓</span> <span class="cyan">Bash</span> cargo test
+
+Done — added <code>--json</code> to <code>status</code> and all 14 tests pass.</div>
+    </div>
+
+    <section id="features" class="grid">
+      <div class="card">
+        <h3>Native ratatui TUI</h3>
+        <p>Flicker-free streaming, colored unified diffs, permission approval modals, command history, and screen-reader mode (<code>--ax-screen-reader</code>).</p>
+      </div>
+      <div class="card">
+        <h3>Drop-in Claude Compatibility</h3>
+        <p>Loads <code>~/.claude/settings.json</code>, project <code>.claude/settings.json</code>, <code>settings.local.json</code>, and <code>.kraut/</code> overrides with lossless key preservation.</p>
+      </div>
+      <div class="card">
+        <h3>Headless &amp; Scripting</h3>
+        <p>Full <code>-p/--print</code> mode with <code>--output-format text|json|stream-json</code>, <code>--max-budget-usd</code>, <code>--max-turns</code>, and <code>--fallback-model</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Built-in Tools &amp; Hooks</h3>
+        <p><code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Bash</code>, gitignore-aware <code>Glob</code> &amp; <code>Grep</code>, plus Claude-compatible <code>PreToolUse</code> / <code>PostToolUse</code> hooks.</p>
+      </div>
+      <div class="card">
+        <h3>API Key Flexibility</h3>
+        <p>Supports <code>ANTHROPIC_API_KEY</code>, <code>KRAUT_API_KEY</code>, <code>~/.config/kraut/key</code>, <code>~/.config/mini-cc/key</code>, and <code>apiKeyHelper</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Session Continuity</h3>
+        <p>Persists conversations as JSONL under <code>~/.claude/projects/</code> with <code>-c/--continue</code>, <code>-r/--resume</code>, and <code>--fork-session</code>.</p>
+      </div>
+    </section>
+
+    <section id="compat">
+      <h2>Quick Reference</h2>
+      <table>
+        <thead>
+          <tr><th>Command</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>kraut</code></td><td>Start interactive ratatui session</td></tr>
+          <tr><td><code>kraut -p "prompt" --output-format stream-json</code></td><td>Headless streaming JSON output</td></tr>
+          <tr><td><code>kraut --model opus --effort xhigh</code></td><td>Select model alias and extended thinking effort</td></tr>
+          <tr><td><code>kraut -c</code> / <code>kraut -r &lt;id&gt;</code></td><td>Continue or resume a Claude Code JSONL session</td></tr>
+          <tr><td><code>kraut doctor</code></td><td>Inspect settings, API key status, MCP servers, and sessions</td></tr>
+          <tr><td><code>kraut config</code></td><td>Print merged settings JSON from all sources</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>Kraut Code · MIT License</span>
+      <span>
+        <a href="https://github.com/fschutt/kraut-code">Source</a> ·
+        <a href="https://github.com/fschutt/kraut-code/releases">Releases</a> ·
+        <a href="/install.sh">install.sh</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>

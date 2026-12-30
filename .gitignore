@@ -1,0 +1,7 @@
+/target
+Cargo.lock
+.DS_Store
+*.log
+*.bak
+.kraut/settings.local.json
+.claude/settings.local.json

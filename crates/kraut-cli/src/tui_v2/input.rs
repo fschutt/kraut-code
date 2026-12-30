@@ -1,0 +1,946 @@
+use crate::tui_v2::theme::ThemeId;
+use crate::tui_v2::view_model::{
+    ActiveModal, EffortLevelView, HelpTab, PermissionChoice, PermissionModeView, ScreenPhase,
+    TuiCommand, TuiExit, TuiState,
+};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind};
+
+/// Handle a single keyboard event, mutating `state` and returning zero or more `TuiCommand`s.
+pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
+    // Only respond to key press / repeat events (avoid double firing on Windows/Kitty release events).
+    if matches!(key.kind, KeyEventKind::Release) {
+        return Vec::new();
+    }
+
+    match state.phase {
+        ScreenPhase::TrustDialog => handle_trust_key(state, key),
+        ScreenPhase::Main => {
+            if state.active_modal.is_some() {
+                handle_modal_key(state, key)
+            } else {
+                handle_main_key(state, key)
+            }
+        }
+    }
+}
+
+/// Handle mouse scroll wheel events for the transcript and scrollable modals.
+pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCommand> {
+    if state.phase != ScreenPhase::Main {
+        return Vec::new();
+    }
+
+    let step = state.config.scroll_speed.max(1) as usize;
+    let up = match mouse.kind {
+        MouseEventKind::ScrollUp => true,
+        MouseEventKind::ScrollDown => false,
+        _ => return Vec::new(),
+    };
+
+    if let Some(modal) = &mut state.active_modal {
+        match modal {
+            ActiveModal::ContextModal { scroll }
+            | ActiveModal::DiffModal { scroll, .. }
+            | ActiveModal::HelpModal { scroll, .. }
+            | ActiveModal::PermissionsModal { scroll, .. }
+            | ActiveModal::ListInspectorModal { scroll, .. } => {
+                if up {
+                    *scroll = scroll.saturating_sub(step);
+                } else {
+                    *scroll = scroll.saturating_add(step);
+                }
+            }
+            _ => {}
+        }
+        return Vec::new();
+    }
+
+    scroll_transcript(state, up, step);
+    Vec::new()
+}
+
+fn handle_trust_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => {
+            state.trust.selected = 0;
+            Vec::new()
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            state.trust.selected = 1;
+            Vec::new()
+        }
+        KeyCode::Char('1') => {
+            state.trust.selected = 0;
+            Vec::new()
+        }
+        KeyCode::Char('2') => {
+            state.trust.selected = 1;
+            Vec::new()
+        }
+        KeyCode::Tab | KeyCode::BackTab => {
+            state.trust.selected = 1 - state.trust.selected;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            if state.trust.is_trusted_selected() {
+                state.phase = ScreenPhase::Main;
+                vec![TuiCommand::TrustConfirmed]
+            } else {
+                state.quit_exit = Some(TuiExit::TrustDeclined);
+                state.should_quit = true;
+                vec![TuiCommand::TrustDeclined]
+            }
+        }
+        KeyCode::Esc | KeyCode::Char('q') => {
+            state.quit_exit = Some(TuiExit::TrustDeclined);
+            state.should_quit = true;
+            vec![TuiCommand::TrustDeclined]
+        }
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            state.quit_exit = Some(TuiExit::TrustDeclined);
+            state.should_quit = true;
+            vec![TuiCommand::TrustDeclined]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+
+    // Global shortcuts
+    match key.code {
+        KeyCode::BackTab => {
+            state.mode = state.mode.cycle_next();
+            return vec![TuiCommand::SetPermissionMode(state.mode)];
+        }
+        KeyCode::Char('o') if ctrl => {
+            state.config.focus_mode = !state.config.focus_mode;
+            return vec![TuiCommand::ConfigChanged(state.config.clone())];
+        }
+        KeyCode::Char('l') if ctrl => {
+            state.entries.clear();
+            state.scroll = 0;
+            state.auto_scroll = true;
+            return Vec::new();
+        }
+        KeyCode::Char('c') if ctrl => {
+            if state.busy {
+                let double = state
+                    .last_ctrl_c_tick
+                    .is_some_and(|t| state.tick.saturating_sub(t) <= 15);
+                if double {
+                    state.quit_exit = Some(TuiExit::Quit);
+                    state.should_quit = true;
+                    return vec![TuiCommand::Quit];
+                }
+                state.last_ctrl_c_tick = Some(state.tick);
+                state.status_message = Some("Interrupted · press Ctrl+C again to quit".to_string());
+                return vec![TuiCommand::InterruptTurn];
+            } else {
+                state.quit_exit = Some(TuiExit::Quit);
+                state.should_quit = true;
+                return vec![TuiCommand::Quit];
+            }
+        }
+        KeyCode::Char('d') if ctrl => {
+            if state.input.is_empty() {
+                state.quit_exit = Some(TuiExit::Quit);
+                state.should_quit = true;
+                return vec![TuiCommand::Quit];
+            }
+            state.delete_forward();
+            return Vec::new();
+        }
+        KeyCode::Esc => {
+            if state.is_slash_popup_open() {
+                state.slash_dismissed = true;
+                return Vec::new();
+            }
+            if state.busy {
+                state.status_message = Some("Interrupting…".to_string());
+                return vec![TuiCommand::InterruptTurn];
+            }
+            return Vec::new();
+        }
+        KeyCode::PageUp => {
+            let page = state.last_viewport_height.saturating_sub(2).max(4);
+            scroll_transcript(state, true, page);
+            return Vec::new();
+        }
+        KeyCode::PageDown => {
+            let page = state.last_viewport_height.saturating_sub(2).max(4);
+            scroll_transcript(state, false, page);
+            return Vec::new();
+        }
+        KeyCode::End if ctrl || state.input.is_empty() => {
+            state.auto_scroll = true;
+            state.scroll = state
+                .total_rendered_lines
+                .saturating_sub(state.last_viewport_height);
+            return Vec::new();
+        }
+        KeyCode::Home if ctrl => {
+            state.auto_scroll = false;
+            state.scroll = 0;
+            return Vec::new();
+        }
+        _ => {}
+    }
+
+    // Slash popup navigation when visible
+    if state.is_slash_popup_open() {
+        let count = state.filtered_slash_commands().len();
+        match key.code {
+            KeyCode::Up => {
+                state.slash_selected = if state.slash_selected == 0 {
+                    count.saturating_sub(1)
+                } else {
+                    state.slash_selected - 1
+                };
+                return Vec::new();
+            }
+            KeyCode::Down => {
+                state.slash_selected = (state.slash_selected + 1) % count.max(1);
+                return Vec::new();
+            }
+            KeyCode::Tab => {
+                if let Some(item) = state
+                    .filtered_slash_commands()
+                    .get(state.slash_selected)
+                    .copied()
+                {
+                    let completed = if item.args.is_empty() {
+                        item.command.clone()
+                    } else {
+                        format!("{} ", item.command)
+                    };
+                    state.set_input(completed);
+                }
+                return Vec::new();
+            }
+            KeyCode::Enter if !shift && !alt => {
+                if let Some(item) = state
+                    .filtered_slash_commands()
+                    .get(state.slash_selected)
+                    .copied()
+                {
+                    let cmd = item.command.clone();
+                    state.clear_input();
+                    return submit_slash(state, cmd, String::new());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Normal prompt editing & history
+    match key.code {
+        KeyCode::Enter if shift || alt => {
+            state.insert_char('\n');
+            Vec::new()
+        }
+        KeyCode::Char('j') if ctrl => {
+            state.insert_char('\n');
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            let text = state.input.trim().to_string();
+            if text.is_empty() {
+                return Vec::new();
+            }
+            if state.history.last().is_none_or(|h| h != &text) {
+                state.history.push(text.clone());
+            }
+            state.clear_input();
+            state.auto_scroll = true;
+
+            if text.starts_with('/') {
+                let mut parts = text.splitn(2, char::is_whitespace);
+                let cmd = parts.next().unwrap_or_default().to_string();
+                let args = parts.next().unwrap_or_default().trim().to_string();
+                submit_slash(state, cmd, args)
+            } else {
+                vec![TuiCommand::SubmitPrompt(text)]
+            }
+        }
+        KeyCode::Backspace => {
+            if ctrl || alt {
+                state.delete_word_back();
+            } else {
+                state.backspace();
+            }
+            Vec::new()
+        }
+        KeyCode::Char('w') if ctrl => {
+            state.delete_word_back();
+            Vec::new()
+        }
+        KeyCode::Char('u') if ctrl => {
+            state.input.drain(..state.cursor_pos.min(state.input.len()));
+            state.cursor_pos = 0;
+            Vec::new()
+        }
+        KeyCode::Char('k') if ctrl => {
+            state.input.truncate(state.cursor_pos.min(state.input.len()));
+            Vec::new()
+        }
+        KeyCode::Delete => {
+            state.delete_forward();
+            Vec::new()
+        }
+        KeyCode::Left => {
+            state.move_cursor_left();
+            Vec::new()
+        }
+        KeyCode::Right => {
+            state.move_cursor_right();
+            Vec::new()
+        }
+        KeyCode::Home => {
+            state.move_cursor_home();
+            Vec::new()
+        }
+        KeyCode::Char('a') if ctrl => {
+            state.move_cursor_home();
+            Vec::new()
+        }
+        KeyCode::End => {
+            state.move_cursor_end();
+            Vec::new()
+        }
+        KeyCode::Char('e') if ctrl => {
+            state.move_cursor_end();
+            Vec::new()
+        }
+        KeyCode::Up => {
+            if !state.history.is_empty() {
+                match state.history_idx {
+                    None => {
+                        state.draft_before_history = state.input.clone();
+                        let last = state.history.len() - 1;
+                        state.history_idx = Some(last);
+                        let val = state.history[last].clone();
+                        state.set_input(val);
+                    }
+                    Some(i) if i > 0 => {
+                        let ni = i - 1;
+                        state.history_idx = Some(ni);
+                        let val = state.history[ni].clone();
+                        state.set_input(val);
+                    }
+                    _ => {}
+                }
+            }
+            Vec::new()
+        }
+        KeyCode::Down => {
+            if let Some(i) = state.history_idx {
+                if i + 1 < state.history.len() {
+                    let ni = i + 1;
+                    state.history_idx = Some(ni);
+                    let val = state.history[ni].clone();
+                    state.set_input(val);
+                } else {
+                    state.history_idx = None;
+                    let draft = std::mem::take(&mut state.draft_before_history);
+                    state.set_input(draft);
+                }
+            }
+            Vec::new()
+        }
+        KeyCode::Char(c) if !ctrl && !alt => {
+            state.insert_char(c);
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Handles slash commands: opens built-in interactive modals immediately AND emits
+/// `TuiCommand::SubmitSlash` so the host can refresh live backend data or handle extensions.
+fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiCommand> {
+    let lower = command.to_ascii_lowercase();
+    let mut cmds = Vec::new();
+
+    match lower.as_str() {
+        "/exit" | "/quit" => {
+            state.quit_exit = Some(TuiExit::Quit);
+            state.should_quit = true;
+            return vec![TuiCommand::Quit];
+        }
+        "/clear" => {
+            state.entries.clear();
+            state.scroll = 0;
+            state.auto_scroll = true;
+        }
+        "/model" if args.is_empty() => {
+            state.active_modal = Some(ActiveModal::ModelPicker {
+                filter: String::new(),
+                selected: 0,
+                scroll: 0,
+            });
+        }
+        "/effort" => {
+            if args.is_empty() {
+                let idx = EffortLevelView::ALL
+                    .iter()
+                    .position(|e| *e == state.effort)
+                    .unwrap_or(0);
+                state.active_modal = Some(ActiveModal::EffortPicker { selected: idx });
+            } else if let Ok(level) = args.parse::<EffortLevelView>() {
+                state.effort = level;
+                cmds.push(TuiCommand::SelectEffort(level));
+                return cmds;
+            }
+        }
+        "/permissions" => {
+            let idx = PermissionModeView::ALL
+                .iter()
+                .position(|m| *m == state.mode)
+                .unwrap_or(0);
+            state.active_modal = Some(ActiveModal::PermissionsModal {
+                tab: 0,
+                selected: idx,
+                scroll: 0,
+            });
+        }
+        "/resume" if args.is_empty() => {
+            // Fall through to SubmitSlash so main.rs loads fresh sessions before opening modal.
+        }
+        "/context" | "/diff" | "/rewind" | "/checkpoint" | "/undo" | "/usage" | "/cost" | "/stats" => {
+            // Fall through to SubmitSlash so main.rs populates real live data before opening modal.
+        }
+        "/config" | "/settings" => {
+            state.active_modal = Some(ActiveModal::ConfigModal { selected: 0 });
+        }
+        "/theme" | "/color" => {
+            if args.is_empty() {
+                let idx = ThemeId::ALL
+                    .iter()
+                    .position(|t| *t == state.config.theme)
+                    .unwrap_or(0);
+                state.active_modal = Some(ActiveModal::ThemePicker {
+                    selected: idx,
+                    original_theme: state.config.theme,
+                });
+            } else if let Ok(id) = args.parse::<ThemeId>() {
+                state.config.theme = id;
+                cmds.push(TuiCommand::SelectTheme(id));
+                return cmds;
+            }
+        }
+        "/help" => {
+            state.active_modal = Some(ActiveModal::HelpModal {
+                tab: HelpTab::SlashCommands,
+                scroll: 0,
+            });
+        }
+        "/btw" => {
+            if args.is_empty() {
+                state.active_modal = Some(ActiveModal::BtwOverlay {
+                    question: String::new(),
+                    answer: String::new(),
+                    streaming: false,
+                    submitted: false,
+                });
+                return cmds;
+            } else {
+                state.active_modal = Some(ActiveModal::BtwOverlay {
+                    question: args.clone(),
+                    answer: String::new(),
+                    streaming: true,
+                    submitted: true,
+                });
+                return vec![TuiCommand::SubmitBtw(args)];
+            }
+        }
+        _ => {}
+    }
+
+    cmds.push(TuiCommand::SubmitSlash { command, args });
+    cmds
+}
+
+fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let mut modal = match state.active_modal.take() {
+        Some(m) => m,
+        None => return Vec::new(),
+    };
+
+    // Ctrl+C closes modal cleanly (rather than killing the app unexpectedly).
+    if matches!(key.code, KeyCode::Char('c')) && ctrl {
+        if let ActiveModal::ThemePicker { original_theme, .. } = modal {
+            state.config.theme = original_theme;
+        }
+        return Vec::new();
+    }
+
+    let mut close = false;
+    let mut cmds = Vec::new();
+
+    match &mut modal {
+        ActiveModal::ModelPicker {
+            filter,
+            selected,
+            scroll,
+        } => {
+            let count = state.filtered_models(filter).len();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up => {
+                    if count > 0 {
+                        *selected = if *selected == 0 {
+                            count - 1
+                        } else {
+                            *selected - 1
+                        };
+                    }
+                }
+                KeyCode::Down => {
+                    if count > 0 {
+                        *selected = (*selected + 1) % count;
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(m) = state.filtered_models(filter).get(*selected).copied() {
+                        let provider = m.provider.clone();
+                        let model = m.model_id.clone();
+                        state.model_name = m.display_name.clone();
+                        state.provider_name = provider.clone();
+                        cmds.push(TuiCommand::SelectModel { provider, model });
+                    }
+                    close = true;
+                }
+                KeyCode::Backspace => {
+                    filter.pop();
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    filter.push(c);
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::EffortPicker { selected } => {
+            let count = EffortLevelView::ALL.len();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = if *selected == 0 {
+                        count - 1
+                    } else {
+                        *selected - 1
+                    };
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1) % count;
+                }
+                KeyCode::Enter => {
+                    let level = EffortLevelView::ALL[*selected];
+                    state.effort = level;
+                    cmds.push(TuiCommand::SelectEffort(level));
+                    close = true;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::PermissionsModal {
+            tab,
+            selected,
+            scroll,
+        } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
+            KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => {
+                *tab = 1 - *tab;
+                *scroll = 0;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                if *tab == 0 {
+                    let count = PermissionModeView::ALL.len();
+                    *selected = if *selected == 0 {
+                        count - 1
+                    } else {
+                        *selected - 1
+                    };
+                } else {
+                    *scroll = scroll.saturating_sub(1);
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if *tab == 0 {
+                    *selected = (*selected + 1) % PermissionModeView::ALL.len();
+                } else {
+                    *scroll = scroll.saturating_add(1);
+                }
+            }
+            KeyCode::Enter if *tab == 0 => {
+                let mode = PermissionModeView::ALL[*selected];
+                state.mode = mode;
+                cmds.push(TuiCommand::SetPermissionMode(mode));
+                close = true;
+            }
+            _ => {}
+        },
+        ActiveModal::ResumePicker {
+            filter,
+            selected,
+            scroll,
+        } => {
+            let count = state.filtered_sessions(filter).len();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up => {
+                    if count > 0 {
+                        *selected = if *selected == 0 {
+                            count - 1
+                        } else {
+                            *selected - 1
+                        };
+                        if *selected < *scroll {
+                            *scroll = *selected;
+                        }
+                    }
+                }
+                KeyCode::Down => {
+                    if count > 0 {
+                        *selected = (*selected + 1) % count;
+                        if *selected >= *scroll + 6 {
+                            *scroll = selected.saturating_sub(5);
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(s) = state.filtered_sessions(filter).get(*selected).copied() {
+                        cmds.push(TuiCommand::ResumeSession(s.id.clone()));
+                    }
+                    close = true;
+                }
+                KeyCode::Backspace => {
+                    filter.pop();
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    filter.push(c);
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::ContextModal { scroll } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
+            KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+            _ => {}
+        },
+        ActiveModal::DiffModal { scroll, .. } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
+            KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+            KeyCode::PageUp => *scroll = scroll.saturating_sub(12),
+            KeyCode::PageDown => *scroll = scroll.saturating_add(12),
+            KeyCode::Home => *scroll = 0,
+            _ => {}
+        },
+        ActiveModal::RewindPicker { selected, scroll } => {
+            let count = state.checkpoints.len();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if count > 0 {
+                        *selected = if *selected == 0 {
+                            count - 1
+                        } else {
+                            *selected - 1
+                        };
+                        if *selected < *scroll {
+                            *scroll = *selected;
+                        }
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if count > 0 {
+                        *selected = (*selected + 1) % count;
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(cp) = state.checkpoints.get(*selected) {
+                        cmds.push(TuiCommand::RewindCheckpoint(cp.id.clone()));
+                    }
+                    close = true;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::ConfigModal { selected } => {
+            let count = 7usize;
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => close = true,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = if *selected == 0 {
+                        count - 1
+                    } else {
+                        *selected - 1
+                    };
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1) % count;
+                }
+                KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => {
+                    adjust_config(state, *selected, true);
+                    cmds.push(TuiCommand::ConfigChanged(state.config.clone()));
+                }
+                KeyCode::Left => {
+                    adjust_config(state, *selected, false);
+                    cmds.push(TuiCommand::ConfigChanged(state.config.clone()));
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::ThemePicker {
+            selected,
+            original_theme,
+        } => {
+            let count = ThemeId::ALL.len();
+            match key.code {
+                KeyCode::Esc => {
+                    state.config.theme = *original_theme;
+                    close = true;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = if *selected == 0 {
+                        count - 1
+                    } else {
+                        *selected - 1
+                    };
+                    // Live preview!
+                    state.config.theme = ThemeId::ALL[*selected];
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1) % count;
+                    // Live preview!
+                    state.config.theme = ThemeId::ALL[*selected];
+                }
+                KeyCode::Enter => {
+                    let chosen = ThemeId::ALL[*selected];
+                    state.config.theme = chosen;
+                    cmds.push(TuiCommand::SelectTheme(chosen));
+                    close = true;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::HelpModal { tab, scroll } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
+            KeyCode::Tab | KeyCode::Right => {
+                *tab = tab.next();
+                *scroll = 0;
+            }
+            KeyCode::BackTab | KeyCode::Left => {
+                *tab = tab.prev();
+                *scroll = 0;
+            }
+            KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+            _ => {}
+        },
+        ActiveModal::UsageModal => {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                close = true;
+            }
+        }
+        ActiveModal::ListInspectorModal {
+            items,
+            filter,
+            selected,
+            scroll,
+            ..
+        } => {
+            let q = filter.trim().to_ascii_lowercase();
+            let count = items
+                .iter()
+                .filter(|it| {
+                    q.is_empty()
+                        || it.key.to_ascii_lowercase().contains(&q)
+                        || it.value.to_ascii_lowercase().contains(&q)
+                        || it
+                            .detail
+                            .as_deref()
+                            .is_some_and(|d| d.to_ascii_lowercase().contains(&q))
+                })
+                .count();
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up => {
+                    if count > 0 {
+                        *selected = if *selected == 0 {
+                            count - 1
+                        } else {
+                            *selected - 1
+                        };
+                    }
+                    *scroll = scroll.saturating_sub(1);
+                }
+                KeyCode::Down => {
+                    if count > 0 {
+                        *selected = (*selected + 1) % count;
+                    }
+                    *scroll = scroll.saturating_add(1);
+                }
+                KeyCode::PageUp => *scroll = scroll.saturating_sub(8),
+                KeyCode::PageDown => *scroll = scroll.saturating_add(8),
+                KeyCode::Backspace => {
+                    filter.pop();
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    filter.push(c);
+                    *selected = 0;
+                    *scroll = 0;
+                }
+                _ => {}
+            }
+        }
+        ActiveModal::PermissionPromptModal(prompt) => match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                cmds.push(TuiCommand::PermissionDecision {
+                    id: prompt.id.clone(),
+                    choice: PermissionChoice::AllowOnce,
+                });
+                close = true;
+            }
+            KeyCode::Char('a') | KeyCode::Char('A') => {
+                cmds.push(TuiCommand::PermissionDecision {
+                    id: prompt.id.clone(),
+                    choice: PermissionChoice::AllowSession,
+                });
+                close = true;
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                cmds.push(TuiCommand::PermissionDecision {
+                    id: prompt.id.clone(),
+                    choice: PermissionChoice::Deny,
+                });
+                close = true;
+            }
+            KeyCode::Left | KeyCode::Up => {
+                prompt.selected = if prompt.selected == 0 {
+                    2
+                } else {
+                    prompt.selected - 1
+                };
+            }
+            KeyCode::Right | KeyCode::Down | KeyCode::Tab => {
+                prompt.selected = (prompt.selected + 1) % 3;
+            }
+            KeyCode::Enter => {
+                let choice = match prompt.selected {
+                    0 => PermissionChoice::AllowOnce,
+                    1 => PermissionChoice::AllowSession,
+                    _ => PermissionChoice::Deny,
+                };
+                cmds.push(TuiCommand::PermissionDecision {
+                    id: prompt.id.clone(),
+                    choice,
+                });
+                close = true;
+            }
+            _ => {}
+        },
+        ActiveModal::BtwOverlay {
+            question,
+            answer,
+            streaming,
+            submitted,
+        } => match key.code {
+            KeyCode::Esc => close = true,
+            KeyCode::Enter => {
+                if *submitted {
+                    question.clear();
+                    answer.clear();
+                    *streaming = false;
+                    *submitted = false;
+                } else if !question.trim().is_empty() {
+                    let q = question.trim().to_string();
+                    *streaming = true;
+                    *submitted = true;
+                    cmds.push(TuiCommand::SubmitBtw(q));
+                }
+            }
+            KeyCode::Backspace if !*submitted => {
+                question.pop();
+            }
+            KeyCode::Char(c) if !ctrl && !*submitted => {
+                question.push(c);
+            }
+            _ => {}
+        },
+    }
+
+    if !close {
+        state.active_modal = Some(modal);
+    }
+    cmds
+}
+
+fn adjust_config(state: &mut TuiState, row: usize, forward: bool) {
+    match row {
+        0 => {
+            state.config.theme = if forward {
+                state.config.theme.next()
+            } else {
+                state.config.theme.prev()
+            };
+        }
+        1 => state.config.fast_mode = !state.config.fast_mode,
+        2 => state.config.focus_mode = !state.config.focus_mode,
+        3 => {
+            if forward {
+                state.config.scroll_speed = (state.config.scroll_speed + 1).min(12);
+            } else {
+                state.config.scroll_speed = state.config.scroll_speed.saturating_sub(1).max(1);
+            }
+        }
+        4 => state.config.show_thinking = !state.config.show_thinking,
+        5 => {
+            state.config.output_style = if forward {
+                state.config.output_style.next()
+            } else {
+                state.config.output_style.prev()
+            };
+        }
+        6 => {
+            state.config.keybindings_preset = if forward {
+                state.config.keybindings_preset.next()
+            } else {
+                state.config.keybindings_preset.prev()
+            };
+        }
+        _ => {}
+    }
+}
+
+fn scroll_transcript(state: &mut TuiState, up: bool, amount: usize) {
+    let max_scroll = state
+        .total_rendered_lines
+        .saturating_sub(state.last_viewport_height);
+    if up {
+        state.auto_scroll = false;
+        state.scroll = state.scroll.saturating_sub(amount);
+    } else {
+        let next = state.scroll.saturating_add(amount).min(max_scroll);
+        state.scroll = next;
+        if next >= max_scroll {
+            state.auto_scroll = true;
+        }
+    }
+}

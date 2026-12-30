@@ -1,0 +1,140 @@
+pub mod input;
+pub mod modals;
+pub mod render;
+pub mod theme;
+pub mod view_model;
+
+#[cfg(test)]
+mod tests;
+
+#[allow(unused_imports)]
+pub use input::{handle_key_event, handle_mouse_event};
+#[allow(unused_imports)]
+pub use modals::render_modal;
+#[allow(unused_imports)]
+pub use render::{render_app, render_main_screen, render_trust_dialog};
+#[allow(unused_imports)]
+pub use theme::{Theme, ThemeId};
+#[allow(unused_imports)]
+pub use view_model::{
+    ActiveModal, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine, DiffLineKind,
+    EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset, OutputStyle,
+    PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
+    ProviderModelItem, ScreenPhase, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
+    TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState, UiConfig, UsageStats,
+    default_slash_commands,
+};
+
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream};
+use crossterm::execute;
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use futures::StreamExt;
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use std::io;
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+/// Runs the Kraut Code v2 TUI with clean async channels.
+///
+/// The host sends [`TuiEvent`] updates on `event_rx` and receives user actions
+/// as [`TuiCommand`] messages on `cmd_tx`. Terminal state (raw mode, alternate
+/// screen, mouse capture) is always restored on exit.
+pub async fn run_tui_v2(
+    mut state: TuiState,
+    cmd_tx: mpsc::UnboundedSender<TuiCommand>,
+    mut event_rx: mpsc::UnboundedReceiver<TuiEvent>,
+) -> anyhow::Result<TuiExit> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+
+    let res = event_loop(&mut terminal, &mut state, &cmd_tx, &mut event_rx).await;
+
+    let _ = disable_raw_mode();
+    let _ = execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    );
+    let _ = terminal.show_cursor();
+
+    res
+}
+
+async fn event_loop(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    state: &mut TuiState,
+    cmd_tx: &mpsc::UnboundedSender<TuiCommand>,
+    event_rx: &mut mpsc::UnboundedReceiver<TuiEvent>,
+) -> anyhow::Result<TuiExit> {
+    let mut events = EventStream::new();
+    let mut ticker = tokio::time::interval(Duration::from_millis(80));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    terminal.draw(|f| render_app(f, state))?;
+
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                if state.busy {
+                    state.tick = state.tick.wrapping_add(1);
+                    terminal.draw(|f| render_app(f, state))?;
+                }
+            }
+            maybe_ev = event_rx.recv() => {
+                match maybe_ev {
+                    Some(ev) => {
+                        state.apply_event(ev);
+                        // Drain any immediately queued events before redrawing.
+                        while let Ok(next_ev) = event_rx.try_recv() {
+                            state.apply_event(next_ev);
+                        }
+                        if state.should_quit {
+                            return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
+                        }
+                        terminal.draw(|f| render_app(f, state))?;
+                    }
+                    None => {
+                        return Ok(TuiExit::ChannelClosed);
+                    }
+                }
+            }
+            maybe_term = events.next() => {
+                match maybe_term {
+                    Some(Ok(Event::Key(key))) => {
+                        let cmds = handle_key_event(state, key);
+                        for cmd in cmds {
+                            let _ = cmd_tx.send(cmd);
+                        }
+                        if state.should_quit {
+                            return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
+                        }
+                        terminal.draw(|f| render_app(f, state))?;
+                    }
+                    Some(Ok(Event::Mouse(mouse))) => {
+                        let cmds = handle_mouse_event(state, mouse);
+                        for cmd in cmds {
+                            let _ = cmd_tx.send(cmd);
+                        }
+                        terminal.draw(|f| render_app(f, state))?;
+                    }
+                    Some(Ok(Event::Resize(_, _))) => {
+                        terminal.draw(|f| render_app(f, state))?;
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => {
+                        return Err(err.into());
+                    }
+                    None => {
+                        return Ok(TuiExit::Quit);
+                    }
+                }
+            }
+        }
+    }
+}
