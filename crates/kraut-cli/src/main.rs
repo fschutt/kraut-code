@@ -1775,16 +1775,17 @@ async fn handle_tui_slash(
         }
         "archive" | "backup" => {
             let mut sessions = kraut_core::scan_all_sessions();
-            sessions.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+            sessions.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
             let total: u64 = sessions.iter().map(|s| s.size_bytes).sum();
             let rows: Vec<ArchiveRow> = sessions
                 .into_iter()
                 .map(|s| {
-                    let pct = if total > 0 {
-                        ((s.size_bytes.saturating_mul(100)) / total).min(100) as u8
-                    } else {
-                        0
-                    };
+                    let pct = s
+                        .size_bytes
+                        .saturating_mul(100)
+                        .checked_div(total)
+                        .unwrap_or(0)
+                        .min(100) as u8;
                     ArchiveRow {
                         id: s.id,
                         source_label: s.source.slug().to_string(),

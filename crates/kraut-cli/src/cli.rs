@@ -1139,6 +1139,33 @@ pub enum AuthCommands {
         #[arg(long = "text")]
         text: bool,
     },
+    /// Mint a Venice AI API key using an EVM Web3 wallet signature (VVV/DIEM on Base)
+    Web3Login {
+        /// Provider (currently supports 'venice')
+        #[arg(long = "provider", default_value = "venice")]
+        provider: String,
+        /// 0x-prefixed EVM wallet address holding staked VVV/DIEM
+        #[arg(long = "address")]
+        address: String,
+        /// Optional pre-signed EIP-191 signature (skips local signer lookup)
+        #[arg(long = "signature")]
+        signature: Option<String>,
+        /// Challenge token from a prior step (when supplying --signature manually)
+        #[arg(long = "token")]
+        token: Option<String>,
+        /// Label/description for the minted API key
+        #[arg(long = "description", default_value = "Kraut Code CLI")]
+        description: String,
+    },
+    /// View or update local x402 USDC spend caps (6-decimal micro ledger)
+    X402Budget {
+        /// New calendar-month cap in USD/USDC (e.g. 5 or 10.50)
+        #[arg(long = "monthly-usd")]
+        monthly_usd: Option<String>,
+        /// New per-query cap in USD/USDC (e.g. 0.05)
+        #[arg(long = "max-query-usd")]
+        max_query_usd: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

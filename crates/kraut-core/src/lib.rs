@@ -25,7 +25,9 @@ pub mod tag_parser;
 pub mod tools;
 pub mod types;
 pub mod usage_log;
+pub mod venice_web3;
 pub mod worktree;
+pub mod x402_budget;
 
 pub use agent::{
     AgentConfig, AgentHandle, build_system_prompt, run_agent_turn, suggest_next_prompt,
@@ -99,6 +101,15 @@ pub use usage_log::{
     ModelUsageTotals, RetroFinding, RetroReport, UsageLog, UsageRecord, UsageSummary,
     analyze_retro_sessions, format_retro_report,
 };
+pub use venice_web3::{
+    Web3KeyChallenge, mint_venice_web3_key, request_web3_key_challenge,
+    sign_message_with_local_wallet,
+};
 pub use worktree::{
     WorktreeInfo, create_worktree, detect_pr_session_hint, launch_in_tmux, remove_worktree,
+};
+pub use x402_budget::{
+    BRAVE_X402_QUERY_MICROS, DEFAULT_MONTHLY_CAP_MICROS, DEFAULT_PER_QUERY_CAP_MICROS,
+    X402BudgetLedger, format_micros, parse_challenge_amount_micros, parse_usd_to_micros,
+    x402_budget_path,
 };

@@ -1,10 +1,40 @@
-use azul::{callbacks::CallbackType, prelude::*, window::HwAcceleration};
+use azul::{
+    callbacks::CallbackType,
+    component::ComponentEventFilter,
+    dom::WebViewEvent,
+    option::OptionWebViewEvent,
+    prelude::*,
+    window::{HwAcceleration, WebViewConfig},
+};
 use chrono::Utc;
 use kraut_core::{
     DetectedGitHost, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
     backup_sessions_to_git, compute_disk_overview, default_archive_dir, detect_git_hosts,
     format_bytes, read_session_preview, scan_all_sessions,
 };
+
+const ALLOWED_POPUP_HOSTS: &[&str] = &[
+    "ppq.ai",
+    "nano-gpt.com",
+    "venice.ai",
+    "search.brave.com",
+    "duckduckgo.com",
+];
+
+fn is_allowed_popup_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host_port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host_port
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    ALLOWED_POPUP_HOSTS
+        .iter()
+        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+}
 
 struct AppState {
     sessions: Vec<UnifiedSession>,
@@ -15,6 +45,7 @@ struct AppState {
     preview_text: String,
     status_message: String,
     archive_dir: std::path::PathBuf,
+    popup_url: Option<String>,
 }
 
 impl AppState {
@@ -47,6 +78,7 @@ impl AppState {
             preview_text,
             status_message,
             archive_dir,
+            popup_url: None,
         }
     }
 
@@ -78,6 +110,55 @@ impl AppState {
             format_bytes(self.overview.total_bytes)
         );
     }
+}
+
+extern "C" fn on_open_ppq_popup(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.popup_url = Some("https://ppq.ai/api-keys".to_string());
+        d.status_message = "Opened PayPerQ crypto top-up popup (ephemeral webview).".to_string();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_open_venice_popup(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.popup_url = Some("https://venice.ai/settings/api".to_string());
+        d.status_message = "Opened Venice Web3 API keys popup (ephemeral webview).".to_string();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.popup_url = Some("https://html.duckduckgo.com/html/".to_string());
+        d.status_message = "Opened web search popup (ephemeral webview).".to_string();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_close_popup(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.popup_url = None;
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_popup_nav(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    if let OptionWebViewEvent::Some(WebViewEvent::NavigationRequested(nav)) =
+        info.get_webview_event()
+        && !is_allowed_popup_url(nav.url.as_str())
+    {
+        info.prevent_default();
+        if let Some(mut d) = data.downcast_mut::<AppState>() {
+            d.status_message = format!("Blocked off-origin popup navigation: {}", nav.url.as_str());
+            return Update::RefreshDom;
+        }
+    }
+    Update::DoNothing
 }
 
 extern "C" fn on_refresh(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -374,6 +455,27 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         ));
     }
     actions.add_child(action_btn(
+        "Crypto Top-Up (PPQ)",
+        "#4a3b1f",
+        "#ffe7b8",
+        data.clone(),
+        on_open_ppq_popup,
+    ));
+    actions.add_child(action_btn(
+        "Venice Web3 Keys",
+        "#382f52",
+        "#e2d8ff",
+        data.clone(),
+        on_open_venice_popup,
+    ));
+    actions.add_child(action_btn(
+        "Web Search",
+        "#1f3e4a",
+        "#c8f0ff",
+        data.clone(),
+        on_open_search_popup,
+    ));
+    actions.add_child(action_btn(
         "Refresh",
         "#1b261e",
         "#9cb29f",
@@ -488,13 +590,43 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         main_pane.add_child(hdr);
     }
 
-    // Scrollable conversation preview
-    let mut preview = Dom::create_div();
-    preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px;");
-    let mut body_text = Dom::create_p_with_text(state.preview_text.as_str());
-    body_text.set_css("font-size: 12px; color: #d6e6d8; margin: 0; white-space: pre-wrap;");
-    preview.add_child(body_text);
-    main_pane.add_child(preview);
+    // Embedded ephemeral <webview> popup (reusing Azul's origin-checked navigation guard)
+    if let Some(ref url) = state.popup_url {
+        let mut popup_bar = Dom::create_div();
+        popup_bar.set_css(
+            "display: flex; flex-direction: row; justify-content: space-between; \
+             align-items: center; padding: 6px 12px; background-color: #18221a; \
+             border-bottom: 1px solid #2d4232;",
+        );
+        let mut lbl = Dom::create_p_with_text(format!("Ephemeral Popup · {url}").as_str());
+        lbl.set_css("font-size: 11px; color: #b7d7ba; margin: 0;");
+        popup_bar.add_child(lbl);
+        popup_bar.add_child(action_btn(
+            "Close Popup",
+            "#4f2424",
+            "#ffd6d6",
+            data.clone(),
+            on_close_popup,
+        ));
+        main_pane.add_child(popup_bar);
+
+        let mut webview = Dom::create_webview_with_config(url.as_str(), WebViewConfig::ephemeral());
+        webview.set_css("flex-grow: 1; width: 100%; min-height: 360px;");
+        webview.add_callback(
+            EventFilter::Component(ComponentEventFilter::WebViewNavigationRequested),
+            data.clone(),
+            on_popup_nav,
+        );
+        main_pane.add_child(webview);
+    } else {
+        // Scrollable conversation preview
+        let mut preview = Dom::create_div();
+        preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px;");
+        let mut body_text = Dom::create_p_with_text(state.preview_text.as_str());
+        body_text.set_css("font-size: 12px; color: #d6e6d8; margin: 0; white-space: pre-wrap;");
+        preview.add_child(body_text);
+        main_pane.add_child(preview);
+    }
 
     let mut body = Dom::create_body();
     body.set_css(

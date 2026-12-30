@@ -19,7 +19,29 @@ pub async fn handle_subcommand(
 ) -> anyhow::Result<()> {
     match cmd {
         Commands::Doctor => cmd_doctor(cwd, settings, loaded_paths, cli),
-        Commands::Auth { command } => cmd_auth(command.as_ref(), settings),
+        Commands::Auth { command } => match command.as_ref() {
+            Some(AuthCommands::Web3Login {
+                provider,
+                address,
+                signature,
+                token,
+                description,
+            }) => {
+                cmd_auth_web3_login(
+                    provider,
+                    address,
+                    signature.as_deref(),
+                    token.as_deref(),
+                    description,
+                )
+                .await
+            }
+            Some(AuthCommands::X402Budget {
+                monthly_usd,
+                max_query_usd,
+            }) => cmd_x402_budget(monthly_usd.as_deref(), max_query_usd.as_deref()),
+            other => cmd_auth(other, settings),
+        },
         Commands::Config { path } => cmd_config(settings, loaded_paths, *path),
         Commands::Sessions { json } => cmd_sessions(cwd, *json),
         Commands::Agents(args) => {
@@ -746,7 +768,98 @@ fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow::Resu
             }
             Ok(())
         }
+        Some(AuthCommands::Web3Login { .. } | AuthCommands::X402Budget { .. }) => {
+            unreachable!("handled in async handle_subcommand")
+        }
     }
+}
+
+async fn cmd_auth_web3_login(
+    provider: &str,
+    address: &str,
+    signature_opt: Option<&str>,
+    token_opt: Option<&str>,
+    description: &str,
+) -> anyhow::Result<()> {
+    let canonical = kraut_config::canonical_provider_id(provider);
+    if canonical != "venice" {
+        anyhow::bail!(
+            "Programmatic Web3 key minting currently supports 'venice' (got '{canonical}'). \
+             For PPQ or NanoGPT, use `kraut gui` crypto top-up popup or `kraut auth login --key <KEY>`."
+        );
+    }
+
+    let (token, signature) = if let (Some(tok), Some(sig)) = (token_opt, signature_opt) {
+        (tok.to_string(), sig.to_string())
+    } else {
+        let ch = kraut_core::request_web3_key_challenge(address).await?;
+        if let Some(sig) = signature_opt {
+            (ch.token, sig.to_string())
+        } else if let Some((sig, signer)) =
+            kraut_core::sign_message_with_local_wallet(&ch.message).await
+        {
+            println!("Signed Venice challenge via local wallet '{signer}'.");
+            (ch.token, sig)
+        } else {
+            println!("Venice Web3 challenge issued for {address}.");
+            println!("No local EVM signer found (checked KRAUT_EVM_SIGNER, `cast`, `purl`).");
+            println!("Sign this message with your wallet (MetaMask/Rabby/Ledger):\n");
+            println!("{}\n", ch.message);
+            println!("Then finish minting with:");
+            println!(
+                "  kraut auth web3-login --provider venice --address {address} --token '{}' --signature <0xSIG>",
+                ch.token
+            );
+            return Ok(());
+        }
+    };
+
+    let api_key =
+        kraut_core::mint_venice_web3_key(address, &token, &signature, description).await?;
+    let masked = kraut_config::mask_key(&api_key);
+    kraut_config::set_api_key("venice", &api_key).map_err(anyhow::Error::msg)?;
+    println!("Minted Venice API key ({masked}) and stored securely in OS keyring.");
+    println!("Use it with: kraut --model venice:z-ai-glm-5-3");
+    Ok(())
+}
+
+fn cmd_x402_budget(monthly_usd: Option<&str>, max_query_usd: Option<&str>) -> anyhow::Result<()> {
+    let mut ledger = kraut_core::X402BudgetLedger::load_default();
+    let mut changed = false;
+    if let Some(m) = monthly_usd {
+        let micros = kraut_core::parse_usd_to_micros(m)
+            .ok_or_else(|| anyhow::anyhow!("Invalid --monthly-usd amount: '{m}'"))?;
+        ledger.monthly_cap_micros = micros;
+        changed = true;
+    }
+    if let Some(q) = max_query_usd {
+        let micros = kraut_core::parse_usd_to_micros(q)
+            .ok_or_else(|| anyhow::anyhow!("Invalid --max-query-usd amount: '{q}'"))?;
+        ledger.per_query_cap_micros = micros;
+        changed = true;
+    }
+    if changed {
+        ledger.save_default()?;
+    }
+    let month = kraut_core::x402_budget::current_utc_month();
+    println!(
+        "x402 Budget Ledger ({})",
+        kraut_core::x402_budget_path().display()
+    );
+    println!(
+        "  Month ({month}):  ${} settled · ${} held",
+        kraut_core::format_micros(ledger.spent_in_month(&month)),
+        kraut_core::format_micros(ledger.held_in_month(&month)),
+    );
+    println!(
+        "  Monthly cap:      ${} USDC",
+        kraut_core::format_micros(ledger.monthly_cap_micros)
+    );
+    println!(
+        "  Max per query:    ${} USDC",
+        kraut_core::format_micros(ledger.per_query_cap_micros)
+    );
+    Ok(())
 }
 
 fn cmd_config(

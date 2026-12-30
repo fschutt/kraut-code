@@ -1709,6 +1709,18 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                     .map(str::to_string);
                 let body = r.text().await.unwrap_or_default();
                 let challenge = header_challenge.unwrap_or_else(|| body.clone());
+                let cost_micros = crate::x402_budget::parse_challenge_amount_micros(&challenge);
+                let hold_id = format!("x402-{}", uuid::Uuid::new_v4());
+                let month = crate::x402_budget::current_utc_month();
+                let mut ledger = crate::x402_budget::X402BudgetLedger::load_default();
+                if let Err(refusal) = ledger.reserve(&hold_id, &endpoint, cost_micros, &month) {
+                    return ToolResult {
+                        output: refusal,
+                        is_error: true,
+                        diff: None,
+                    };
+                }
+                let _ = ledger.save_default();
 
                 if let Some(signed_payment) = sign_x402_challenge(&endpoint, &challenge).await {
                     let retry = client
@@ -1725,14 +1737,26 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                                 .get("x-payment-response")
                                 .and_then(|v| v.to_str().ok())
                                 .map(str::to_string);
+                            ledger.settle(&hold_id, cost_micros, receipt.clone());
+                            let _ = ledger.save_default();
                             match r2.json::<Value>().await {
                                 Ok(val) => {
                                     let mut out = format_search_results(
                                         "Brave Search (x402 auto-signed)",
                                         &parse_brave_results(&val, count),
                                     );
+                                    out.push_str(&format!(
+                                        "\n\nx402 settled: ${} USDC (month total ${}/${})",
+                                        crate::x402_budget::format_micros(cost_micros),
+                                        crate::x402_budget::format_micros(
+                                            ledger.spent_in_month(&month)
+                                        ),
+                                        crate::x402_budget::format_micros(
+                                            ledger.monthly_cap_micros
+                                        ),
+                                    ));
                                     if let Some(rec) = receipt {
-                                        out.push_str(&format!("\n\nx402 receipt: {rec}"));
+                                        out.push_str(&format!("\nx402 receipt: {rec}"));
                                     }
                                     return ToolResult {
                                         output: out,
@@ -1750,6 +1774,8 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                             }
                         }
                         Ok(r2) => {
+                            ledger.release(&hold_id);
+                            let _ = ledger.save_default();
                             let status = r2.status();
                             let body2 = r2.text().await.unwrap_or_default();
                             return ToolResult {
@@ -1762,6 +1788,8 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                             };
                         }
                         Err(e) => {
+                            ledger.release(&hold_id);
+                            let _ = ledger.save_default();
                             return ToolResult {
                                 output: format!("Brave x402 retry failed after signing: {e}"),
                                 is_error: true,
@@ -1770,6 +1798,8 @@ async fn tool_web_search(input: &Value) -> ToolResult {
                         }
                     }
                 }
+                ledger.release(&hold_id);
+                let _ = ledger.save_default();
 
                 return ToolResult {
                     output: format!(
