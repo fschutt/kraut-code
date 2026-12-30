@@ -70,9 +70,39 @@ jobs:
             kraut-${{ matrix.target }}.tar.gz*
             kraut-${{ matrix.target }}.zip*
 
+  build-gui:
+    name: Build GUI (azul static, CPU-only) (${{ matrix.target }})
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build minimal kraut-gui (static azul, no GPU)
+        run: cargo build --release --manifest-path crates/kraut-gui/Cargo.toml --target ${{ matrix.target }}
+      - name: Package GUI
+        run: |
+          mkdir -p dist-gui
+          cp "crates/kraut-gui/target/${{ matrix.target }}/release/kraut-gui" dist-gui/kraut-gui
+          tar -C dist-gui -czf "kraut-gui-${{ matrix.target }}.tar.gz" kraut-gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kraut-gui-${{ matrix.target }}
+          path: kraut-gui-${{ matrix.target }}.tar.gz
+
   publish-release:
     name: Publish GitHub Release
-    needs: build-release
+    needs: [build-release, build-gui]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

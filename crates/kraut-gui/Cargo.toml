@@ -1,0 +1,22 @@
+[package]
+name = "kraut-gui"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Felix Schütt <felix.schuett@maps4print.com>"]
+repository = "https://github.com/fschutt/kraut-code"
+homepage = "https://krautcode.app"
+
+[[bin]]
+name = "kraut-gui"
+path = "src/main.rs"
+
+[dependencies]
+# Static link to fschutt/azul pinned to origin/master (87d202ab54).
+# Minimal features: no GPU extras, no audio/video/pdf/db/http/svg/xml/icu/fluent/a11y/logging.
+# Local ../azul HEAD (81412bc586) is ahead of origin; to test against ../azul locally,
+# add `[patch."https://github.com/fschutt/azul"] azul-dll = { path = "../../azul/dll" }`.
+azul = { git = "https://github.com/fschutt/azul", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", package = "azul-dll", default-features = false, features = ["link-static"] }
+chrono = { version = "0.4", features = ["serde"] }
+kraut-config = { path = "../kraut-config" }
+kraut-core = { path = "../kraut-core" }

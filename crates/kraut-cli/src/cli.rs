@@ -775,6 +775,28 @@ pub enum Commands {
         command: EngineCommands,
     },
 
+    /// Archive / back up local sessions (Claude, Antigravity, Gemini, Codex, OpenCode) to .zip with base64 image extraction
+    Archive {
+        /// List discovered sessions & disk usage without creating an archive
+        #[arg(long = "list")]
+        list: bool,
+        /// Filter by source (claude, antigravity, gemini, codex, opencode)
+        #[arg(long = "source")]
+        source: Option<String>,
+        /// Archive only the session matching this ID prefix
+        #[arg(long = "id")]
+        id: Option<String>,
+        /// Output .zip path (defaults to Google Drive sync folder or ~/.kraut/archives/)
+        #[arg(long = "out")]
+        out: Option<PathBuf>,
+        /// Keep base64 image blobs inline instead of extracting deduplicated media/ files
+        #[arg(long = "no-extract-images")]
+        no_extract_images: bool,
+        /// Output JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+
     /// Delete a project's stored data from this computer only
     Purge {
         /// Project path to purge (defaults to current directory)

@@ -60,6 +60,21 @@ pub async fn handle_subcommand(
             Ok(())
         }
         Commands::Engine { command } => cmd_engine(command).await,
+        Commands::Archive {
+            list,
+            source,
+            id,
+            out,
+            no_extract_images,
+            json,
+        } => cmd_archive(
+            *list,
+            source.as_deref(),
+            id.as_deref(),
+            out.as_deref(),
+            !*no_extract_images,
+            *json,
+        ),
         Commands::Purge {
             path,
             all,
@@ -1372,6 +1387,83 @@ fn cmd_models(
     Ok(())
 }
 
+
+fn cmd_archive(
+    list_only: bool,
+    source_filter: Option<&str>,
+    id_prefix: Option<&str>,
+    out_path: Option<&Path>,
+    extract_images: bool,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    let mut sessions = kraut_core::scan_all_sessions();
+    if let Some(src) = source_filter {
+        let needle = src.trim().to_ascii_lowercase();
+        sessions.retain(|s| s.source.slug() == needle || s.source.label().to_ascii_lowercase().contains(&needle));
+    }
+    if let Some(pref) = id_prefix {
+        sessions.retain(|s| s.id.starts_with(pref));
+    }
+    let ov = kraut_core::compute_disk_overview(&sessions);
+
+    if list_only {
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&json!({ "overview": ov, "sessions": sessions }))?);
+            return Ok(());
+        }
+        println!(
+            "Total: {} session(s), {}",
+            ov.total_sessions,
+            kraut_core::format_bytes(ov.total_bytes)
+        );
+        for (src, (count, bytes)) in &ov.by_source {
+            println!("  {src:<16} {:>10}  ({count})", kraut_core::format_bytes(*bytes));
+        }
+        println!("\nLargest sessions:");
+        let mut by_size = sessions.clone();
+        by_size.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        for s in by_size.iter().take(12) {
+            println!(
+                "  {:<12} {:>10}  {:<12} {}",
+                s.id.chars().take(12).collect::<String>(),
+                kraut_core::format_bytes(s.size_bytes),
+                s.source.slug(),
+                s.title.chars().take(48).collect::<String>()
+            );
+        }
+        return Ok(());
+    }
+
+    if sessions.is_empty() {
+        anyhow::bail!("No matching sessions found to archive.");
+    }
+    let dest = match out_path {
+        Some(p) => p.to_path_buf(),
+        None => kraut_core::default_archive_dir().join(format!(
+            "kraut-backup-{}.zip",
+            chrono::Utc::now().format("%Y%m%d-%H%M%S")
+        )),
+    };
+    let report = kraut_core::archive_sessions_with_report(&sessions, &dest, extract_images)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "Archived {} session(s): {} -> {} ({})",
+            report.sessions_archived,
+            kraut_core::format_bytes(report.raw_bytes),
+            report.zip_path.display(),
+            kraut_core::format_bytes(report.zip_bytes)
+        );
+        println!(
+            "Images extracted: {} unique, {} deduplicated ({} saved from base64/dup overhead)",
+            report.unique_images_extracted,
+            report.duplicate_images_deduped,
+            kraut_core::format_bytes(report.base64_bytes_saved)
+        );
+    }
+    Ok(())
+}
 
 async fn cmd_engine(cmd: &EngineCommands) -> anyhow::Result<()> {
     match cmd {

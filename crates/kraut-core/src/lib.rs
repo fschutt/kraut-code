@@ -17,6 +17,7 @@ pub mod pricing;
 pub mod pricing_cache;
 pub mod providers;
 pub mod session;
+pub mod sessions_hub;
 pub mod slash;
 pub mod subagents;
 pub mod tag_parser;
@@ -70,6 +71,11 @@ pub use providers::{
     StreamResponse,
 };
 pub use session::{SessionEntry, SessionStore, SessionSummary};
+pub use sessions_hub::{
+    ArchiveReport, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
+    archive_sessions_with_report, compute_disk_overview, default_archive_dir, format_bytes,
+    path_disk_usage, read_session_preview, scan_all_sessions,
+};
 pub use slash::{
     ModalKind, SlashAction, SlashCategory, SlashCommandDef, all_commands, complete_commands,
     find_command, parse_slash_input,
