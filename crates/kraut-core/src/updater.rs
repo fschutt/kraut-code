@@ -698,7 +698,8 @@ pub fn extract_kraut_binary(archive_path: &Path, dest_path: &Path) -> anyhow::Re
         let mut za = zip::ZipArchive::new(file)?;
         for i in 0..za.len() {
             let mut entry = za.by_index(i)?;
-            let base = Path::new(entry.name())
+            let entry_name = entry.name()?.into_owned();
+            let base = Path::new(&entry_name)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
