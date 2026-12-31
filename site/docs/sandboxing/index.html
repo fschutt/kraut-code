@@ -91,7 +91,6 @@
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="true">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -109,18 +108,6 @@
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="true">Docs</a>
       <div class="fl-m-group">
@@ -129,7 +116,7 @@
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -186,51 +173,52 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing" aria-current="page">Sandboxing &amp; Search</a>
-        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/security">Security &amp; Safety</a>
         <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <h2 id="websearch-agentic-payments-search">WebSearch &amp; Agentic Payments (<code>/search</code>)</h2>
+        <h2 id="layered-search-custom-rag-search">Layered Search &amp; Custom RAG (<code>/search</code>)</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and agentic payments modal" loading="lazy" /><figcaption>Interactive <code>/search</code> &amp; agentic payments modal (Brave API, x402 USDC, Chrome CDP, DuckDuckGo).</figcaption></figure>
-<p>Kraut Code supports four search backends in priority order (configurable via <code>/search</code>):</p>
+<p>Kraut Code can layer search backends in priority order — configure them anytime with <code>/search</code>:</p>
 <ul>
-<li>1. <strong>Brave Search API</strong> (using <code>BRAVE_API_KEY</code> from the OS keyring)</li>
-<li>2. <strong>Brave x402 HTTP 402 flow</strong> (auto-signs via <code>KRAUT_X402_SIGNER</code> / <code>purl</code> when within budget)</li>
-<li>3. <strong>Local Chrome CDP</strong> (drives a live tab when <code>127.0.0.1:9222</code> is open)</li>
-<li>4. <strong>DuckDuckGo HTML fallback</strong> (zero API key required)</li>
+<li>1. <strong>Brave Search API</strong> (using <code>BRAVE_API_KEY</code> from your OS keyring)</li>
+<li>2. <strong>Brave x402 pay-per-search</strong> (USDC micropayments signed automatically when within your budget)</li>
+<li>3. <strong>Local Chrome session</strong> (uses a live tab when Chrome DevTools is open on <code>127.0.0.1:9222</code>)</li>
+<li>4. <strong>DuckDuckGo fallback</strong> (no API key required)</li>
+<li>5. <strong>Custom RAG adapters</strong> — attach local directories, CLI tools, or HTTP JSON endpoints directly to your agent sandbox so search queries include your own docs and knowledge base.</li>
 </ul>
 <h3 id="spend-cap-ledger">Spend Cap Ledger</h3>
-<p>x402 micropayments use a 6-decimal integer micro-USD ledger persisted at <code>~/.kraut/x402-budget.json</code> (default: <strong>$5.00/month UTC</strong>, <strong>$0.05/query</strong>). Inspect or update via <code>kraut auth x402-budget</code>.</p>
-<h2 id="os-sandboxing-sandbox">OS Sandboxing (<code>/sandbox</code>)</h2>
+<p>x402 micropayments are capped with a local budget stored at <code>~/.kraut/x402-budget.json</code> (default: <strong>$5.00/month UTC</strong>, <strong>$0.05/query</strong>). View or update limits with <code>kraut auth x402-budget</code>.</p>
+<h2 id="local-sandbox-ci-dispatch-sandbox-run-ci">Local Sandbox &amp; CI Dispatch (<code>/sandbox</code>, <code>/run</code>, <code>/ci</code>)</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut doctor</code> verifying Seatbelt/Bubblewrap containment and secret scrubbing.</figcaption></figure>
-<p>Shell commands executed by the agent can be isolated with pure-safe OS primitives:</p>
+<p>Shell commands run inside OS-level isolation so an agent cannot wander outside your project or read your secrets:</p>
 <ul>
-<li><strong>macOS</strong>: <code>sandbox-exec</code> Seatbelt profile hiding sensitive credential paths</li>
-<li><strong>Linux</strong>: Bubblewrap (<code>bwrap</code>) with <code>--cap-drop ALL</code></li>
-<li><strong>Secret scrubbing</strong>: removes API keys and token env vars from child shells</li>
+<li><strong>macOS</strong>: Seatbelt (<code>sandbox-exec</code>) hides sensitive credential directories</li>
+<li><strong>Linux</strong>: Bubblewrap (<code>bwrap</code>) runs with dropped capabilities</li>
+<li><strong>Secret scrubbing</strong>: strips API keys and token environment variables from child shells</li>
 </ul>
-<p>Modes:</p>
+<p>Modes (toggle with <code>/sandbox</code> or <code>Ctrl+P</code>):</p>
 <ul>
 <li><code>/sandbox off</code> — Disabled</li>
 <li><code>/sandbox auto</code> — Default adaptive sandboxing</li>
-<li><code>/sandbox strict</code> — Maximum isolation (default when launched with <code>--restricted</code>)</li>
+<li><code>/sandbox strict</code> — Maximum isolation (also used by <code>--restricted</code>)</li>
 </ul>
-<p>Inspect active backend and rules anytime with <code>/sandbox</code>.</p>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/permission-modes"><span>Previous</span><strong>← Permission Modes</strong></a><a class="next" href="/docs/security"><span>Next</span><strong>Security Posture →</strong></a></nav>
+<p>Use <code>/run &lt;cmd&gt;</code> to spin up a quick overlay command inside the sandbox, and <code>/ci</code> to dispatch workflows to your own CI network instead of GitHub Actions.</p>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/permission-modes"><span>Previous</span><strong>← Permission Modes</strong></a><a class="next" href="/docs/security"><span>Next</span><strong>Security &amp; Safety →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#websearch-agentic-payments-search">WebSearch &amp; Agentic Payments (/search)</a></li>
-          <li><a href="#os-sandboxing-sandbox">OS Sandboxing (/sandbox)</a></li>
+          <li><a href="#layered-search-custom-rag-search">Layered Search &amp; Custom RAG (/search)</a></li>
+          <li><a href="#local-sandbox-ci-dispatch-sandbox-run-ci">Local Sandbox &amp; CI Dispatch (/sandbox, /run, /ci)</a></li>
         </ol>
       </aside>
     </div>
@@ -241,11 +229,9 @@
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>

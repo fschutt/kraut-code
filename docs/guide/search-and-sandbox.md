@@ -1,34 +1,35 @@
-# Web Search, Payments & Sandboxing
+# Web Search, Payments, RAG & Sandboxing
 
-## WebSearch & Agentic Payments (`/search`)
+## Layered Search & Custom RAG (`/search`)
 
 <!-- insert:screenshot:search-payments -->
 
-Kraut Code supports four search backends in priority order (configurable via `/search`):
+Kraut Code can layer search backends in priority order — configure them anytime with `/search`:
 
-1. **Brave Search API** (using `BRAVE_API_KEY` from the OS keyring)
-2. **Brave x402 HTTP 402 flow** (auto-signs via `KRAUT_X402_SIGNER` / `purl` when within budget)
-3. **Local Chrome CDP** (drives a live tab when `127.0.0.1:9222` is open)
-4. **DuckDuckGo HTML fallback** (zero API key required)
+1. **Brave Search API** (using `BRAVE_API_KEY` from your OS keyring)
+2. **Brave x402 pay-per-search** (USDC micropayments signed automatically when within your budget)
+3. **Local Chrome session** (uses a live tab when Chrome DevTools is open on `127.0.0.1:9222`)
+4. **DuckDuckGo fallback** (no API key required)
+5. **Custom RAG adapters** — attach local directories, CLI tools, or HTTP JSON endpoints directly to your agent sandbox so search queries include your own docs and knowledge base.
 
 ### Spend Cap Ledger
 
-x402 micropayments use a 6-decimal integer micro-USD ledger persisted at `~/.kraut/x402-budget.json` (default: **$5.00/month UTC**, **$0.05/query**). Inspect or update via `kraut auth x402-budget`.
+x402 micropayments are capped with a local budget stored at `~/.kraut/x402-budget.json` (default: **$5.00/month UTC**, **$0.05/query**). View or update limits with `kraut auth x402-budget`.
 
-## OS Sandboxing (`/sandbox`)
+## Local Sandbox & CI Dispatch (`/sandbox`, `/run`, `/ci`)
 
 <!-- insert:screenshot:sandbox -->
 
-Shell commands executed by the agent can be isolated with pure-safe OS primitives:
+Shell commands run inside OS-level isolation so an agent cannot wander outside your project or read your secrets:
 
-- **macOS**: `sandbox-exec` Seatbelt profile hiding sensitive credential paths
-- **Linux**: Bubblewrap (`bwrap`) with `--cap-drop ALL`
-- **Secret scrubbing**: removes API keys and token env vars from child shells
+- **macOS**: Seatbelt (`sandbox-exec`) hides sensitive credential directories
+- **Linux**: Bubblewrap (`bwrap`) runs with dropped capabilities
+- **Secret scrubbing**: strips API keys and token environment variables from child shells
 
-Modes:
+Modes (toggle with `/sandbox` or `Ctrl+P`):
 
 - `/sandbox off` — Disabled
 - `/sandbox auto` — Default adaptive sandboxing
-- `/sandbox strict` — Maximum isolation (default when launched with `--restricted`)
+- `/sandbox strict` — Maximum isolation (also used by `--restricted`)
 
-Inspect active backend and rules anytime with `/sandbox`.
+Use `/run <cmd>` to spin up a quick overlay command inside the sandbox, and `/ci` to dispatch workflows to your own CI network instead of GitHub Actions.

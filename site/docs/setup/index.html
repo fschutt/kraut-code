@@ -91,7 +91,6 @@
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="true">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -109,18 +108,6 @@
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="true">Docs</a>
       <div class="fl-m-group">
@@ -129,7 +116,7 @@
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -186,47 +173,60 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/security">Security &amp; Safety</a>
         <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
         <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut --help</code> showing Claude Code CLI parity flags and Kraut subcommands.</figcaption></figure>
-<p>Kraut Code (<code>kraut</code>) is a single-binary Rust coding agent compatible with Claude Code settings, hooks, <code>CLAUDE.md</code>, MCP configs, OMP/Pi skills, and JSONL sessions.</p>
+<p>Kraut Code (<code>kraut</code>) is a single-binary coding agent that works as a drop-in replacement for Claude Code — reading your existing settings, hooks, <code>CLAUDE.md</code>, MCP configs, Pi/OMP plugins, and JSONL sessions — while adding sandboxing, 32 providers, session archiving, document I/O, and a fast desktop GUI.</p>
 <h2 id="install">Install</h2>
 <div class="docs-pre"><pre class="snippet"><code>curl -fsSL https://krautcode.app/install.sh | sh</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>On macOS ARM64 and Linux x86_64, <code>install.sh</code> downloads the unified binary (CLI + static CPU-only Azul GUI), verifies its <strong>SHA-384</strong> checksum sidecar (matching <code>tools.azlin.io</code> / <code>azci</code>), and swaps atomically into <code>~/.local/bin/kraut</code>.</p>
-<p>Set <code>KRAUT_NO_GUI=1</code> to install the CLI-only binary.</p>
+<p>On macOS ARM64 and Linux x86_64, <code>install.sh</code> downloads the unified binary (terminal TUI + desktop GUI), verifies its SHA-384 checksum, and installs it into <code>~/.local/bin/kraut</code>.</p>
+<p>Set <code>KRAUT_NO_GUI=1</code> to install the smaller CLI-only binary.</p>
 <h2 id="first-run">First Run</h2>
-<div class="docs-pre"><pre class="snippet"><code># Interactive TUI (prompts for folder trust first)
+<div class="docs-pre"><pre class="snippet"><code># Interactive TUI (asks before trusting a new folder)
 kraut
 
-# Single-shot non-interactive prompt
+# Run a single prompt and exit
 kraut -p &quot;summarize this repository&quot;
 
-# Resume the previous session
+# Pick up where you left off
 kraut --continue
 kraut --resume &lt;session-id&gt;
 
-# Launch the static CPU session &amp; archive GUI
+# Open the desktop GUI
 kraut gui</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="what-makes-kraut-different">What Makes Kraut Different</h2>
+<ul>
+<li>1. <strong>Full Claude CLI compatibility</strong> — use your existing flags, settings, hooks, and publish workflows including artifacts, docs, and <code>/ship</code>.</li>
+<li>2. <strong>Local sandbox &amp; CI dispatch</strong> — run commands inside an overlay with <code>/run &lt;cmd&gt;</code>, configure permissions with <code>/sandbox</code> (<code>Ctrl+P</code>), and dispatch <code>/ci</code> to your own runner.</li>
+<li>3. <strong>Pi &amp; OMP plugin support</strong> — MCP servers and skills from Pi and OMP are auto-detected alongside your Claude configs.</li>
+<li>4. <strong>Session archive &amp; cost control</strong> — zip old sessions instead of deleting them, inspect spend and archive health with <code>/overview</code>, and fine-tune routing with a local decision model.</li>
+<li>5. <strong>Branch freely &amp; freeze subagents</strong> — <code>/btw</code> supports quick-branching without cluttering your main thread; <code>/freeze</code> suspends active subagents and <code>/resume</code> picks them back up.</li>
+<li>6. <strong>Layered search &amp; RAG</strong> — combine Brave Search, pay-per-search x402 USDC micropayments, your local Chrome session, DuckDuckGo fallback, and custom RAG adapters.</li>
+<li>7. <strong>Built-in document I/O</strong> — read and write <code>docx</code>, <code>xlsx</code>, <code>html</code>, and <code>pdf</code> natively, and move files in and out of the sandbox with <code>/import &lt;path&gt;</code> and <code>/export</code>.</li>
+</ul>
 <h2 id="essential-slash-commands">Essential Slash Commands</h2>
 <ul>
-<li><code>/help</code> — Slash commands, keybindings, CLI flags, providers, and these Docs</li>
-<li><code>/model</code> — Switch between any of the 32 built-in providers or local models</li>
-<li><code>/keys</code> — Manage API keys in the OS keyring and audit plaintext leaks</li>
+<li><code>/help</code> — Slash commands, keybindings, flags, providers, and offline docs</li>
+<li><code>/model</code> — Switch between 32 built-in providers or local models</li>
+<li><code>/keys</code> — Save API keys in your OS keyring and spot leaked plaintext keys</li>
+<li><code>/overview</code> — Inspect sessions, spend, and archive health in one view</li>
 <li><code>/usage</code> — Color-coded spend breakdown by provider and model</li>
-<li><code>/archive</code> — Inspect disk space and zip/clean up old AI sessions</li>
-<li><code>/sandbox</code> — Toggle macOS Seatbelt / Linux Bubblewrap isolation</li>
-<li><code>/btw</code> — Ask a quick side question without polluting the main transcript</li>
-<li><code>/about</code> — Version, Our Lady Braille portrait, live binary <strong>SHA-384</strong>, and PQC signing status</li>
+<li><code>/archive</code> — Browse disk usage and zip/clean up old AI sessions</li>
+<li><code>/sandbox</code> — Toggle isolation and permission rules (<code>Ctrl+P</code>)</li>
+<li><code>/btw</code> — Ask a side question or branch off quickly</li>
+<li><code>/freeze</code> / <code>/resume</code> — Pause active subagents and pick them back up later</li>
+<li><code>/import</code> / <code>/export</code> — Move files and documents into or out of the sandbox</li>
+<li><code>/about</code> — Version, checksum of the running binary, and signing status</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="next" href="/docs/interactive-mode"><span>Next</span><strong>Interactive TUI Mode →</strong></a></nav>
       </article>
@@ -235,6 +235,7 @@ kraut gui</code></pre><button class="code-copy" type="button">Copy</button></div
         <ol>
           <li><a href="#install">Install</a></li>
           <li><a href="#first-run">First Run</a></li>
+          <li><a href="#what-makes-kraut-different">What Makes Kraut Different</a></li>
           <li><a href="#essential-slash-commands">Essential Slash Commands</a></li>
         </ol>
       </aside>
@@ -246,11 +247,9 @@ kraut gui</code></pre><button class="code-copy" type="button">Copy</button></div
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>

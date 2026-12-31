@@ -1,6 +1,6 @@
 # Providers, Keyring & Auto-Routing
 
-Kraut Code connects to **32 built-in providers** plus local models via short prefixes:
+Kraut Code connects to **32 built-in providers** plus local models using short prefixes:
 
 | Prefix | Provider | Notes |
 |---|---|---|
@@ -8,15 +8,15 @@ Kraut Code connects to **32 built-in providers** plus local models via short pre
 | `oai:` | OpenAI | GPT-5 / o-series / Codex |
 | `google:` | Google AI Studio | Gemini API (free tier available) |
 | `or:` | OpenRouter | Single endpoint including `:free` routes |
-| `groq:` | Groq | Fast inference with generous free tier |
-| `opencode:` | OpenCode Zen | Free/subscription routes |
-| `github:` | GitHub Models | Prototyping via GitHub token |
+| `groq:` | Groq | Fast inference with a generous free tier |
+| `opencode:` | OpenCode Zen | Free and subscription routes |
+| `github:` | GitHub Models | Prototyping via your GitHub token |
 | `nvidia:` | NVIDIA NIM | API catalog |
-| `venice:` | Venice AI | Private / abliterated models & Web3 key minting |
+| `venice:` | Venice AI | Private models and Web3 key minting |
 | `hetzner:` | Hetzner | Self-hosted GLM / OpenAI-compatible endpoints |
 | `zai:` | Z.AI | GLM models |
 | `ppq:` / `routstr:` | PayPerQ / Routstr | Crypto-funded API keys |
-| `ollama:` / `hf:` | Local | Ollama daemon or built-in local inference engine |
+| `ollama:` / `hf:` | Local | Ollama daemon or local model weights |
 
 ## OS Keyring (`/keys` & `kraut auth`)
 
@@ -24,18 +24,18 @@ Kraut Code connects to **32 built-in providers** plus local models via short pre
 
 <!-- insert:screenshot:sandbox-keys -->
 
-Store keys securely in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:
+Your API keys stay in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:
 
-- `/keys` inspects active, multiple, and stale keys and lets you paste a new token directly into the keyring.
-- Key prefixes auto-route to the right provider (`sk-ant-...` → Anthropic, `sk-or-...` → OpenRouter, etc.).
-- When an API call fails (401/402/429), Kraut opens the guided recovery modal to switch keys or models immediately.
+- `/keys` lists active, duplicate, and stale keys and lets you paste a new token straight into the keyring.
+- Key prefixes auto-detect the provider (`sk-ant-...` → Anthropic, `sk-or-...` → OpenRouter, etc.).
+- If a provider returns `401`, `402`, or `429`, Kraut opens a recovery modal so you can swap keys or switch models without losing your session.
 
-## Auto-Routing (`--model auto` & Kev-0.6B)
+## Auto-Routing (`--model auto` & Decision Model)
 
 ```sh
 kraut --model auto
-kraut --model ant:auto:opus-5-5,sonnet-5-6
+kraut --model ant:auto:opus-4-6,sonnet-4-6
 ```
 
-- Routes easy tasks to cheap/local models and keeps review/security tasks on the strongest model (hard safety floor).
-- Optional **Kev-0.6B** local decision classifier is opt-in via `/kev` or on first `--model auto` run.
+- Sends simpler prompts to cheaper or local models while keeping code review and security tasks on your strongest model.
+- You can fine-tune the optional local **Kev-0.6B** decision classifier on your archived workflow via `/kev` or on your first `--model auto` run.

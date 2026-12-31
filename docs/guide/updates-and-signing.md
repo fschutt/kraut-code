@@ -1,29 +1,27 @@
-# Updates, SHA-384 & PQC Signing
+# Updates & Release Verification
 
-Kraut Code includes a built-in auto-updater and **Azul `azlin-crypto` post-quantum signing** — no GPG or `minisign` binary required.
+Kraut Code ships a built-in auto-updater and verifies every downloaded binary before swapping it in — no GPG or `minisign` needed.
 
 ## Updating Kraut Code
 
 ```sh
-kraut update --check           # check latest release without installing
-kraut update                   # download, verify PQC chain / SHA-384, atomic swap
-kraut update --allow-unsigned  # pre-ceremony SHA-384-only install (before root key is pinned)
-kraut update --version v0.1.4  # pin a specific tag
-kraut update --rollback        # restore <exe>.prev
+kraut update --check           # check for a newer release without installing
+kraut update                   # download, verify checksum & signature, swap atomically
+kraut update --allow-unsigned  # SHA-384-only install before a signing key is pinned
+kraut update --version v0.1.8  # pin a specific release tag
+kraut update --rollback        # restore the previous binary
 ```
 
-At TUI startup, a lightweight background check runs once every 24 hours. Disable it with any of:
-`DISABLE_AUTOUPDATER=1`, `CLAUDE_CODE_DISABLE_AUTO_UPDATE=1`, or `KRAUT_NO_AUTO_UPDATE=1`.
+When the TUI starts, it runs a lightweight update check once every 24 hours. Turn it off with `DISABLE_AUTOUPDATER=1`, `CLAUDE_CODE_DISABLE_AUTO_UPDATE=1`, or `KRAUT_NO_AUTO_UPDATE=1`.
 
-Managed installs (`/usr`, Homebrew Cellar, `/nix/store`, Snap, Flatpak, `WindowsApps`) refuse self-update and clamp to notify-only.
+Package-managed installs (`/usr`, Homebrew Cellar, `/nix/store`, Snap, Flatpak, `WindowsApps`) never overwrite themselves and only notify you when an update is out.
 
-## SHA-384 Integrity (`tools.azlin.io` / `azci` Convention)
+## Checksum & Signature Verification
 
-Every release publishes `.sha384` (96 lowercase hex digits) and `.sha256` sidecars. Both `install.sh` and `kraut update` verify `.sha384` first. Check the running binary's live SHA-384 inside `/about`.
+Every release ships `.sha384` and `.sha256` sidecars. Both `install.sh` and `kraut update` verify `.sha384` first. Run `/about` inside the TUI to see the live checksum of your running binary.
 
-## Post-Quantum Release Signing (`kraut sign`)
+Releases can also be signed with a two-tier post-quantum key chain via `kraut sign`:
+- A long-lived root key stored in your OS Keychain (`Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s`).
+- A rotatable CI signing key (`Ed25519 + ML-DSA-87`).
 
-- **Root key — Suite 4 (`root-1024`)**: `Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s` (FIPS 204 + 205), backed up in the OS Keychain.
-- **CI signing key — Suite 3 (`strong-1024`)**: `Ed25519 + ML-DSA-87` (FIPS 204), rotatable via `kraut sign statement`.
-
-See `DEPLOY.md` for the one-command `kraut sign setup` ceremony and GitHub Actions secret names.
+See `DEPLOY.md` in the repository for setting up `kraut sign setup` in CI.

@@ -1,20 +1,21 @@
-# Usage, Pricing & Retro Analysis
+# Usage, Spend Tracking & Cost Control
 
-Every completed turn is logged locally in `~/.kraut/usage.jsonl` with input, output, cache read/write tokens, provider, model, and estimated USD cost.
+Every completed turn is recorded locally in `~/.kraut/usage.jsonl` with token counts, cache hits, provider, model, and estimated USD cost. Nothing is uploaded anywhere.
 
-## Color-Coded Views
+## Inspecting Spend
 
 <!-- insert:screenshot:usage -->
 
-- **`/usage`** (aliases `/cost`, `/stats`): opens the scrollable Usage & Cost modal showing:
-  - Current session tokens, cache read/write, cost, and context percentage
-  - Local spend across **Today**, **Last 7 days**, **This month**, and **All-time**
-  - A proportional **stacked cost-share bar** with a distinct color per provider
-  - **By Provider** and **By Model** tables tinted by each owning provider's color
-- **`kraut usage`**: prints the same color-coded bar and tables on TTYs (respecting `NO_COLOR=1`).
-- **`kraut usage --json`**: outputs machine-readable JSON totals.
+- **`/overview`**: combined snapshot of your active sessions, spend, and archive health.
+- **`/usage`** (aliases `/cost`, `/stats`): scrollable modal showing:
+  - Current session tokens, cache read/write, cost, and context usage
+  - Totals for **Today**, **Last 7 days**, **This month**, and **All-time**
+  - A proportional cost-share bar colored by provider
+  - **By Provider** and **By Model** breakdowns
+- **`kraut usage`**: prints the same summary in your terminal (honors `NO_COLOR=1`).
+- **`kraut usage --json`**: machine-readable JSON for scripts.
 
-## Deterministic Retro Cost Analysis
+## Retro Cost Analysis
 
 <!-- insert:screenshot:usage-retro -->
 
@@ -22,10 +23,10 @@ Every completed turn is logged locally in `~/.kraut/usage.jsonl` with input, out
 kraut usage --retro
 ```
 
-Scans local JSONL sessions, classifies task complexity (preserving a hard safety floor so security/review tasks are never downgraded), identifies cheaper models that match the intelligence tier, and saves `~/.kraut/routing-profile.json` for `--model auto`.
+Scans your local session history, groups tasks by complexity (never downgrading code review or security tasks), suggests cheaper models that match each tier, and writes `~/.kraut/routing-profile.json` for `--model auto`.
 
-## Caching & Deduplication
+## Caching & Token Savings
 
-- **Read deduplication** avoids re-sending unchanged file contents when read twice with no edits between.
-- **Extended Anthropic prompt caching** supports `ttl: "1h"` for long idle sessions.
-- **Pricing cache** refreshes live rates from `models.dev` into `~/.kraut/pricing-cache.json`.
+- **Read deduplication** skips re-sending unchanged files that were already read in the session.
+- **Extended prompt caching** supports `ttl: "1h"` on Anthropic models for long pauses between turns.
+- **Live pricing cache** refreshes model rates from `models.dev` into `~/.kraut/pricing-cache.json`.

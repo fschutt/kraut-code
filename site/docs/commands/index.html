@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Slash Commands — Kraut Code Docs</title>
-  <meta name="description" content="All 110 visible + 8 hidden slash commands inside Kraut Code." />
+  <meta name="description" content="Built-in slash commands for sessions, branching, sandboxing, search, docs, and more." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -91,7 +91,6 @@
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="true">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -109,18 +108,6 @@
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="true">Docs</a>
       <div class="fl-m-group">
@@ -129,7 +116,7 @@
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -153,7 +140,7 @@
     <div class="container">
       <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Start · v0.1.8</p>
       <h1>Slash Commands</h1>
-      <p class="docs-hero-lead">All 110 visible + 8 hidden slash commands inside Kraut Code.</p>
+      <p class="docs-hero-lead">Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.</p>
     </div>
   </section>
 
@@ -186,27 +173,29 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/security">Security &amp; Safety</a>
         <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
         <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut docs</code> — offline Markdown documentation built straight into the binary.</figcaption></figure>
-<p>Press <code>/</code> in the TUI to open the fuzzy, dynamically resized command palette. Kraut Code ships all 104 visible Claude Code slash commands plus Kraut additions (<code>/providers</code>, <code>/search</code>, <code>/kev</code>, <code>/keys</code>, <code>/archive</code>, <code>/about</code>).</p>
+<p>Press <code>/</code> in the TUI to open the fuzzy command palette. Kraut Code includes Claude Code&#x27;s slash commands plus built-in additions for sandboxing, branching, document I/O, search, archiving, and publishing.</p>
 <h2 id="highlights">Highlights</h2>
 <ul>
-<li><strong>Session</strong>: <code>/clear</code>, <code>/compact</code>, <code>/context</code>, <code>/autocompact</code>, <code>/resume</code>, <code>/rewind</code>, <code>/fork</code>, <code>/rename</code>, <code>/export</code>, <code>/diff</code>, <code>/plan</code>, <code>/btw</code>, <code>/recap</code></li>
-<li><strong>Config &amp; UI</strong>: <code>/config</code>, <code>/model</code>, <code>/effort</code>, <code>/fast</code>, <code>/theme</code>, <code>/focus</code>, <code>/scroll-speed</code>, <code>/output-style</code>, <code>/permissions</code>, <code>/hooks</code>, <code>/mcp</code>, <code>/skills</code>, <code>/plugin</code>, <code>/keybindings</code>, <code>/privacy-settings</code>, <code>/terminal-setup</code></li>
-<li><strong>Account &amp; Info</strong>: <code>/status</code>, <code>/login</code>, <code>/logout</code>, <code>/keys</code>, <code>/usage</code>, <code>/insights</code>, <code>/doctor</code>, <code>/changelog</code>, <code>/upgrade</code>, <code>/help</code> (with <strong>Docs</strong> tab), <code>/about</code> (with live SHA-384)</li>
-<li><strong>Desktop, Voice &amp; Mobile</strong>: <code>/desktop</code> (<code>kraut gui</code>), <code>/voice</code> (Azul <code>Speech</code> push-to-talk in GUI), <code>/remote-control</code> (direct iroh LAN QR dialog)</li>
-<li><strong>Skills</strong>: <code>/init</code>, <code>/code-review</code>, <code>/security-review</code>, <code>/simplify</code>, <code>/verify</code>, <code>/run</code>, <code>/batch</code>, <code>/deep-research</code>, and more</li>
+<li><strong>Session &amp; Branching</strong>: <code>/clear</code>, <code>/compact</code>, <code>/context</code>, <code>/autocompact</code>, <code>/resume</code>, <code>/rewind</code>, <code>/fork</code>, <code>/btw</code> (quick-branch), <code>/freeze</code> (pause subagents), <code>/rename</code>, <code>/overview</code>, <code>/archive</code>, <code>/recap</code></li>
+<li><strong>Sandbox &amp; CI</strong>: <code>/run &lt;cmd&gt;</code> (overlay command), <code>/ci</code> (dispatch to your own runner), <code>/sandbox</code> (<code>Ctrl+P</code> permissions &amp; isolation), <code>/ship</code> (publish sites/artifacts)</li>
+<li><strong>Documents &amp; Files</strong>: <code>/import &lt;path&gt;</code>, <code>/export</code> (supports <code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>, and Markdown transcripts)</li>
+<li><strong>Search &amp; Models</strong>: <code>/search</code> (Brave, x402 USDC, Chrome, DuckDuckGo, custom RAG), <code>/providers</code>, <code>/model</code>, <code>/kev</code> (local decision model), <code>/effort</code>, <code>/fast</code></li>
+<li><strong>Config &amp; Account</strong>: <code>/config</code>, <code>/theme</code>, <code>/focus</code>, <code>/permissions</code>, <code>/hooks</code>, <code>/mcp</code>, <code>/skills</code>, <code>/plugin</code>, <code>/keys</code>, <code>/usage</code>, <code>/doctor</code>, <code>/upgrade</code>, <code>/help</code> (with <strong>Docs</strong> tab), <code>/about</code></li>
+<li><strong>Desktop, Voice &amp; Mobile</strong>: <code>/desktop</code> (<code>kraut gui</code>), <code>/voice</code> (push-to-talk dictation in GUI), <code>/remote-control</code> (local QR pairing)</li>
+<li><strong>Workflows</strong>: <code>/init</code>, <code>/code-review</code>, <code>/security-review</code>, <code>/simplify</code>, <code>/verify</code>, <code>/batch</code>, <code>/deep-research</code>, and more</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/cli-reference"><span>Previous</span><strong>← CLI Reference</strong></a><a class="next" href="/docs/keybindings"><span>Next</span><strong>Keybindings →</strong></a></nav>
       </article>
@@ -224,11 +213,9 @@
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>

@@ -91,7 +91,6 @@
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="true">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -109,18 +108,6 @@
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="true">Docs</a>
       <div class="fl-m-group">
@@ -129,7 +116,7 @@
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -186,19 +173,19 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/security">Security &amp; Safety</a>
         <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code connects to <strong>32 built-in providers</strong> plus local models via short prefixes:</p>
+        <p>Kraut Code connects to <strong>32 built-in providers</strong> plus local models using short prefixes:</p>
 <div class="doc-table-wrap"><table class="doc-table"><thead><tr>
 <th>Prefix</th>
 <th>Provider</th>
@@ -208,31 +195,31 @@
 <tr><td><code>oai:</code></td><td>OpenAI</td><td>GPT-5 / o-series / Codex</td></tr>
 <tr><td><code>google:</code></td><td>Google AI Studio</td><td>Gemini API (free tier available)</td></tr>
 <tr><td><code>or:</code></td><td>OpenRouter</td><td>Single endpoint including <code>:free</code> routes</td></tr>
-<tr><td><code>groq:</code></td><td>Groq</td><td>Fast inference with generous free tier</td></tr>
-<tr><td><code>opencode:</code></td><td>OpenCode Zen</td><td>Free/subscription routes</td></tr>
-<tr><td><code>github:</code></td><td>GitHub Models</td><td>Prototyping via GitHub token</td></tr>
+<tr><td><code>groq:</code></td><td>Groq</td><td>Fast inference with a generous free tier</td></tr>
+<tr><td><code>opencode:</code></td><td>OpenCode Zen</td><td>Free and subscription routes</td></tr>
+<tr><td><code>github:</code></td><td>GitHub Models</td><td>Prototyping via your GitHub token</td></tr>
 <tr><td><code>nvidia:</code></td><td>NVIDIA NIM</td><td>API catalog</td></tr>
-<tr><td><code>venice:</code></td><td>Venice AI</td><td>Private / abliterated models &amp; Web3 key minting</td></tr>
+<tr><td><code>venice:</code></td><td>Venice AI</td><td>Private models and Web3 key minting</td></tr>
 <tr><td><code>hetzner:</code></td><td>Hetzner</td><td>Self-hosted GLM / OpenAI-compatible endpoints</td></tr>
 <tr><td><code>zai:</code></td><td>Z.AI</td><td>GLM models</td></tr>
 <tr><td><code>ppq:</code> / <code>routstr:</code></td><td>PayPerQ / Routstr</td><td>Crypto-funded API keys</td></tr>
-<tr><td><code>ollama:</code> / <code>hf:</code></td><td>Local</td><td>Ollama daemon or built-in local inference engine</td></tr>
+<tr><td><code>ollama:</code> / <code>hf:</code></td><td>Local</td><td>Ollama daemon or local model weights</td></tr>
 </tbody></table></div>
 <h2 id="os-keyring-keys-kraut-auth">OS Keyring (<code>/keys</code> &amp; <code>kraut auth</code>)</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut providers</code> listing all 32 built-in providers and auth status.</figcaption></figure>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /keys and /sandbox modal" loading="lazy" /><figcaption>Smart API key vault and sandbox diagnostics inside the TUI.</figcaption></figure>
-<p>Store keys securely in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:</p>
+<p>Your API keys stay in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:</p>
 <ul>
-<li><code>/keys</code> inspects active, multiple, and stale keys and lets you paste a new token directly into the keyring.</li>
-<li>Key prefixes auto-route to the right provider (<code>sk-ant-...</code> → Anthropic, <code>sk-or-...</code> → OpenRouter, etc.).</li>
-<li>When an API call fails (401/402/429), Kraut opens the guided recovery modal to switch keys or models immediately.</li>
+<li><code>/keys</code> lists active, duplicate, and stale keys and lets you paste a new token straight into the keyring.</li>
+<li>Key prefixes auto-detect the provider (<code>sk-ant-...</code> → Anthropic, <code>sk-or-...</code> → OpenRouter, etc.).</li>
+<li>If a provider returns <code>401</code>, <code>402</code>, or <code>429</code>, Kraut opens a recovery modal so you can swap keys or switch models without losing your session.</li>
 </ul>
-<h2 id="auto-routing-model-auto-kev-0-6b">Auto-Routing (<code>--model auto</code> &amp; Kev-0.6B)</h2>
+<h2 id="auto-routing-model-auto-decision-model">Auto-Routing (<code>--model auto</code> &amp; Decision Model)</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut --model auto
-kraut --model ant:auto:opus-5-5,sonnet-5-6</code></pre><button class="code-copy" type="button">Copy</button></div>
+kraut --model ant:auto:opus-4-6,sonnet-4-6</code></pre><button class="code-copy" type="button">Copy</button></div>
 <ul>
-<li>Routes easy tasks to cheap/local models and keeps review/security tasks on the strongest model (hard safety floor).</li>
-<li>Optional <strong>Kev-0.6B</strong> local decision classifier is opt-in via <code>/kev</code> or on first <code>--model auto</code> run.</li>
+<li>Sends simpler prompts to cheaper or local models while keeping code review and security tasks on your strongest model.</li>
+<li>You can fine-tune the optional local <strong>Kev-0.6B</strong> decision classifier on your archived workflow via <code>/kev</code> or on your first <code>--model auto</code> run.</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/plugins"><span>Previous</span><strong>← Plugins &amp; Skills</strong></a><a class="next" href="/docs/costs"><span>Next</span><strong>Costs &amp; Usage →</strong></a></nav>
       </article>
@@ -240,7 +227,7 @@ kraut --model ant:auto:opus-5-5,sonnet-5-6</code></pre><button class="code-copy"
         <p class="pd-toc-title">On this page</p>
         <ol>
           <li><a href="#os-keyring-keys-kraut-auth">OS Keyring (/keys &amp; kraut auth)</a></li>
-          <li><a href="#auto-routing-model-auto-kev-0-6b">Auto-Routing (--model auto &amp; Kev-0.6B)</a></li>
+          <li><a href="#auto-routing-model-auto-decision-model">Auto-Routing (--model auto &amp; Decision Model)</a></li>
         </ol>
       </aside>
     </div>
@@ -251,11 +238,9 @@ kraut --model ant:auto:opus-5-5,sonnet-5-6</code></pre><button class="code-copy"
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>

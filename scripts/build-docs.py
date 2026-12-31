@@ -21,8 +21,8 @@ PAGES: list[tuple[str, str, str, str]] = [
     ("sessions-and-archive", "Sessions & Archive", "Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.", "guide:sessions-and-archive.md"),
     ("costs", "Costs & Usage", "Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.", "guide:usage-and-routing.md"),
     ("sandboxing", "Sandboxing & Search", "macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.", "guide:search-and-sandbox.md"),
-    ("updates-and-signing", "Updates & PQC Signing", "Auto-update, rollback, SHA-384 verification, and azlin-crypto Suite 4/3 signing.", "guide:updates-and-signing.md"),
-    ("remote-control", "Remote Control & QR Pairing", "Direct LAN iroh pairing (kraut/companion/1), configurable relay, QR dialog, and Android APK.", "guide:companion-android.md"),
+    ("updates-and-signing", "Updates & Verification", "Auto-update, rollback, SHA-384 checksums, and signed releases.", "guide:updates-and-signing.md"),
+    ("remote-control", "Remote Control & QR Pairing", "Pair your phone over your local network with a QR code — no cloud account needed.", "guide:companion-android.md"),
     (
         "permissions",
         "Permissions & Folder Trust",
@@ -115,17 +115,19 @@ Run `kraut --help` for the full flag list (68/68 documented Claude Code flags pl
     (
         "commands",
         "Slash Commands",
-        "All 110 visible + 8 hidden slash commands inside Kraut Code.",
+        "Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.",
         """# Slash Commands
 
-Press `/` in the TUI to open the fuzzy, dynamically resized command palette. Kraut Code ships all 104 visible Claude Code slash commands plus Kraut additions (`/providers`, `/search`, `/kev`, `/keys`, `/archive`, `/about`).
+Press `/` in the TUI to open the fuzzy command palette. Kraut Code includes Claude Code's slash commands plus built-in additions for sandboxing, branching, document I/O, search, archiving, and publishing.
 
 ## Highlights
-- **Session**: `/clear`, `/compact`, `/context`, `/autocompact`, `/resume`, `/rewind`, `/fork`, `/rename`, `/export`, `/diff`, `/plan`, `/btw`, `/recap`
-- **Config & UI**: `/config`, `/model`, `/effort`, `/fast`, `/theme`, `/focus`, `/scroll-speed`, `/output-style`, `/permissions`, `/hooks`, `/mcp`, `/skills`, `/plugin`, `/keybindings`, `/privacy-settings`, `/terminal-setup`
-- **Account & Info**: `/status`, `/login`, `/logout`, `/keys`, `/usage`, `/insights`, `/doctor`, `/changelog`, `/upgrade`, `/help` (with **Docs** tab), `/about` (with live SHA-384)
-- **Desktop, Voice & Mobile**: `/desktop` (`kraut gui`), `/voice` (Azul `Speech` push-to-talk in GUI), `/remote-control` (direct iroh LAN QR dialog)
-- **Skills**: `/init`, `/code-review`, `/security-review`, `/simplify`, `/verify`, `/run`, `/batch`, `/deep-research`, and more
+- **Session & Branching**: `/clear`, `/compact`, `/context`, `/autocompact`, `/resume`, `/rewind`, `/fork`, `/btw` (quick-branch), `/freeze` (pause subagents), `/rename`, `/overview`, `/archive`, `/recap`
+- **Sandbox & CI**: `/run <cmd>` (overlay command), `/ci` (dispatch to your own runner), `/sandbox` (`Ctrl+P` permissions & isolation), `/ship` (publish sites/artifacts)
+- **Documents & Files**: `/import <path>`, `/export` (supports `docx`, `xlsx`, `html`, `pdf`, and Markdown transcripts)
+- **Search & Models**: `/search` (Brave, x402 USDC, Chrome, DuckDuckGo, custom RAG), `/providers`, `/model`, `/kev` (local decision model), `/effort`, `/fast`
+- **Config & Account**: `/config`, `/theme`, `/focus`, `/permissions`, `/hooks`, `/mcp`, `/skills`, `/plugin`, `/keys`, `/usage`, `/doctor`, `/upgrade`, `/help` (with **Docs** tab), `/about`
+- **Desktop, Voice & Mobile**: `/desktop` (`kraut gui`), `/voice` (push-to-talk dictation in GUI), `/remote-control` (local QR pairing)
+- **Workflows**: `/init`, `/code-review`, `/security-review`, `/simplify`, `/verify`, `/batch`, `/deep-research`, and more
 """,
     ),
     (
@@ -271,26 +273,27 @@ Run `/output-style` to cycle, or pass an explicit name:
     ),
     (
         "security",
-        "Security Posture",
-        "Zero unsafe Rust, zero non-test panics, OS keyring, sandboxing, and PQC signing.",
-        """# Security Posture
+        "Security & Safety",
+        "How Kraut Code keeps your keys, files, and shell commands safe.",
+        """# Security & Safety
 
-- `#![forbid(unsafe_code)]` across every crate.
-- Non-test `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, and `unreachable!` denied via clippy.
-- API keys stored in the OS keyring / Keychain — never printed or written into logs.
-- Shell commands sandboxed with macOS Seatbelt or Linux Bubblewrap (see `/docs/sandboxing`).
-- Release integrity verified with `.sha384` sidecars and `azlin-crypto` Suite 4 → Suite 3 post-quantum signatures (see `/docs/updates-and-signing`).
+Kraut Code is built to keep your machine and credentials protected by default:
+
+- Written in safe Rust with strict compiler checks against memory errors and accidental crashes.
+- API keys live in your OS keyring (Keychain / Credential Manager / Secret Service) — never printed or saved to logs.
+- Shell commands can be isolated with macOS Seatbelt or Linux Bubblewrap, with API keys and tokens scrubbed from child shells (see `/docs/sandboxing`).
+- Downloads are verified with SHA-384 checksums and optional post-quantum signatures before replacing your binary (see `/docs/updates-and-signing`).
 """,
     ),
     (
         "data-usage",
         "Data Usage & Privacy",
-        "100% local-first: zero telemetry, local JSONL sessions, and user-controlled archiving.",
+        "Local-first by default: no telemetry, local session logs, and archives you control.",
         """# Data Usage & Privacy
 
-Kraut Code sends no telemetry. Conversation transcripts, usage logs (`~/.kraut/usage.jsonl`), and pairing offers (`~/.kraut/companion-offer.txt`) remain on your machine unless you explicitly send prompts to your chosen model provider or push archives to your own private Git repo.
+Kraut Code sends no telemetry. Your transcripts, usage logs (`~/.kraut/usage.jsonl`), and pairing offers (`~/.kraut/companion-offer.txt`) stay on your computer unless you send prompts to a model provider you chose or back up archives to your own private repo.
 
-Inspect your live posture anytime with `/privacy-settings`.
+Check your settings anytime with `/privacy-settings`.
 """,
     ),
     (
@@ -374,20 +377,16 @@ Set your deployment `baseUrl` in `~/.kraut/providers.json` and store your key in
     ),
     (
         "self-hosted-environments",
-        "Self-Hosted & Azlin Integration",
-        "Run Kraut Code with local models, self-hosted iroh relays, and Azlin (azlin.io) crates.",
-        """# Self-Hosted & Azlin Integration
+        "Self-Hosted & Azlin",
+        "Run Kraut Code with local models, self-hosted relays, /ship deploys, and private backups.",
+        """# Self-Hosted & Azlin
 
-Kraut Code is designed for self-hosted and local-first setups, reusing crates from `azul` / `azlin.io` directly:
+Kraut Code works nicely with self-hosted infrastructure and Azlin services:
 
-## Already Integrated
-- **PQC release signing**: `azlin-crypto` Suite 4 (`root-1024`) → Suite 3 (`strong-1024`).
-- **Direct LAN / Relay pairing**: `azlin-review-link` (`kraut/companion/1`) + `azul` `iroh` feature (`KRAUT_IROH_RELAY=off|default|azlin|https://your-relay`, falling back to `AZMEET_RELAY` and `~/.azlin/config.json` `endpoints.relay`).
-- **QR codes**: `azlin-appkit::qr::QrCode` in CLI, TUI, and desktop GUI.
-- **Voice dictation**: `azul::speech::Speech` push-to-talk in `kraut gui`.
-- **Site / app shipping (`kraut ship`)**: delegates directly to `azproxy deploy <folder> --site <host> --network <net>` (so secret scanning via `azlin-keyfind`, `.sdt` signing, and SSH rollout stay inside `azproxy`).
-- **Azlin Drive encrypted archive backup (`kraut archive --azlin`)**: reuses `azlin-cloud-kit` (`AzlinSession`) and `azlin-storage::sigv4` directly to upload session `.zip` archives to S3-compatible Azlin Drives (`AZLIN_S3_ENDPOINT` or `~/.azlin/config.json` `endpoints.s3`, `AZLIN_S3_BUCKET`, keyring account `azlin-drive-session`).
-- **Native AWS SigV4 for Bedrock**: reuses `azlin-storage::sigv4::sign` directly (`crates/kraut-core/src/providers/bedrock.rs`).
+- **Publish sites & artifacts (`kraut ship`)**: deploys a folder via `azproxy deploy` with secret scanning and signed bundles.
+- **Encrypted archive backups (`kraut archive --azlin`)**: uploads session `.zip` archives to S3-compatible Azlin Drives (`AZLIN_S3_ENDPOINT`, `AZLIN_S3_BUCKET`).
+- **Local or self-hosted mobile relay**: set `KRAUT_IROH_RELAY=off` (default LAN-only), `default`, `azlin`, or your own `https://` relay URL.
+- **Document I/O (`docx`, `xlsx`, `html`, `pdf`)**: read Office files directly in sessions, convert HTML to PDF natively, and move files with `/import <path>` and `/export`.
 
 ```sh
 kraut ship ./dist --site app.example.org --network prod
@@ -395,9 +394,7 @@ kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry
 kraut archive --azlin --azlin-bucket my-drive-bucket
 ```
 
-## Ready for Next Integrations (`../azul/libs/`)
-- `azlin-sync-node`: compare-and-swap append logs for multi-device session sync.
-- `azlin-azrun` / `azlin-azci`: self-hosted WASIX app hosting and CI runner workflows.
+If you are hosting your own models, point Kraut at Ollama (`ollama:...`), Hetzner (`hetzner:...`), or any OpenAI-compatible URL in `~/.kraut/providers.json`.
 """,
     ),
 ]
@@ -742,7 +739,7 @@ def page_shell(
     crumb = (
         f'<p class="docs-breadcrumb"><a href="/docs/">Docs</a> · {html.escape(group_name)} · v{html.escape(version)}</p>'
         if slug is not None
-        else f'<p class="docs-breadcrumb">Kraut Code Documentation · v{html.escape(version)}</p>'
+        else ""
     )
     toc_html = ""
     if toc:
@@ -851,7 +848,6 @@ def page_shell(
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="{'page' if slug is None else 'true'}">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -869,18 +865,6 @@ def page_shell(
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="{'page' if slug is None else 'true'}">Docs</a>
       <div class="fl-m-group">
@@ -889,7 +873,7 @@ def page_shell(
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -936,11 +920,9 @@ def page_shell(
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>
@@ -1076,9 +1058,12 @@ def main() -> None:
         )
 
     index_body = (
-        "<p>Complete documentation rewritten for Kraut Code — compatible with Claude Code "
-        "workflows, plus 32 providers, OS keyring auth, sandboxing, session archiving, "
-        "PQC signing, and direct LAN iroh QR pairing. Browse offline anytime via "
+        "<p>Guides and references for Kraut Code — full Claude CLI compatibility "
+        "(including <code>/ship</code>), local sandboxing &amp; <code>/ci</code> dispatch, "
+        "auto-detected Pi &amp; OMP plugins, session archiving &amp; cost control, "
+        "quick branching &amp; subagent freezing (<code>/btw</code>, <code>/freeze</code>), "
+        "layered Brave / x402 / RAG search, and native <code>docx</code>/<code>xlsx</code>/"
+        "<code>html</code>/<code>pdf</code> document I/O. Read offline anytime with "
         "<code>kraut docs</code> or <code>/help</code> → <strong>Docs</strong>.</p>"
         '<div class="features-grid">' + "\n".join(cards) + "</div>"
     )
@@ -1087,7 +1072,7 @@ def main() -> None:
             slug=None,
             group_name="Docs",
             title="Kraut Code Documentation",
-            description="Guides, screenshots, CLI flags, slash commands, providers, and security posture.",
+            description="Plain-language guides for CLI flags, slash commands, providers, sandboxing, search, archiving, and document I/O.",
             body_html=index_body,
             toc=[],
             pager_html="",

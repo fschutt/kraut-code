@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Remote Control &amp; QR Pairing — Kraut Code Docs</title>
-  <meta name="description" content="Direct LAN iroh pairing (kraut/companion/1), configurable relay, QR dialog, and Android APK." />
+  <meta name="description" content="Pair your phone over your local network with a QR code — no cloud account needed." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -91,7 +91,6 @@
       </button>
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
-        <li class="nav-item" data-accent="blue"><a class="btn btn-primary fl-tab" href="/features.html">Features</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="true">Docs</a></li>
         <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
@@ -109,18 +108,6 @@
     <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
       <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
     </div>
-    <div class="fl-m" data-accent="blue" role="group" aria-label="Features">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/features.html">Features</a>
-      <div class="fl-m-group">
-        <p aria-hidden="true">CLI Reference</p>
-        <ul aria-label="CLI Reference">
-          <li><a href="/features.html#core-session">Core Session &amp; Modes</a></li>
-          <li><a href="/features.html#models-providers">Models &amp; Providers</a></li>
-          <li><a href="/features.html#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
-          <li><a href="/features.html#sessions-archive">Sessions, Archive &amp; Backup</a></li>
-        </ul>
-      </div>
-    </div>
     <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
       <a class="btn btn-primary fl-tab fl-m-head" href="/docs/" aria-current="true">Docs</a>
       <div class="fl-m-group">
@@ -129,7 +116,7 @@
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
           <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
-          <li><a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
       </div>
     </div>
@@ -153,7 +140,7 @@
     <div class="container">
       <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Desktop &amp; Self-Hosted · v0.1.8</p>
       <h1>Remote Control &amp; QR Pairing</h1>
-      <p class="docs-hero-lead">Direct LAN iroh pairing (kraut/companion/1), configurable relay, QR dialog, and Android APK.</p>
+      <p class="docs-hero-lead">Pair your phone over your local network with a QR code — no cloud account needed.</p>
     </div>
   </section>
 
@@ -186,65 +173,49 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/security">Security &amp; Safety</a>
         <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control" aria-current="page">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
         <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-gui-chat.png" alt="Kraut Code static Azul GUI Chat view" loading="lazy" /><figcaption>Unified <code>kraut gui</code> (static Azul CPU GUI, flora theme, Calmet UI) with dual sidebar and default Chat view.</figcaption></figure>
-<p>Kraut Code directly depends on <code>azlin-review-link</code> (<code>../azul/libs/review-link</code>) and enables the <code>iroh</code> + <code>link-static</code> Cargo features on <code>azul-dll</code> inside <code>crates/kraut-gui/Cargo.toml</code>:</p>
-<ul>
-<li><code>azlin-review-link</code> (<code>default-features = false</code> in <code>kraut-core</code>, <code>features = [&quot;azul&quot;]</code> in <code>kraut-gui</code>)</li>
-<li><code>azul-dll</code> (<code>features = [&quot;link-static&quot;, &quot;iroh&quot;]</code> in <code>kraut-gui</code>)</li>
-</ul>
-<h2 id="shared-wire-pairing-zero-copied-code">Shared Wire &amp; Pairing (Zero Copied Code)</h2>
-<ul>
-<li>Frame constants, pairing offers (<code>azrv2:...</code>), OS entropy (<code>OsEntropy</code>), HMAC-SHA256 proofs (<code>proof</code> / <code>verify_proof</code>), 6-digit SAS codes (<code>confirmation_code</code> / <code>format_code</code>), and <code>FileStore</code> come directly from <code>azlin-review-link</code>.</li>
-<li>Kraut Code adds only its session/prompt/approval extension frames on reserved tags <code>27..=34</code> in <code>crates/kraut-core/src/remote_control.rs</code>:</li>
-<li><code>27</code>: <code>LIST_SESSIONS</code> (phone → desktop)</li>
-<li><code>28</code>: <code>SESSION_LIST</code> (desktop → phone)</li>
-<li><code>29</code>: <code>SUBMIT_PROMPT</code> (phone → desktop)</li>
-<li><code>30</code>: <code>TRANSCRIPT_DELTA</code> (desktop → phone)</li>
-<li><code>31</code>: <code>PERMISSION_REQUEST</code> (desktop → phone)</li>
-<li><code>32</code>: <code>PERMISSION_DECISION</code> (phone → desktop)</li>
-<li><code>33</code>: <code>INTERRUPTED</code> (desktop → phone)</li>
-<li><code>34</code>: <code>VOICE_TEXT</code> (phone → desktop, fed by Azul <code>Speech::listen_blocking</code>)</li>
-</ul>
+<p>Pair your phone or another device directly with Kraut Code over your local network — no cloud account required.</p>
 <h2 id="pairing-from-desktop">Pairing from Desktop</h2>
 <ul>
-<li><strong>GUI (live iroh ticket)</strong>: launch <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong> — calls <code>IrohLink::bind(&amp;IrohOptions::default())</code> (relay OFF, local-network mDNS/Bonjour discovery ON) and saves the <code>azrv2:...</code> offer to <code>~/.kraut/companion-offer.txt</code>.</li>
-<li><strong>CLI</strong>: <code>kraut remote-control --name &quot;Work Laptop&quot;</code> generates and saves an <code>azrv2:...</code> pairing offer and prints the formatted <code>XXX XXX</code> SAS code.</li>
+<li><strong>GUI</strong>: run <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong>. This starts a local listener with mDNS/Bonjour discovery (relay off by default) and saves the pairing offer to <code>~/.kraut/companion-offer.txt</code>.</li>
+<li><strong>CLI</strong>: run <code>kraut remote-control --name &quot;Work Laptop&quot;</code> to print a pairing offer, QR code, and 6-digit verification code.</li>
 </ul>
-<h2 id="reusing-azul-apps-companion-for-an-android-apk">Reusing <code>../azul/apps/companion</code> for an Android APK</h2>
-<p>Mirror the <code>azlin-companion</code> crate layout (<code>../azul/apps/companion/Cargo.toml</code> + <code>src/lib.rs</code>):</p>
+<p>Set <code>KRAUT_IROH_RELAY</code> if you want to connect across networks instead of LAN-only:</p>
 <ul>
-<li>1. Set <code>crate-type = [&quot;rlib&quot;, &quot;cdylib&quot;]</code> and add <code>[target.&#x27;cfg(target_os = &quot;android&quot;)&#x27;.dependencies] ctor = &quot;1.0&quot;</code>.</li>
-<li>2. Add the Android entry point:</li>
+<li><code>off</code> (default): local network only</li>
+<li><code>default</code>: public relay for quick testing</li>
+<li><code>https://your-relay</code>: your own self-hosted relay</li>
 </ul>
-<div class="docs-pre"><pre class="snippet"><code>   #[cfg(target_os = &quot;android&quot;)]
-   #[ctor::ctor(unsafe)]
-   fn azul_android_init() {
-       kraut_gui::run_gui();
-   }</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="what-you-can-do-from-a-paired-device">What You Can Do from a Paired Device</h2>
 <ul>
-<li>3. <strong>Defer <code>IrohLink::bind</code> until <code>on_window_ready</code></strong> (never inside <code>System.loadLibrary</code>, because Android&#x27;s context is not initialized yet during <code>ctor</code>).</li>
-<li>4. On the desktop/phone UI, reuse <code>azul::speech::{Speech, HeardStatus}</code> for push-to-talk dictation — already wired in <code>crates/kraut-gui/src/lib.rs</code> (<code>Dictate (Voice)</code> button) — and send recognized text as a <code>CompanionFrame::VoiceText</code> frame.</li>
+<li>Browse local sessions on your desktop</li>
+<li>Send prompts and stream replies in real time</li>
+<li>Approve or deny permission requests</li>
+<li>Interrupt a running turn</li>
+<li>Use push-to-talk voice dictation (also available directly in <code>kraut gui</code> via the <strong>Dictate (Voice)</strong> button)</li>
 </ul>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sessions-and-archive"><span>Previous</span><strong>← Sessions &amp; Archive</strong></a><a class="next" href="/docs/self-hosted-environments"><span>Next</span><strong>Self-Hosted &amp; Azlin Integration →</strong></a></nav>
+<h2 id="android-companion">Android Companion</h2>
+<p>The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. If you are building your own Android APK, follow the <code>azlin-companion</code> layout in the repository and wait until the window is ready before binding the network listener.</p>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sessions-and-archive"><span>Previous</span><strong>← Sessions &amp; Archive</strong></a><a class="next" href="/docs/self-hosted-environments"><span>Next</span><strong>Self-Hosted &amp; Azlin →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#shared-wire-pairing-zero-copied-code">Shared Wire &amp; Pairing (Zero Copied Code)</a></li>
           <li><a href="#pairing-from-desktop">Pairing from Desktop</a></li>
-          <li><a href="#reusing-azul-apps-companion-for-an-android-apk">Reusing ../azul/apps/companion for an Android APK</a></li>
+          <li><a href="#what-you-can-do-from-a-paired-device">What You Can Do from a Paired Device</a></li>
+          <li><a href="#android-companion">Android Companion</a></li>
         </ol>
       </aside>
     </div>
@@ -255,11 +226,9 @@
       <nav class="footer-links" aria-label="Pages of the site">
         <ul>
           <li><a href="/">Overview</a></li>
-          <li><a href="/features.html">Features</a></li>
           <li><a href="/docs/">Docs</a></li>
           <li><a href="/releases.html">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
-          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
         </ul>
       </nav>
     </div>

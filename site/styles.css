@@ -793,37 +793,39 @@ h2 {
   justify-content: space-between;
   gap: 12px;
   margin: 12px 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  padding: 4px 0;
+  padding: 8px 10px 8px 16px;
+  background: rgba(11, 16, 12, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35), var(--fl-shadow-1);
   font-family: var(--mono);
   font-size: 0.84rem;
   max-width: 540px;
   overflow-x: auto;
 }
 
-.install-box code {
+.install-box code,
+.ui-hero .install-box > code,
+.page-hero .install-box > code,
+.docs-hero .install-box > code {
   color: var(--accent-bright);
   white-space: nowrap;
   background: none;
-  border: 0;
+  border: none;
   box-shadow: none;
   padding: 0;
+  font-size: inherit;
 }
 
 .hero-cmd-secondary {
   margin: 8px 0 14px;
-  background: none;
-  border: 0;
-  box-shadow: none;
 }
 
-.hero-cmd-secondary code {
+.hero-cmd-secondary code,
+.ui-hero .hero-cmd-secondary > code {
   color: var(--band-soft);
   background: none;
-  border: 0;
+  border: none;
   box-shadow: none;
   padding: 0;
 }
