@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Self-Hosted &amp; Azlin Integration — Kraut Code Docs</title>
+  <meta name="description" content="Run Kraut Code with local models, self-hosted iroh relays, and Azlin (azlin.io) crates." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+        <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
+        <a href="/docs/google-vertex-ai">Google Vertex AI</a>
+        <a href="/docs/microsoft-foundry">Azure OpenAI / Foundry</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Self-Hosted &amp; Azlin Integration</h1>
+<p>Kraut Code is designed for self-hosted and local-first setups, reusing crates from <code>azul</code> / <code>azlin.io</code> directly:</p>
+<h2>Already Integrated</h2>
+<ul>
+<li><strong>PQC release signing</strong>: <code>azlin-crypto</code> Suite 4 (<code>root-1024</code>) → Suite 3 (<code>strong-1024</code>).</li>
+<li><strong>Direct LAN / Relay pairing</strong>: <code>azlin-review-link</code> (<code>kraut/companion/1</code>) + <code>azul</code> <code>iroh</code> feature (<code>KRAUT_IROH_RELAY=off|default|https://your-relay</code>).</li>
+<li><strong>QR codes</strong>: <code>azlin-appkit::qr::QrCode</code> in CLI, TUI, and desktop GUI.</li>
+<li><strong>Voice dictation</strong>: <code>azul::speech::Speech</code> push-to-talk in <code>kraut gui</code>.</li>
+</ul>
+<h2>Ready for Next Integrations (<code>../azul/libs/</code>)</h2>
+<ul>
+<li><code>azlin-cloud-kit</code>: encrypted S3-backed session archive backups with OS-keyring refresh (no GitHub required).</li>
+<li><code>azlin-sync-node</code>: compare-and-swap append logs for multi-device session sync.</li>
+<li><code>azlin-azrun</code> / <code>azlin-azproxy</code> / <code>azlin-azci</code>: self-hosted WASIX app hosting and CI runner workflows.</li>
+</ul>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -313,6 +313,82 @@ Download signed binaries and view full release notes at [krautcode.app/releases.
 Check for updates locally with `/upgrade` or `kraut update --check`.
 """,
     ),
+    (
+        "amazon-bedrock",
+        "Amazon Bedrock",
+        "Using Bedrock models via an OpenAI-compatible gateway/proxy in Kraut Code.",
+        """# Amazon Bedrock
+
+Kraut Code recognizes the `bedrock:` (`amazon-bedrock`, `aws-bedrock`) provider prefix and `AWS_BEARER_TOKEN_BEDROCK` / `AWS_ACCESS_KEY_ID` metadata.
+
+## Current Support
+Today, `crates/kraut-core/src/providers/registry.rs` routes `bedrock:` through `OpenAiCompatProvider` when you configure an OpenAI-compatible proxy `base_url` (e.g. LiteLLM or AWS Bedrock Gateway) in `~/.kraut/providers.json`. Native AWS SigV4 request signing is not yet compiled in.
+
+```json
+{
+  "bedrock": {
+    "baseUrl": "https://your-bedrock-proxy.example/v1",
+    "apiKeyEnv": "AWS_BEARER_TOKEN_BEDROCK"
+  }
+}
+```
+
+Use `/setup-bedrock` in the TUI to inspect configuration hints.
+""",
+    ),
+    (
+        "google-vertex-ai",
+        "Google Vertex AI",
+        "Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code.",
+        """# Google Vertex AI
+
+Kraut Code recognizes the `vertex:` (`google-vertex`) provider prefix and `VERTEX_API_KEY` / `GOOGLE_CLOUD_PROJECT` metadata.
+
+## Current Support
+Today, `vertex:` routes through `OpenAiCompatProvider` when a custom `base_url` is set in `~/.kraut/providers.json` (native Google OAuth / ADC signing is not yet compiled in).
+
+Use `/setup-vertex` in the TUI to inspect configuration hints.
+""",
+    ),
+    (
+        "microsoft-foundry",
+        "Azure OpenAI / Foundry",
+        "Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.",
+        """# Azure OpenAI / Foundry
+
+Kraut Code supports `azure:` (`azure-openai`, `foundry`) directly through `OpenAiCompatProvider`.
+
+Set your deployment `baseUrl` in `~/.kraut/providers.json` and store your key in the OS keyring (or `AZURE_OPENAI_API_KEY` / `AZURE_API_KEY`):
+
+```json
+{
+  "azure": {
+    "baseUrl": "https://your-resource.openai.azure.com/openai/deployments/your-deployment"
+  }
+}
+```
+""",
+    ),
+    (
+        "self-hosted-environments",
+        "Self-Hosted & Azlin Integration",
+        "Run Kraut Code with local models, self-hosted iroh relays, and Azlin (azlin.io) crates.",
+        """# Self-Hosted & Azlin Integration
+
+Kraut Code is designed for self-hosted and local-first setups, reusing crates from `azul` / `azlin.io` directly:
+
+## Already Integrated
+- **PQC release signing**: `azlin-crypto` Suite 4 (`root-1024`) → Suite 3 (`strong-1024`).
+- **Direct LAN / Relay pairing**: `azlin-review-link` (`kraut/companion/1`) + `azul` `iroh` feature (`KRAUT_IROH_RELAY=off|default|https://your-relay`).
+- **QR codes**: `azlin-appkit::qr::QrCode` in CLI, TUI, and desktop GUI.
+- **Voice dictation**: `azul::speech::Speech` push-to-talk in `kraut gui`.
+
+## Ready for Next Integrations (`../azul/libs/`)
+- `azlin-cloud-kit`: encrypted S3-backed session archive backups with OS-keyring refresh (no GitHub required).
+- `azlin-sync-node`: compare-and-swap append logs for multi-device session sync.
+- `azlin-azrun` / `azlin-azproxy` / `azlin-azci`: self-hosted WASIX app hosting and CI runner workflows.
+""",
+    ),
 ]
 
 
