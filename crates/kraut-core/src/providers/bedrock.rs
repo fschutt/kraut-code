@@ -8,7 +8,7 @@
 //! Region resolves from `AWS_REGION`, then `AWS_DEFAULT_REGION`, defaulting to `"us-east-1"`.
 
 use super::{ProviderError, StreamDelta, StreamRequest, StreamResponse};
-use crate::types::{ContentBlock, Message, Role, Usage};
+use crate::types::{ContentBlock, Role, Usage};
 use azul_storage::sigv4::{SigningParams, sha256_hex, sign};
 use chrono::Utc;
 use reqwest::Client;
@@ -352,6 +352,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Message;
     use kraut_config::EffortLevel;
 
     #[test]

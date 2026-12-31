@@ -96,6 +96,9 @@ pub fn docx_bytes_to_markdown(bytes: &[u8]) -> Result<String, String> {
             Kind::Image { alt, .. } => {
                 out.push_str(&format!("![{}]()\n\n", alt.trim()));
             }
+            Kind::Linked { src, alt } => {
+                out.push_str(&format!("![{}]({})\n\n", alt.trim(), src.trim()));
+            }
             Kind::Table(table) => {
                 for (r_idx, row) in table.rows.iter().enumerate() {
                     out.push('|');
