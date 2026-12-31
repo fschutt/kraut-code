@@ -43,16 +43,18 @@ use azul::{
 use azul_review_link::iroh_link::{IrohLink, IrohOptions};
 use azul_review_link::link::Link;
 use chrono::{Datelike, Utc};
-use kraut_config::{EffortLevel, SettingSource, Settings, canonical_provider_id};
+use kraut_config::{
+    EffortLevel, SettingSource, Settings, canonical_provider_id, parse_model_spec_with_custom,
+};
 use kraut_core::{
     CompanionHostEvent, CompanionHostState, ContentBlock, DetectedGitHost, DiskOverview,
     GitBackupProgress, GitHost, KRAUT_ALPN, Message, ParsedSessionBlock, ParsedSessionPreview,
     ProviderRegistry, QrCode, RelaySpec, RemoteSessionSummary, Role, SessionSource, StreamDelta,
-    StreamRequest, UnifiedSession, archive_sessions_to_zip, archive_sessions_with_report,
-    azlin_backup_status, backup_sessions_to_git, backup_sessions_to_git_with_progress,
-    companion_state_path, compute_disk_overview, default_archive_dir, detect_git_hosts,
-    filter_and_sort_oldest_first, format_bytes, generate_pairing_offer, parse_iso_date_utc,
-    read_office_as_markdown, read_session_parsed, save_pairing_offer, scan_all_sessions,
+    StreamRequest, UnifiedSession, archive_sessions_with_report, azlin_backup_status,
+    backup_sessions_to_git, backup_sessions_to_git_with_progress, companion_state_path,
+    compute_disk_overview, default_archive_dir, detect_git_hosts, filter_and_sort_oldest_first,
+    format_bytes, generate_pairing_offer, parse_iso_date_utc, read_office_as_markdown,
+    read_session_parsed, save_pairing_offer, scan_all_sessions,
 };
 use std::collections::BTreeSet;
 use std::sync::{
@@ -103,7 +105,7 @@ fn is_allowed_popup_url(url: &str) -> bool {
 #[derive(Clone)]
 enum PendingAction {
     GitBackupAndClean {
-        host_idx: usize,
+        host: GitHost,
         repo_name: String,
         sessions: Vec<UnifiedSession>,
         total_bytes: u64,
@@ -189,19 +191,19 @@ const DEFAULT_MODEL_FALLBACKS: &[&str] = &[
     "ollama/qwen3-coder",
 ];
 
-fn load_model_catalog(cwd: &std::path::Path) -> (Vec<String>, BTreeSet<String>) {
-    let settings = Settings::load_merged(
-        cwd,
-        &[
-            SettingSource::User,
-            SettingSource::Project,
-            SettingSource::Local,
-        ],
-        None,
-    )
-    .map(|(s, _)| s)
-    .unwrap_or_default();
-    let registry = ProviderRegistry::new(cwd, settings);
+#[derive(Debug, Clone, Default)]
+struct ModelCatalog {
+    options: Vec<String>,
+    configured_providers: BTreeSet<String>,
+    default_provider: Option<String>,
+    custom_provider_ids: Vec<String>,
+}
+
+fn load_model_catalog(cwd: &std::path::Path) -> ModelCatalog {
+    let registry = build_provider_registry(cwd);
+    let default_provider = registry.default_provider().map(str::to_string);
+    let custom_provider_ids: Vec<String> =
+        registry.providers_file().custom_ids().into_iter().collect();
     let providers = registry.list_providers();
     let mut configured = BTreeSet::new();
     let mut first: Vec<String> = Vec::new();
@@ -228,7 +230,12 @@ fn load_model_catalog(cwd: &std::path::Path) -> (Vec<String>, BTreeSet<String>) 
             .map(|s| (*s).to_string())
             .collect();
     }
-    (first, configured)
+    ModelCatalog {
+        options: first,
+        configured_providers: configured,
+        default_provider,
+        custom_provider_ids,
+    }
 }
 
 fn build_provider_registry(cwd: &std::path::Path) -> ProviderRegistry {
@@ -246,20 +253,9 @@ fn build_provider_registry(cwd: &std::path::Path) -> ProviderRegistry {
     ProviderRegistry::new(cwd, settings)
 }
 
-fn provider_for_spec(spec: &str) -> String {
-    if let Some((prov, _)) = spec.split_once('/') {
-        return canonical_provider_id(prov.trim());
-    }
-    if spec.starts_with("claude") || spec == "haiku" || spec == "sonnet" || spec == "opus" {
-        return "anthropic".to_string();
-    }
-    if spec.starts_with("gemini") {
-        return "gemini".to_string();
-    }
-    if spec.starts_with("gpt") || spec.starts_with("o1") || spec.starts_with("o3") {
-        return "openai".to_string();
-    }
-    "anthropic".to_string()
+fn provider_for_spec(spec: &str, default_provider: Option<&str>, custom_ids: &[String]) -> String {
+    let (prov, _) = parse_model_spec_with_custom(spec, default_provider, custom_ids);
+    canonical_provider_id(&prov)
 }
 
 fn to_string_vec(items: &[String]) -> StringVec {
@@ -278,7 +274,9 @@ struct AppState {
     git_hosts: Vec<DetectedGitHost>,
     filter: Option<SessionSource>,
     selected_idx: Option<usize>,
+    preview_doc_header: Option<(String, String)>,
     preview_parsed: ParsedSessionPreview,
+    preview_image_cache: Vec<Option<ImageRef>>,
     status_message: String,
     archive_dir: std::path::PathBuf,
     popup_url: Option<String>,
@@ -306,12 +304,15 @@ struct AppState {
     scanning: bool,
     preview_loading: bool,
     preview_request_id: u64,
+    active_preview_thread: Option<ThreadId>,
     active_scan_thread: Option<ThreadId>,
     active_tasks: Vec<ActiveTask>,
     monitor_timer_active: bool,
     // Chat & model state
     model_options: Vec<String>,
     configured_providers: BTreeSet<String>,
+    default_provider: Option<String>,
+    custom_provider_ids: Vec<String>,
     model_user_picked: bool,
     chat_model: String,
     chat_input: String,
@@ -353,12 +354,14 @@ impl AppState {
             git_hosts: Vec::new(),
             filter: None,
             selected_idx: None,
+            preview_doc_header: None,
             preview_parsed: ParsedSessionPreview {
                 blocks: vec![ParsedSessionBlock::Note(
                     "Select any conversation in the sidebar to inspect its rendered Markdown and images.".to_string(),
                 )],
                 ..Default::default()
             },
+            preview_image_cache: Vec::new(),
             status_message: "Scanning local session stores and models in background…".to_string(),
             archive_dir,
             popup_url: None,
@@ -386,11 +389,14 @@ impl AppState {
             scanning: true,
             preview_loading: false,
             preview_request_id: 0,
+            active_preview_thread: None,
             active_scan_thread: None,
             active_tasks: Vec::new(),
             monitor_timer_active: false,
             model_options: default_models,
             configured_providers: BTreeSet::new(),
+            default_provider: None,
+            custom_provider_ids: Vec::new(),
             model_user_picked: false,
             chat_model: initial_model.clone(),
             chat_input: String::new(),
@@ -408,32 +414,62 @@ impl AppState {
         }
     }
 
+    fn open_view(&mut self, view: ActiveView) {
+        self.active_view = view;
+        self.popup_url = None;
+    }
+
     fn apply_scan_result(
         &mut self,
         sessions: Vec<UnifiedSession>,
         git_hosts: Vec<DetectedGitHost>,
-        model_options: Vec<String>,
-        configured_providers: BTreeSet<String>,
+        catalog: ModelCatalog,
     ) {
+        let prev_key = self
+            .selected_idx
+            .and_then(|i| self.sessions.get(i))
+            .map(|s| (s.source, s.id.clone()));
         self.overview = compute_disk_overview(&sessions);
         self.git_hosts = git_hosts;
         self.sessions = sessions;
-        if !model_options.is_empty() {
-            self.model_options = model_options;
+        self.pending_action = None;
+        if !catalog.options.is_empty() {
+            self.model_options = catalog.options;
         }
-        self.configured_providers = configured_providers;
+        self.configured_providers = catalog.configured_providers;
+        self.default_provider = catalog.default_provider;
+        self.custom_provider_ids = catalog.custom_provider_ids;
         if !self.model_user_picked
+            && !self.chat_streaming
+            && self.running_subagent_count() == 0
             && let Some(first_model) = self.model_options.first()
         {
             self.chat_model = first_model.clone();
             self.subagent_model = first_model.clone();
         }
         self.scanning = false;
-        self.selected_idx = if self.sessions.is_empty() {
-            None
+        if let Some((prev_src, prev_id)) = prev_key {
+            if let Some(new_idx) = self
+                .sessions
+                .iter()
+                .position(|s| s.source == prev_src && s.id == prev_id)
+            {
+                self.selected_idx = Some(new_idx);
+            } else {
+                self.selected_idx = None;
+                if self.preview_doc_header.is_none() {
+                    self.preview_parsed = ParsedSessionPreview {
+                        blocks: vec![ParsedSessionBlock::Note(
+                            "Previously selected conversation is no longer present on disk. Pick another conversation in the sidebar.".to_string(),
+                        )],
+                        ..Default::default()
+                    };
+                    self.preview_image_cache.clear();
+                }
+            }
         } else {
-            Some(0)
-        };
+            self.selected_idx = None;
+        }
         let summaries = self
             .sessions
             .iter()
@@ -493,6 +529,9 @@ impl AppState {
         if self.active_scan_thread == Some(id) {
             self.active_scan_thread = None;
         }
+        if self.active_preview_thread == Some(id) {
+            self.active_preview_thread = None;
+        }
     }
 
     fn running_subagent_count(&self) -> usize {
@@ -531,6 +570,10 @@ impl AppState {
     }
 
     fn cancel_task_by_id(&mut self, id: ThreadId, info: &mut CallbackInfo) {
+        if self.chat_thread_id == Some(id) {
+            self.stop_active_chat(info, true);
+            return;
+        }
         if let Some(pos) = self.active_tasks.iter().position(|t| t.id == id) {
             let task = self.active_tasks.remove(pos);
             if let Some(cancel) = task.cancel {
@@ -542,8 +585,17 @@ impl AppState {
             self.active_scan_thread = None;
             self.scanning = false;
         }
-        if self.chat_thread_id == Some(id) {
-            self.stop_active_chat(info, true);
+        if self.active_preview_thread == Some(id) {
+            self.active_preview_thread = None;
+            self.preview_loading = false;
+            self.preview_request_id = self.preview_request_id.wrapping_add(1);
+            self.preview_parsed = ParsedSessionPreview {
+                blocks: vec![ParsedSessionBlock::Note(
+                    "Preview loading cancelled.".to_string(),
+                )],
+                ..Default::default()
+            };
+            self.preview_image_cache.clear();
         }
         for sub in &mut self.subagents {
             if sub.thread_id == id && sub.status == SubagentStatus::Running {
@@ -566,8 +618,7 @@ struct ScanComplete {
     thread_id: ThreadId,
     sessions: Vec<UnifiedSession>,
     git_hosts: Vec<DetectedGitHost>,
-    model_options: Vec<String>,
-    configured_providers: BTreeSet<String>,
+    catalog: ModelCatalog,
 }
 
 extern "C" fn scan_sessions_worker(
@@ -595,15 +646,14 @@ extern "C" fn scan_sessions_worker(
         return;
     }
     let git_hosts = detect_git_hosts();
-    let (model_options, configured_providers) = load_model_catalog(&cwd);
+    let catalog = load_model_catalog(&cwd);
     let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
         on_done,
         RefAny::new(ScanComplete {
             thread_id,
             sessions,
             git_hosts,
-            model_options,
-            configured_providers,
+            catalog,
         }),
     )));
 }
@@ -614,12 +664,7 @@ extern "C" fn on_scan_complete(mut data: RefAny, mut msg: RefAny, _info: Callbac
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.remove_task(res.thread_id);
-        d.apply_scan_result(
-            res.sessions,
-            res.git_hosts,
-            res.model_options,
-            res.configured_providers,
-        );
+        d.apply_scan_result(res.sessions, res.git_hosts, res.catalog);
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -667,6 +712,23 @@ extern "C" fn preview_session_worker(
     )));
 }
 
+fn decode_preview_images(preview: &ParsedSessionPreview) -> Vec<Option<ImageRef>> {
+    let mut cache = Vec::new();
+    for block in &preview.blocks {
+        if let ParsedSessionBlock::Image { bytes, .. } = block {
+            let decoded = match RawImage::decode_image_bytes_any(U8VecRef::from(bytes.as_slice())) {
+                ResultRawImageDecodeImageError::Ok(raw) => raw
+                    .thumbnail(MAX_IMAGE_THUMB_PX, 720)
+                    .into_option()
+                    .and_then(|t| ImageRef::create_rawimage(t).into_option()),
+                ResultRawImageDecodeImageError::Err(_) => None,
+            };
+            cache.push(decoded);
+        }
+    }
+    cache
+}
+
 extern "C" fn on_preview_loaded(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
     let Some(res) = msg.downcast_ref::<PreviewLoaded>().map(Clone::clone) else {
         return Update::DoNothing;
@@ -676,6 +738,7 @@ extern "C" fn on_preview_loaded(mut data: RefAny, mut msg: RefAny, _info: Callba
         // Drop stale slow parses if the user clicked a newer session meanwhile.
         if res.request_id == d.preview_request_id {
             d.preview_loading = false;
+            d.preview_image_cache = decode_preview_images(&res.preview);
             d.preview_parsed = res.preview;
             return Update::RefreshDom;
         }
@@ -724,6 +787,9 @@ fn spawn_preview_load(mut data: RefAny, mut info: CallbackInfo, session: Unified
         };
         d.preview_request_id = d.preview_request_id.wrapping_add(1);
         d.preview_loading = true;
+        d.preview_doc_header = None;
+        d.preview_image_cache.clear();
+        d.active_preview_thread = Some(tid);
         let short_id: String = session.id.chars().take(12).collect();
         d.active_tasks.push(ActiveTask {
             id: tid,
@@ -777,6 +843,7 @@ struct ChatDeltaMsg {
 struct ChatDoneMsg {
     thread_id: ThreadId,
     request_id: u64,
+    model_spec: String,
     result: Result<String, String>,
     cancelled: bool,
 }
@@ -813,6 +880,7 @@ extern "C" fn chat_worker(mut init: RefAny, mut sender: ThreadSender, mut recv: 
                 RefAny::new(ChatDoneMsg {
                     thread_id,
                     request_id,
+                    model_spec,
                     result: Err(e.to_string()),
                     cancelled: false,
                 }),
@@ -861,6 +929,7 @@ extern "C" fn chat_worker(mut init: RefAny, mut sender: ThreadSender, mut recv: 
         RefAny::new(ChatDoneMsg {
             thread_id,
             request_id,
+            model_spec,
             result: outcome,
             cancelled: was_cancelled,
         }),
@@ -879,7 +948,9 @@ extern "C" fn on_chat_delta(mut data: RefAny, mut msg: RefAny, _info: CallbackIn
             StreamDelta::Text(t) => d.chat_stream_buf.push_str(&t),
             StreamDelta::Thinking(t) => d.chat_thinking_buf.push_str(&t),
         }
-        return Update::RefreshDom;
+        if d.active_view == ActiveView::Chat {
+            return Update::RefreshDom;
+        }
     }
     Update::DoNothing
 }
@@ -905,17 +976,19 @@ extern "C" fn on_chat_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInf
                 } else {
                     full
                 };
-                d.chat_messages.push(ChatEntry {
-                    role: Role::Assistant,
-                    markdown: text,
-                    thinking,
-                    stopped: fin.cancelled,
-                    is_error: false,
-                });
+                if !text.trim().is_empty() || !thinking.is_empty() {
+                    d.chat_messages.push(ChatEntry {
+                        role: Role::Assistant,
+                        markdown: text,
+                        thinking,
+                        stopped: fin.cancelled,
+                        is_error: false,
+                    });
+                }
                 d.status_message = if fin.cancelled {
                     "Chat stream stopped.".to_string()
                 } else {
-                    format!("Reply complete ({}).", d.chat_model)
+                    format!("Reply complete ({}).", fin.model_spec)
                 };
             }
             Err(err) => {
@@ -1061,7 +1134,9 @@ extern "C" fn on_subagent_delta(mut data: RefAny, mut msg: RefAny, _info: Callba
         && sub.status == SubagentStatus::Running
     {
         sub.output.push_str(&ev.delta);
-        return Update::RefreshDom;
+        if d.active_view == ActiveView::Subagents {
+            return Update::RefreshDom;
+        }
     }
     Update::DoNothing
 }
@@ -1129,11 +1204,8 @@ extern "C" fn on_chat_model_typed(
     state: ComboBoxState,
 ) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        let typed = state.text.as_str().trim().to_string();
-        if !typed.is_empty() {
-            d.chat_model = typed;
-            d.model_user_picked = true;
-        }
+        d.chat_model = state.text.as_str().trim().to_string();
+        d.model_user_picked = true;
     }
     Update::DoNothing
 }
@@ -1161,6 +1233,10 @@ extern "C" fn on_send_chat(mut data: RefAny, mut info: CallbackInfo) -> Update {
             d.status_message = "Wait for current reply or click Stop first.".to_string();
             return Update::RefreshDom;
         }
+        if d.chat_model.trim().is_empty() {
+            d.status_message = "Select or enter a model first.".to_string();
+            return Update::RefreshDom;
+        }
         let prompt = d.chat_input.trim().to_string();
         if prompt.is_empty() {
             d.status_message = "Type a message first.".to_string();
@@ -1174,17 +1250,30 @@ extern "C" fn on_send_chat(mut data: RefAny, mut info: CallbackInfo) -> Update {
             stopped: false,
             is_error: false,
         });
-        let history: Vec<Message> = d
+        // Coalesce consecutive User messages (e.g. after an error or stopped-empty turn)
+        // so strict APIs always see alternating User / Assistant turns.
+        let mut history: Vec<Message> = Vec::new();
+        for m in d
             .chat_messages
             .iter()
             .filter(|m| !m.is_error && !m.markdown.is_empty())
-            .map(|m| Message {
-                role: m.role,
-                content: vec![ContentBlock::Text {
-                    text: m.markdown.clone(),
-                }],
-            })
-            .collect();
+        {
+            if let Some(last) = history.last_mut()
+                && last.role == m.role
+                && m.role == Role::User
+                && let Some(ContentBlock::Text { text }) = last.content.first_mut()
+            {
+                text.push_str("\n\n");
+                text.push_str(&m.markdown);
+            } else {
+                history.push(Message {
+                    role: m.role,
+                    content: vec![ContentBlock::Text {
+                        text: m.markdown.clone(),
+                    }],
+                });
+            }
+        }
         let tid = ThreadId::unique();
         let cancel = Arc::new(AtomicBool::new(false));
         d.chat_request_id = d.chat_request_id.wrapping_add(1);
@@ -1241,7 +1330,7 @@ extern "C" fn on_new_chat(mut data: RefAny, mut info: CallbackInfo) -> Update {
         }
         d.chat_messages.clear();
         d.chat_input.clear();
-        d.active_view = ActiveView::Chat;
+        d.open_view(ActiveView::Chat);
         d.status_message = "Started a new chat.".to_string();
         return Update::RefreshDom;
     }
@@ -1269,10 +1358,7 @@ extern "C" fn on_subagent_model_typed(
     state: ComboBoxState,
 ) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        let typed = state.text.as_str().trim().to_string();
-        if !typed.is_empty() {
-            d.subagent_model = typed;
-        }
+        d.subagent_model = state.text.as_str().trim().to_string();
     }
     Update::DoNothing
 }
@@ -1297,6 +1383,10 @@ extern "C" fn on_spawn_subagent(mut data: RefAny, mut info: CallbackInfo) -> Upd
             return Update::DoNothing;
         };
         let prompt = d.subagent_input.trim().to_string();
+        if d.subagent_model.trim().is_empty() {
+            d.status_message = "Select or enter a subagent model first.".to_string();
+            return Update::RefreshDom;
+        }
         if prompt.is_empty() {
             d.status_message = "Enter a subagent task prompt first.".to_string();
             return Update::RefreshDom;
@@ -1372,7 +1462,7 @@ extern "C" fn on_cancel_one_task(mut data: RefAny, mut info: CallbackInfo) -> Up
 
 extern "C" fn on_back_to_chat(mut data: RefAny, _info: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = ActiveView::Chat;
+        d.open_view(ActiveView::Chat);
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -1382,10 +1472,18 @@ extern "C" fn on_monitor_tick(mut data: RefAny, _info: TimerCallbackInfo) -> Tim
     let Some(d) = data.downcast_mut::<AppState>() else {
         return TimerCallbackReturn::terminate_unchanged();
     };
-    if d.active_tasks.is_empty() && !d.job_running && d.running_subagent_count() == 0 {
-        return TimerCallbackReturn::continue_unchanged();
+    let needs_elapsed_tick = !d.active_tasks.is_empty()
+        && matches!(
+            d.active_view,
+            ActiveView::Subagents | ActiveView::TasksWatchers
+        );
+    if needs_elapsed_tick
+        || (d.job_running && d.active_view == ActiveView::StorageArchive)
+        || (d.running_subagent_count() > 0 && d.active_view == ActiveView::Subagents)
+    {
+        return TimerCallbackReturn::continue_and_refresh_dom();
     }
-    TimerCallbackReturn::continue_and_refresh_dom()
+    TimerCallbackReturn::continue_unchanged()
 }
 
 extern "C" fn on_window_created(mut data: RefAny, mut info: CallbackInfo) -> Update {
@@ -1441,12 +1539,14 @@ extern "C" fn on_open_venice_popup(mut data: RefAny, _: CallbackInfo) -> Update 
 }
 
 struct VoiceListenRequest {
+    thread_id: ThreadId,
     language: String,
     on_done: WriteBackCallbackType,
 }
 
 #[derive(Debug, Clone)]
 struct VoiceHeard {
+    thread_id: ThreadId,
     text: Option<String>,
     why: String,
 }
@@ -1454,22 +1554,30 @@ struct VoiceHeard {
 extern "C" fn voice_listen_worker(
     mut init: RefAny,
     mut sender: ThreadSender,
-    _receiver: ThreadReceiver,
+    mut recv: ThreadReceiver,
 ) {
-    let Some((language, on_done)) = init
+    let Some((thread_id, language, on_done)) = init
         .downcast_ref::<VoiceListenRequest>()
-        .map(|r| (r.language.clone(), r.on_done))
+        .map(|r| (r.thread_id, r.language.clone(), r.on_done))
     else {
         return;
     };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
     let heard = Speech::listen_blocking(language.as_str(), 12_000);
     let reply = if matches!(heard.status, HeardStatus::Heard) {
         VoiceHeard {
+            thread_id,
             text: Some(heard.text.as_str().to_string()),
             why: String::new(),
         }
     } else {
         VoiceHeard {
+            thread_id,
             text: None,
             why: heard.message.as_str().to_string(),
         }
@@ -1485,18 +1593,34 @@ extern "C" fn on_voice_heard(mut data: RefAny, mut msg: RefAny, _info: CallbackI
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.remove_task(heard.thread_id);
         d.voice_listening = false;
         match heard.text {
             Some(text) if !text.trim().is_empty() => {
                 let cleaned = text.trim().to_string();
                 d.voice_transcript = cleaned.clone();
-                if d.chat_input.trim().is_empty() {
-                    d.chat_input = cleaned.clone();
+                if d.active_view == ActiveView::Subagents {
+                    if d.subagent_input.trim().is_empty() {
+                        d.subagent_input = cleaned.clone();
+                    } else {
+                        d.subagent_input.push(' ');
+                        d.subagent_input.push_str(&cleaned);
+                    }
+                    d.status_message = format!("Voice heard (Subagent prompt): \"{cleaned}\"");
                 } else {
-                    d.chat_input.push(' ');
-                    d.chat_input.push_str(&cleaned);
+                    if d.chat_input.trim().is_empty() {
+                        d.chat_input = cleaned.clone();
+                    } else {
+                        d.chat_input.push(' ');
+                        d.chat_input.push_str(&cleaned);
+                    }
+                    let where_lbl = if d.active_view == ActiveView::Chat && d.popup_url.is_none() {
+                        ""
+                    } else {
+                        " (added to Chat)"
+                    };
+                    d.status_message = format!("Voice heard{where_lbl}: \"{cleaned}\"");
                 }
-                d.status_message = format!("Voice heard: \"{cleaned}\"");
             }
             Some(_) => {
                 d.status_message = "Voice dictation heard silence.".to_string();
@@ -1526,19 +1650,27 @@ extern "C" fn on_start_voice_dictation(mut data: RefAny, mut info: CallbackInfo)
         }
         return Update::DoNothing;
     }
+    let tid = ThreadId::unique();
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         if d.voice_listening {
             return Update::DoNothing;
         }
         d.voice_listening = true;
+        d.active_tasks.push(ActiveTask {
+            id: tid,
+            label: "Voice dictation (Speech API)".to_string(),
+            started_at: std::time::Instant::now(),
+            cancel: None,
+        });
         d.status_message = "Listening via Azul Speech (up to 12s)…".to_string();
     }
     let request = VoiceListenRequest {
+        thread_id: tid,
         language: String::new(),
         on_done: on_voice_heard,
     };
     info.add_thread(
-        ThreadId::unique(),
+        tid,
         Thread::create(RefAny::new(request), data, voice_listen_worker),
     );
     Update::RefreshDom
@@ -1658,7 +1790,7 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Up
                             d.pairing_qr = qr;
                             d.pairing_offer_text = Some(text);
                             d.show_qr_dialog = true;
-                            d.active_view = ActiveView::StorageArchive;
+                            d.open_view(ActiveView::StorageArchive);
                             d.iroh_link = Some(link);
                             if !d.poll_timer_active {
                                 d.poll_timer_active = true;
@@ -1677,7 +1809,7 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Up
             }
         } else {
             d.show_qr_dialog = !d.show_qr_dialog;
-            d.active_view = ActiveView::StorageArchive;
+            d.open_view(ActiveView::StorageArchive);
             if let Some(ref link) = d.iroh_link {
                 let short_id: String = link.local_id().chars().take(12).collect();
                 d.status_message = format!(
@@ -1699,8 +1831,106 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Up
     Update::RefreshDom
 }
 
-extern "C" fn on_open_office_doc(mut data: RefAny, _: CallbackInfo) -> Update {
+struct OfficeDocJob {
+    thread_id: ThreadId,
+    request_id: u64,
+    path: std::path::PathBuf,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct OfficeDocLoaded {
+    thread_id: ThreadId,
+    request_id: u64,
+    path: std::path::PathBuf,
+    result: Result<String, String>,
+}
+
+extern "C" fn office_doc_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    mut recv: ThreadReceiver,
+) {
+    let Some((thread_id, request_id, path, on_done)) = init
+        .downcast_ref::<OfficeDocJob>()
+        .map(|j| (j.thread_id, j.request_id, j.path.clone(), j.on_done))
+    else {
+        return;
+    };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
+    let result = read_office_as_markdown(&path).map_err(|e| e.to_string());
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(OfficeDocLoaded {
+            thread_id,
+            request_id,
+            path,
+            result,
+        }),
+    )));
+}
+
+extern "C" fn on_office_doc_loaded(
+    mut data: RefAny,
+    mut msg: RefAny,
+    _info: CallbackInfo,
+) -> Update {
+    let Some(res) = msg.downcast_ref::<OfficeDocLoaded>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.remove_task(res.thread_id);
+        if res.request_id != d.preview_request_id {
+            return Update::DoNothing;
+        }
+        d.preview_loading = false;
+        match res.result {
+            Ok(md) => {
+                let title = res
+                    .path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Document")
+                    .to_string();
+                d.selected_idx = None;
+                d.preview_doc_header = Some((title, res.path.display().to_string()));
+                d.preview_image_cache.clear();
+                d.preview_parsed = ParsedSessionPreview {
+                    blocks: vec![ParsedSessionBlock::Turn {
+                        role: "document".to_string(),
+                        markdown: md,
+                    }],
+                    ..Default::default()
+                };
+                d.status_message = format!("Opened {} via azlin-office-core.", res.path.display());
+            }
+            Err(e) => {
+                d.preview_doc_header = None;
+                d.preview_parsed = ParsedSessionPreview {
+                    blocks: vec![ParsedSessionBlock::Note(format!(
+                        "Failed to open {}: {e}",
+                        res.path.display()
+                    ))],
+                    ..Default::default()
+                };
+                d.status_message = format!("Failed to open {}: {e}", res.path.display());
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_open_office_doc(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let spec = {
+        let Some(mut d) = data.downcast_mut::<AppState>() else {
+            return Update::DoNothing;
+        };
         let Some(path_str) = std::env::var("KRAUT_GUI_DOC")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -1711,31 +1941,53 @@ extern "C" fn on_open_office_doc(mut data: RefAny, _: CallbackInfo) -> Update {
             return Update::RefreshDom;
         };
         let p = std::path::PathBuf::from(path_str.trim());
-        match read_office_as_markdown(&p) {
-            Ok(md) => {
-                d.preview_parsed = ParsedSessionPreview {
-                    blocks: vec![ParsedSessionBlock::Turn {
-                        role: "document".to_string(),
-                        markdown: md,
-                    }],
-                    ..Default::default()
-                };
-                d.popup_url = None;
-                d.active_view = ActiveView::SessionPreview;
-                d.status_message = format!("Opened {} via azlin-office-core.", p.display());
-            }
-            Err(e) => {
-                d.status_message = format!("Failed to open {}: {e}", p.display());
-            }
-        }
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
+        let tid = ThreadId::unique();
+        d.preview_request_id = d.preview_request_id.wrapping_add(1);
+        let req_id = d.preview_request_id;
+        d.selected_idx = None;
+        d.preview_doc_header = Some((
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Document")
+                .to_string(),
+            p.display().to_string(),
+        ));
+        d.preview_loading = true;
+        d.active_preview_thread = Some(tid);
+        d.preview_image_cache.clear();
+        d.preview_parsed = ParsedSessionPreview {
+            blocks: vec![ParsedSessionBlock::Note(format!(
+                "Opening {} off the main thread…",
+                p.display()
+            ))],
+            ..Default::default()
+        };
+        d.active_tasks.push(ActiveTask {
+            id: tid,
+            label: format!("Opening {}", p.display()),
+            started_at: std::time::Instant::now(),
+            cancel: None,
+        });
+        d.open_view(ActiveView::SessionPreview);
+        (tid, req_id, p)
+    };
+    let (tid, request_id, path) = spec;
+    let job = OfficeDocJob {
+        thread_id: tid,
+        request_id,
+        path,
+        on_done: on_office_doc_loaded,
+    };
+    info.add_thread(
+        tid,
+        Thread::create(RefAny::new(job), data, office_doc_worker),
+    );
+    Update::RefreshDom
 }
 
 extern "C" fn on_check_azlin_drive(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = ActiveView::StorageArchive;
+        d.open_view(ActiveView::StorageArchive);
         let st = azlin_backup_status();
         d.status_message = if st.has_session {
             format!(
@@ -1788,9 +2040,16 @@ extern "C" fn on_refresh(data: RefAny, info: CallbackInfo) -> Update {
     spawn_scan(data, info)
 }
 
-extern "C" fn on_archive_selected(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = ActiveView::StorageArchive;
+extern "C" fn on_archive_selected(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let spec = {
+        let Some(mut d) = data.downcast_mut::<AppState>() else {
+            return Update::DoNothing;
+        };
+        d.open_view(ActiveView::StorageArchive);
+        if d.job_running {
+            d.status_message = "Another archive job is already running.".to_string();
+            return Update::RefreshDom;
+        }
         let Some(idx) = d.selected_idx else {
             d.status_message =
                 "No session selected — click a conversation in the sidebar first.".to_string();
@@ -1807,27 +2066,47 @@ extern "C" fn on_archive_selected(mut data: RefAny, _: CallbackInfo) -> Update {
             Utc::now().format("%Y%m%d-%H%M%S")
         );
         let dest = d.archive_dir.join(file_name);
-        match archive_sessions_to_zip(&[session.clone()], &dest) {
-            Ok((path, zip_bytes)) => {
-                d.status_message = format!(
-                    "Archived {} -> {} ({})",
-                    format_bytes(session.size_bytes),
-                    path.display(),
-                    format_bytes(zip_bytes)
-                );
-            }
-            Err(e) => {
-                d.status_message = format!("Archive error: {e}");
-            }
-        }
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
+        let total_bytes = session.size_bytes;
+        let tid = ThreadId::unique();
+        d.job_running = true;
+        d.job_progress_pct = 15.0;
+        d.job_stage = "ZIPPING".to_string();
+        d.job_destination = dest.display().to_string();
+        d.job_log.clear();
+        let msg = format!(
+            "Archiving selected session '{}' ({}) -> {} (local copy kept)",
+            session.title,
+            format_bytes(total_bytes),
+            dest.display()
+        );
+        d.status_message = msg.clone();
+        d.push_job_log(msg);
+        d.active_tasks.push(ActiveTask {
+            id: tid,
+            label: format!("Zipping {short_id}"),
+            started_at: std::time::Instant::now(),
+            cancel: None,
+        });
+        (tid, dest, vec![session], total_bytes)
+    };
+    let (thread_id, dest, sessions, total_bytes) = spec;
+    let job = ZipBackupJob {
+        thread_id,
+        dest,
+        sessions,
+        total_bytes,
+        on_done: on_zip_job_done,
+    };
+    info.add_thread(
+        thread_id,
+        Thread::create(RefAny::new(job), data, zip_backup_worker),
+    );
+    Update::RefreshDom
 }
 
 extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = ActiveView::StorageArchive;
+        d.open_view(ActiveView::StorageArchive);
         let Some(host) = d.git_hosts.first().map(|h| h.host) else {
             d.status_message = "No authenticated `gh` or `glab` CLI detected.".to_string();
             return Update::RefreshDom;
@@ -1853,7 +2132,7 @@ extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update
                     dry.repo
                 );
                 d.pending_action = Some(PendingAction::GitBackupAndClean {
-                    host_idx: 0,
+                    host,
                     repo_name,
                     sessions: chosen,
                     total_bytes: dry.bytes_freed,
@@ -1871,7 +2150,7 @@ extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update
 
 extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = ActiveView::StorageArchive;
+        d.open_view(ActiveView::StorageArchive);
         let idxs = d.filtered_indices();
         let chosen: Vec<UnifiedSession> = idxs
             .into_iter()
@@ -1916,7 +2195,7 @@ extern "C" fn on_toggle_date_picker(mut data: RefAny, _: CallbackInfo) -> Update
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.show_date_picker = !d.show_date_picker;
         if d.show_date_picker {
-            d.active_view = ActiveView::StorageArchive;
+            d.open_view(ActiveView::StorageArchive);
         }
         return Update::RefreshDom;
     }
@@ -1929,6 +2208,7 @@ extern "C" fn on_clear_dates(mut data: RefAny, _: CallbackInfo) -> Update {
         d.date_from = None;
         d.date_to = None;
         d.date_range_label = None;
+        d.pending_action = None;
         d.date_picker_view = DateRangePickerView::create(today.year() as u32, today.month());
         d.status_message = "Cleared date range filter (showing oldest first).".to_string();
         return Update::RefreshDom;
@@ -1943,6 +2223,7 @@ extern "C" fn on_date_range_event(
 ) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.date_picker_view = ev.view;
+        d.pending_action = None;
         if let OptionDateRange::Some(r) = ev.view.range {
             let mut from_s = picker_state_to_iso(r.start);
             let mut to_s = picker_state_to_iso(r.end);
@@ -1955,6 +2236,11 @@ extern "C" fn on_date_range_event(
             let count = d.filtered_indices().len();
             d.status_message =
                 format!("Date filter: {from_s} → {to_s} ({count} session(s), oldest first)");
+        } else {
+            d.date_from = None;
+            d.date_to = None;
+            d.date_range_label = None;
+            d.status_message = "Date filter cleared (showing all dates, oldest first).".to_string();
         }
         return Update::RefreshDom;
     }
@@ -1962,6 +2248,7 @@ extern "C" fn on_date_range_event(
 }
 
 struct GitBackupJob {
+    thread_id: ThreadId,
     host: GitHost,
     repo_name: String,
     sessions: Vec<UnifiedSession>,
@@ -1972,6 +2259,7 @@ struct GitBackupJob {
 
 #[derive(Debug, Clone)]
 struct GitJobFinished {
+    thread_id: ThreadId,
     delete_local: bool,
     result: Result<kraut_core::GitBackupReport, String>,
 }
@@ -1979,11 +2267,12 @@ struct GitJobFinished {
 extern "C" fn git_backup_worker(
     mut init: RefAny,
     mut sender: ThreadSender,
-    _receiver: ThreadReceiver,
+    mut recv: ThreadReceiver,
 ) {
-    let Some((host, repo_name, sessions, delete_local, on_progress, on_done)) =
+    let Some((thread_id, host, repo_name, sessions, delete_local, on_progress, on_done)) =
         init.downcast_ref::<GitBackupJob>().map(|j| {
             (
+                j.thread_id,
                 j.host,
                 j.repo_name.clone(),
                 j.sessions.clone(),
@@ -1995,6 +2284,12 @@ extern "C" fn git_backup_worker(
     else {
         return;
     };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
     let res = backup_sessions_to_git_with_progress(
         host,
         &repo_name,
@@ -2012,6 +2307,7 @@ extern "C" fn git_backup_worker(
     let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
         on_done,
         RefAny::new(GitJobFinished {
+            thread_id,
             delete_local,
             result: res,
         }),
@@ -2039,10 +2335,11 @@ extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, info: CallbackI
         return Update::DoNothing;
     };
     let should_rescan = if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.remove_task(fin.thread_id);
         d.job_running = false;
-        d.job_progress_pct = 100.0;
         match fin.result {
             Ok(rep) => {
+                d.job_progress_pct = 100.0;
                 d.job_stage = "DONE".to_string();
                 let suffix = if fin.delete_local {
                     format!("{} deleted/freed", format_bytes(rep.bytes_freed))
@@ -2079,6 +2376,7 @@ extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, info: CallbackI
 }
 
 struct ZipBackupJob {
+    thread_id: ThreadId,
     dest: std::path::PathBuf,
     sessions: Vec<UnifiedSession>,
     total_bytes: u64,
@@ -2087,6 +2385,7 @@ struct ZipBackupJob {
 
 #[derive(Debug, Clone)]
 struct ZipJobFinished {
+    thread_id: ThreadId,
     total_bytes: u64,
     result: Result<kraut_core::ArchiveReport, String>,
 }
@@ -2094,19 +2393,33 @@ struct ZipJobFinished {
 extern "C" fn zip_backup_worker(
     mut init: RefAny,
     mut sender: ThreadSender,
-    _receiver: ThreadReceiver,
+    mut recv: ThreadReceiver,
 ) {
-    let Some((dest, sessions, total_bytes, on_done)) = init
-        .downcast_ref::<ZipBackupJob>()
-        .map(|j| (j.dest.clone(), j.sessions.clone(), j.total_bytes, j.on_done))
+    let Some((thread_id, dest, sessions, total_bytes, on_done)) =
+        init.downcast_ref::<ZipBackupJob>().map(|j| {
+            (
+                j.thread_id,
+                j.dest.clone(),
+                j.sessions.clone(),
+                j.total_bytes,
+                j.on_done,
+            )
+        })
     else {
         return;
     };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
     let ordered = filter_and_sort_oldest_first(&sessions, None, None);
     let res = archive_sessions_with_report(&ordered, &dest, true).map_err(|e| e.to_string());
     let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
         on_done,
         RefAny::new(ZipJobFinished {
+            thread_id,
             total_bytes,
             result: res,
         }),
@@ -2118,10 +2431,11 @@ extern "C" fn on_zip_job_done(mut data: RefAny, mut msg: RefAny, _info: Callback
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.remove_task(fin.thread_id);
         d.job_running = false;
-        d.job_progress_pct = 100.0;
         match fin.result {
             Ok(rep) => {
+                d.job_progress_pct = 100.0;
                 d.job_stage = "DONE".to_string();
                 let msg = format!(
                     "Archived {} session(s) ({} -> {}) to {} (local copies kept)",
@@ -2155,7 +2469,7 @@ fn spawn_pending_git(mut data: RefAny, mut info: CallbackInfo, delete_local: boo
             return Update::RefreshDom;
         }
         let Some(PendingAction::GitBackupAndClean {
-            host_idx,
+            host,
             repo_name,
             sessions,
             ..
@@ -2163,11 +2477,8 @@ fn spawn_pending_git(mut data: RefAny, mut info: CallbackInfo, delete_local: boo
         else {
             return Update::DoNothing;
         };
-        let Some(host) = d.git_hosts.get(host_idx).map(|h| h.host) else {
-            d.status_message = "Git host no longer available (nothing deleted).".to_string();
-            return Update::RefreshDom;
-        };
         let ordered = filter_and_sort_oldest_first(&sessions, None, None);
+        let tid = ThreadId::unique();
         d.job_running = true;
         d.job_progress_pct = 0.0;
         d.job_stage = "PREPARING".to_string();
@@ -2184,10 +2495,17 @@ fn spawn_pending_git(mut data: RefAny, mut info: CallbackInfo, delete_local: boo
         );
         d.status_message = start_msg.clone();
         d.push_job_log(start_msg);
-        (host, repo_name, ordered)
+        d.active_tasks.push(ActiveTask {
+            id: tid,
+            label: format!("Git backup -> '{repo_name}'"),
+            started_at: std::time::Instant::now(),
+            cancel: None,
+        });
+        (tid, host, repo_name, ordered)
     };
-    let (host, repo_name, sessions) = job_spec;
+    let (thread_id, host, repo_name, sessions) = job_spec;
     let job = GitBackupJob {
+        thread_id,
         host,
         repo_name,
         sessions,
@@ -2196,7 +2514,7 @@ fn spawn_pending_git(mut data: RefAny, mut info: CallbackInfo, delete_local: boo
         on_done: on_git_job_done,
     };
     info.add_thread(
-        ThreadId::unique(),
+        thread_id,
         Thread::create(RefAny::new(job), data, git_backup_worker),
     );
     Update::RefreshDom
@@ -2214,6 +2532,7 @@ extern "C" fn on_confirm_pending(mut data: RefAny, mut info: CallbackInfo) -> Up
             total_bytes,
             ..
         }) => {
+            let tid = ThreadId::unique();
             if let Some(mut d) = data.downcast_mut::<AppState>() {
                 if d.job_running {
                     d.status_message = "Another archive job is already running.".to_string();
@@ -2233,15 +2552,22 @@ extern "C" fn on_confirm_pending(mut data: RefAny, mut info: CallbackInfo) -> Up
                 );
                 d.status_message = msg.clone();
                 d.push_job_log(msg);
+                d.active_tasks.push(ActiveTask {
+                    id: tid,
+                    label: format!("Zipping {} session(s)", sessions.len()),
+                    started_at: std::time::Instant::now(),
+                    cancel: None,
+                });
             }
             let job = ZipBackupJob {
+                thread_id: tid,
                 dest,
                 sessions,
                 total_bytes,
                 on_done: on_zip_job_done,
             };
             info.add_thread(
-                ThreadId::unique(),
+                tid,
                 Thread::create(RefAny::new(job), data, zip_backup_worker),
             );
             Update::RefreshDom
@@ -2305,7 +2631,7 @@ const TAG_REFRESH: usize = 22;
 
 fn set_active_view(mut data: RefAny, view: ActiveView) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.active_view = view;
+        d.open_view(view);
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -2320,13 +2646,7 @@ extern "C" fn on_sidebar_event(data: RefAny, info: CallbackInfo, ev: SidebarEven
         TAG_VIEW_SUBAGENTS => set_active_view(data, ActiveView::Subagents),
         TAG_VIEW_TASKS => set_active_view(data, ActiveView::TasksWatchers),
         TAG_VIEW_STORAGE => set_active_view(data, ActiveView::StorageArchive),
-        TAG_FILTER_ALL => {
-            let mut d_ref = data;
-            if let Some(mut d) = d_ref.downcast_mut::<AppState>() {
-                d.filter = None;
-            }
-            Update::RefreshDom
-        }
+        TAG_FILTER_ALL => set_source_filter(data, None),
         TAG_FILTER_CLAUDE => set_source_filter(data, Some(SessionSource::ClaudeCode)),
         TAG_FILTER_AGY => set_source_filter(data, Some(SessionSource::Antigravity)),
         TAG_FILTER_GEMINI => set_source_filter(data, Some(SessionSource::GeminiCli)),
@@ -2353,6 +2673,7 @@ extern "C" fn on_sidebar_event(data: RefAny, info: CallbackInfo, ev: SidebarEven
 fn set_source_filter(mut data: RefAny, src: Option<SessionSource>) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.filter = src;
+        d.pending_action = None;
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -2373,8 +2694,8 @@ extern "C" fn on_click_session(mut data: RefAny, info: CallbackInfo) -> Update {
     let (mut app_ref, idx) = target;
     let session = if let Some(mut d) = app_ref.downcast_mut::<AppState>() {
         d.selected_idx = Some(idx);
-        d.active_view = ActiveView::SessionPreview;
-        d.popup_url = None;
+        d.preview_doc_header = None;
+        d.open_view(ActiveView::SessionPreview);
         d.sessions.get(idx).cloned()
     } else {
         None
@@ -2407,7 +2728,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     } else {
         String::new()
     };
-    let task_count = state.active_tasks.len() + usize::from(state.job_running);
+    let task_count = state.active_tasks.len();
     let task_badge = if task_count > 0 {
         task_count.to_string()
     } else {
@@ -2450,7 +2771,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             .sum();
         format_bytes(bytes)
     };
-    let mut sources_section = SidebarSection::create(azul::str::String::from("Sources"))
+    let sources_section = SidebarSection::create(azul::str::String::from("Sources"))
         .with_row(
             SidebarRow::create(azul::str::String::from("All Sessions"))
                 .with_badge(azul::str::String::from(count_for(None)))
@@ -2505,7 +2826,6 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
                 .with_selected(state.filter == Some(SessionSource::Kimi))
                 .with_tag(TAG_FILTER_KIMI),
         );
-    let _ = &mut sources_section;
 
     let mut actions_section = SidebarSection::create(azul::str::String::from("Archive & Tools"))
         .with_row(
@@ -2813,7 +3133,11 @@ fn render_chat_view(state: &AppState, data_handle: RefAny) -> Dom {
     ));
     top.add_child(row);
 
-    let active_provider = provider_for_spec(&state.chat_model);
+    let active_provider = provider_for_spec(
+        &state.chat_model,
+        state.default_provider.as_deref(),
+        &state.custom_provider_ids,
+    );
     let is_configured = state.configured_providers.contains(&active_provider);
     if !state.scanning && !is_configured {
         top.add_child(
@@ -2941,7 +3265,7 @@ fn render_chat_view(state: &AppState, data_handle: RefAny) -> Dom {
     composer.add_child(input_wrap);
 
     composer.add_child(std_btn(
-        if state.chat_listening_label() {
+        if state.voice_listening {
             "Listening…"
         } else {
             "Voice"
@@ -2969,12 +3293,6 @@ fn render_chat_view(state: &AppState, data_handle: RefAny) -> Dom {
     view
 }
 
-impl AppState {
-    fn chat_listening_label(&self) -> bool {
-        self.voice_listening
-    }
-}
-
 fn render_session_preview_view(state: &AppState, data_handle: RefAny) -> Dom {
     let mut view = Dom::create_div();
     view.set_css("display: flex; flex-direction: column; flex-grow: 1; min-height: 0;");
@@ -2987,7 +3305,15 @@ fn render_session_preview_view(state: &AppState, data_handle: RefAny) -> Dom {
     );
     let mut info = Dom::create_div();
     info.set_css("display: flex; flex-direction: column; gap: 2px; min-width: 0; flex-grow: 1;");
-    if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
+    let is_doc = state.preview_doc_header.is_some();
+    if let Some((doc_title, doc_path)) = &state.preview_doc_header {
+        let mut h_title = Dom::create_p_with_text(format!("● Document — {doc_title}").as_str());
+        h_title.set_css("font-size: 13px; font-weight: bold; color: #244b2c; margin: 0;");
+        info.add_child(h_title);
+        let mut h_meta = Dom::create_p_with_text(doc_path.as_str());
+        h_meta.set_css("font-size: 11px; color: #666158; margin: 0;");
+        info.add_child(h_meta);
+    } else if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
         let scolor = source_color(sel.source);
         let mut h_title =
             Dom::create_p_with_text(format!("● {} — {}", sel.source.label(), sel.title).as_str());
@@ -3016,12 +3342,14 @@ fn render_session_preview_view(state: &AppState, data_handle: RefAny) -> Dom {
 
     let mut btns = Dom::create_div();
     btns.set_css("display: flex; flex-direction: row; gap: 8px; flex-shrink: 0;");
-    btns.add_child(std_btn(
-        "Archive (.zip)",
-        ButtonType::Success,
-        data_handle.clone(),
-        on_archive_selected,
-    ));
+    if !is_doc && state.selected_idx.is_some() {
+        btns.add_child(std_btn(
+            "Archive (.zip)",
+            ButtonType::Success,
+            data_handle.clone(),
+            on_archive_selected,
+        ));
+    }
     btns.add_child(std_btn(
         "Back to Chat",
         ButtonType::Default,
@@ -3031,7 +3359,7 @@ fn render_session_preview_view(state: &AppState, data_handle: RefAny) -> Dom {
     hdr.add_child(btns);
     view.add_child(hdr);
 
-    let mut preview = render_parsed_session_dom(&state.preview_parsed);
+    let mut preview = render_parsed_session_dom(&state.preview_parsed, &state.preview_image_cache);
     preview.set_css(
         "flex-grow: 1; overflow-y: auto; padding: 14px 20px; display: flex; \
          flex-direction: column; gap: 8px;",
@@ -3710,9 +4038,13 @@ fn render_qr_dom(symbol: &QrCode, module: usize) -> Dom {
     rows
 }
 
-fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
+fn render_parsed_session_dom(
+    preview: &ParsedSessionPreview,
+    image_cache: &[Option<ImageRef>],
+) -> Dom {
     let mut container = Dom::create_div();
     container.set_css("display: flex; flex-direction: column; gap: 8px;");
+    let mut img_cursor = 0usize;
 
     for block in &preview.blocks {
         match block {
@@ -3799,7 +4131,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
             }
             ParsedSessionBlock::Image {
                 media_type,
-                bytes,
+                bytes: _,
                 size_bytes,
             } => {
                 let mut img_card = Dom::create_div();
@@ -3816,14 +4148,8 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
                 );
                 caption.set_css("font-size: 10px; color: #5c574d; margin: 0;");
                 img_card.add_child(caption);
-                let decoded =
-                    match RawImage::decode_image_bytes_any(U8VecRef::from(bytes.as_slice())) {
-                        ResultRawImageDecodeImageError::Ok(raw) => raw
-                            .thumbnail(MAX_IMAGE_THUMB_PX, 720)
-                            .into_option()
-                            .and_then(|t| ImageRef::create_rawimage(t).into_option()),
-                        ResultRawImageDecodeImageError::Err(_) => None,
-                    };
+                let decoded = image_cache.get(img_cursor).and_then(Clone::clone);
+                img_cursor += 1;
                 if let Some(img_ref) = decoded {
                     let mut img_dom = Dom::create_image(img_ref);
                     img_dom.set_css("max-width: 100%; border-radius: 4px;");

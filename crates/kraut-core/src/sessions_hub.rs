@@ -159,7 +159,7 @@ pub fn parse_iso_date_utc(s: &str, end_of_day: bool) -> Option<DateTime<Utc>> {
     }
     let date = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").ok()?;
     let time = if end_of_day {
-        chrono::NaiveTime::from_hms_opt(23, 59, 59)?
+        chrono::NaiveTime::from_hms_nano_opt(23, 59, 59, 999_999_999)?
     } else {
         chrono::NaiveTime::from_hms_opt(0, 0, 0)?
     };
