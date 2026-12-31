@@ -8,10 +8,18 @@ No GPG key is required — `kraut` verifies prehashed Ed25519 minisign signature
 
 ## 1. One-Time Signing Key Ceremony (Do Once Offline)
 
-Install `minisign` (e.g. `brew install minisign` / `apt install minisign`) or `rsign2` (`cargo install rsign2`), then run:
+Run the one-shot setup command (auto-installs `minisign` with `-y` via Homebrew/apt/dnf/pacman or `rsign2` via cargo, forces classic **Ed25519** keys compatible with `minisign-verify 0.2`, backs up the encrypted `root.key` into macOS Login Keychain when available, and prints the exact `gh secret set` commands):
 
 ```sh
-# 1. On an OFFLINE machine: create the encrypted ROOT key pair.
+scripts/sign-release.sh setup
+```
+
+*(Note: `minisign 2.0.1+` defaults to SLH-DSA `minisign2` keys starting with `U0wN...` instead of Ed25519 `RW...`. `scripts/sign-release.sh` automatically passes `-E` and omits `-H` on `minisign 2.x` so signatures match Rust's `minisign-verify 0.2`. If you previously generated a `U0wN...` key, remove `~/.kraut-release-keys/root.*` and re-run `setup`.)*
+
+Or run the three steps manually:
+
+```sh
+# 1. On an OFFLINE machine: create the encrypted Ed25519 ROOT key pair.
 #    NEVER upload root.key to GitHub Actions or commit it to git!
 scripts/sign-release.sh init-root
 

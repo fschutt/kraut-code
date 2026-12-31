@@ -78,7 +78,7 @@ usage() { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//
 
 COMMAND="${1:-}"
 case "$COMMAND" in
-  init-root|init-signing|statement|release) shift ;;
+  init-root|init-signing|statement|release|setup) shift ;;
   -h|--help|help) usage; exit 0 ;;
   "") usage >&2; exit 2 ;;
   -*) die "this script takes a command first now (init-root, init-signing, statement, release; --help). It no longer mints keys by itself: a key is minted on purpose, by init-root and init-signing" ;;
@@ -132,7 +132,7 @@ auto_install_signer() {
   fi
   if command -v brew >/dev/null 2>&1; then
     note "no signing tool found — installing minisign via Homebrew…"
-    brew install minisign && command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
+    yes | brew install minisign && command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
   elif command -v apt-get >/dev/null 2>&1; then
     note "no signing tool found — installing minisign via apt-get…"
     if [ "$(id -u)" -eq 0 ]; then
@@ -211,6 +211,13 @@ keys_dir_is_safe() {
   die "$KEYS_DIR is inside a git work tree and git does not ignore it: keep the keys outside the tree (--keys DIR) or add the folder to .gitignore"
 }
 
+# minisign 2.x changed the default key algorithm from Ed25519 (`RW...`) to SLH-DSA (`U0wN...`)
+# and removed `-H` from `-S` (prehashed signing is now default). Rust's `minisign-verify` 0.2
+# requires classic Ed25519 (`RW...`) prehashed signatures, so detect 2.x and pass `-E` / omit `-H`.
+is_minisign_v2() {
+  [ "$SIGNER" = minisign ] && minisign -v 2>&1 | grep -qE '^minisign 2\.'
+}
+
 # gen_key <pubfile> <secfile> <encrypted:1|0> <comment>
 gen_key() {
   local pub="$1" sec="$2" encrypted="$3" comment="$4"
@@ -222,11 +229,26 @@ gen_key() {
         rsign generate -p "$pub" -s "$sec" -W -c "$comment"
       fi ;;
     minisign)
+      local ed_flag=()
+      if is_minisign_v2; then
+        ed_flag=(-E)
+      fi
       if [ "$encrypted" = 1 ]; then
-        minisign -G -p "$pub" -s "$sec"
+        minisign -G "${ed_flag[@]}" -p "$pub" -s "$sec"
       else
-        minisign -G -W -p "$pub" -s "$sec"
+        minisign -G "${ed_flag[@]}" -W -p "$pub" -s "$sec"
       fi ;;
+  esac
+}
+
+# Verify a generated/loaded public key uses classic Ed25519 (Base64 prefix `RW`), not SLH-DSA.
+check_ed25519_pubkey() {
+  local pub="$1"
+  local b64
+  b64="$(pub_b64 "$pub")"
+  case "$b64" in
+    RW*) return 0 ;;
+    *) die "incompatible public key format in $pub (got '${b64:0:8}...', expected Ed25519 'RW...'). minisign 2.x defaults to SLH-DSA unless passed -E; remove the old key files and re-run." ;;
   esac
 }
 
@@ -240,10 +262,27 @@ sign_file() {
       else
         rsign sign -s "$sec" -x "$sig" -c "$untrusted" -t "$trusted" -W "$file" >/dev/null
       fi ;;
-    # -H forces PREHASHED signatures; without it some minisign versions emit the legacy form,
-    # which the client refuses. The self-check below is the backstop if a build ignores the flag.
-    minisign) minisign -S -H -s "$sec" -m "$file" -x "$sig" -c "$untrusted" -t "$trusted" >/dev/null ;;
+    minisign)
+      if is_minisign_v2; then
+        # minisign 2.x prehashes by default and removed -H from -S.
+        minisign -S -s "$sec" -m "$file" -x "$sig" -c "$untrusted" -t "$trusted" >/dev/null
+      else
+        # minisign 0.12 and earlier need -H to emit prehashed (`ED`) signatures.
+        minisign -S -H -s "$sec" -m "$file" -x "$sig" -c "$untrusted" -t "$trusted" >/dev/null
+      fi ;;
   esac
+}
+
+# Optional macOS Login Keychain backup for root.key (protected by macOS login / TouchID).
+keychain_backup_hint() {
+  local key_file="$1"
+  if command -v security >/dev/null 2>&1; then
+    local b64
+    b64="$(base64 < "$key_file" | tr -d '\n')"
+    if security add-generic-password -U -s "kraut-release-root-key" -a "${USER:-kraut}" -w "$b64" >/dev/null 2>&1; then
+      note "backed up encrypted root.key into macOS Login Keychain (service: kraut-release-root-key)"
+    fi
+  fi
 }
 
 pub_b64() { tail -n +2 "$1" | tr -d '\n'; }
@@ -266,23 +305,62 @@ platform_of_this_machine() {
   printf '%s-%s' "$os" "$arch"
 }
 
+# ---------------------------------------------------------------------------- setup (one-shot UX)
+if [ "$COMMAND" = setup ]; then
+  keys_dir_is_safe create
+  if [ -e "$KEYS_DIR/root.pub" ]; then
+    check_ed25519_pubkey "$KEYS_DIR/root.pub"
+    note "existing Ed25519 root key found in $KEYS_DIR — reusing it"
+  else
+    "$0" init-root --keys "$KEYS_DIR"
+  fi
+  if [ ! -e "$KEYS_DIR/signing.key" ]; then
+    "$0" init-signing --keys "$KEYS_DIR" --unencrypted
+  else
+    check_ed25519_pubkey "$KEYS_DIR/signing.pub"
+    note "existing Ed25519 signing key found in $KEYS_DIR — reusing it"
+  fi
+  GEN="${GENERATION:-1}"
+  "$0" statement --keys "$KEYS_DIR" --generation "$GEN" --expires-days "$EXPIRES_DAYS"
+  ROOT_B64="$(pub_b64 "$KEYS_DIR/root.pub")"
+  cat >&2 <<EOF
+
+Setup complete in $KEYS_DIR!
+
+Next 2 steps:
+  1. Paste this Ed25519 root public key into ROOT_PUBLIC_KEYS in crates/kraut-core/src/updater.rs:
+
+        $ROOT_B64
+
+  2. Upload the 5 CI secrets with GitHub CLI:
+
+        gh secret set KRAUT_SIGNING_KEY       --repo fschutt/kraut-code < "$KEYS_DIR/signing.key"
+        gh secret set KRAUT_SIGNING_PUB       --repo fschutt/kraut-code < "$KEYS_DIR/signing.pub"
+        gh secret set KRAUT_ROOT_PUB          --repo fschutt/kraut-code < "$KEYS_DIR/root.pub"
+        gh secret set KRAUT_KEY_STATEMENT     --repo fschutt/kraut-code < "$KEYS_DIR/signing-key-statement.txt"
+        gh secret set KRAUT_KEY_STATEMENT_SIG --repo fschutt/kraut-code < "$KEYS_DIR/signing-key-statement.txt.minisig"
+
+  3. Move $KEYS_DIR/root.key somewhere safe offline (it's only needed about once a year for key rotation).
+EOF
+  exit 0
+fi
+
 # ---------------------------------------------------------------------------- init-root
 if [ "$COMMAND" = init-root ]; then
   keys_dir_is_safe create
   ROOT_PUB="$KEYS_DIR/root.pub"   # --root-pub names the key a release is checked against, not where one is minted
   [ ! -e "$ROOT_SEC" ] && [ ! -e "$ROOT_PUB" ] || die "a root key is already in $KEYS_DIR: refusing to overwrite it"
-  note "minting the ROOT key pair (the secret key is encrypted: choose a passphrase)…"
-  gen_key "$ROOT_PUB" "$ROOT_SEC" 1 "azul update ROOT key"
+  note "minting the Ed25519 ROOT key pair (the secret key is encrypted: choose a passphrase)…"
+  gen_key "$ROOT_PUB" "$ROOT_SEC" 1 "kraut update ROOT key"
+  check_ed25519_pubkey "$ROOT_PUB"
   chmod 600 "$ROOT_SEC" 2>/dev/null || true
+  keychain_backup_hint "$ROOT_SEC"
   cat >&2 <<EOF
 
-ROOT key pair written to $KEYS_DIR.
+Ed25519 ROOT key pair written to $KEYS_DIR.
 
-  * Move $ROOT_SEC to the offline machine and make the backups of your key policy NOW. It signs
-    key statements only (\`statement\`), about once a year. Losing it means a new binary for
-    every user; leaking it lets an attacker appoint their own signing key.
-  * Put the PUBLIC key into the app. The Azlin apps: UPDATE_ROOT_KEYS in
-    libs/appkit-config/src/anchors.rs. Any other app: AppConfig.updates.root_public_key.
+  * Back up $ROOT_SEC offline (it signs key statements only via \`statement\`, about once a year).
+  * Paste this public key into ROOT_PUBLIC_KEYS in crates/kraut-core/src/updater.rs:
 
         $(pub_b64 "$ROOT_PUB")
 
@@ -295,13 +373,14 @@ if [ "$COMMAND" = init-signing ]; then
   keys_dir_is_safe create
   [ ! -e "$SIGN_SEC" ] && [ ! -e "$SIGN_PUB" ] || die "a signing key is already in $KEYS_DIR: refusing to overwrite it"
   if [ "$UNENCRYPTED" = 1 ]; then
-    note "minting the SIGNING key pair, UNENCRYPTED: it is only as safe as the machine that holds it"
-    gen_key "$SIGN_PUB" "$SIGN_SEC" 0 "azul release signing key"
+    note "minting the Ed25519 SIGNING key pair, UNENCRYPTED: it is only as safe as the machine that holds it"
+    gen_key "$SIGN_PUB" "$SIGN_SEC" 0 "kraut release signing key"
     : > "$NO_PASSWORD_MARK"
   else
-    note "minting the SIGNING key pair (the secret key is encrypted: choose a passphrase)…"
-    gen_key "$SIGN_PUB" "$SIGN_SEC" 1 "azul release signing key"
+    note "minting the Ed25519 SIGNING key pair (the secret key is encrypted: choose a passphrase)…"
+    gen_key "$SIGN_PUB" "$SIGN_SEC" 1 "kraut release signing key"
   fi
+  check_ed25519_pubkey "$SIGN_PUB"
   chmod 600 "$SIGN_SEC" 2>/dev/null || true
   cat >&2 <<EOF
 
