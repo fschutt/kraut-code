@@ -357,7 +357,7 @@ fn render_main_screen_with_images(
     area: Rect,
     state: &mut TuiState,
     theme: &Theme,
-    mut images: Option<&mut ImagePreviewCache>,
+    images: Option<&mut ImagePreviewCache>,
 ) {
     if area.width < 10 || area.height < 6 {
         return;
