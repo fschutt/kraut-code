@@ -1,0 +1,71 @@
+{
+  "$schema": "https://azul.rs/schemas/azci-1.json",
+  "version": 1,
+  "network": {
+    "github": {
+      "comments": "local",
+      "default": "local",
+      "pull_requests": "local",
+      "releases": "github",
+      "runs": "local"
+    },
+    "groups": {
+      "crates": [
+        "github.com",
+        "index.crates.io",
+        "static.crates.io"
+      ],
+      "rust": [
+        "github.com",
+        "index.crates.io",
+        "static.crates.io",
+        "static.rust-lang.org"
+      ]
+    },
+    "jobs": {
+      "ci.yml": {
+        "check": [
+          "rust"
+        ]
+      },
+      "release.yml": {
+        "build-release": [
+          "rust"
+        ],
+        "build-gui": [
+          "rust"
+        ],
+        "publish-release": [
+          "api.github.com",
+          "github.com",
+          "uploads.github.com"
+        ],
+        "deploy-pages": [
+          "api.github.com",
+          "github.com"
+        ]
+      }
+    }
+  },
+  "secrets": {
+    "in_job": [
+      "KRAUT_PQC_SIGNING_KEY_HEX",
+      "KRAUT_PQC_SIGNING_PUB_HEX",
+      "KRAUT_PQC_ROOT_PUB_HEX",
+      "KRAUT_PQC_KEY_STATEMENT",
+      "KRAUT_PQC_KEY_STATEMENT_SIG_B64"
+    ],
+    "may_go_to": {
+      "GH_TOKEN": [
+        "api.github.com",
+        "github.com",
+        "uploads.github.com"
+      ],
+      "GITHUB_TOKEN": [
+        "api.github.com",
+        "github.com",
+        "uploads.github.com"
+      ]
+    }
+  }
+}
