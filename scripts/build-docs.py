@@ -698,31 +698,22 @@ You can also set the style directly in `~/.kraut/settings.json` or `.kraut/setti
     ),
     (
         "security",
-        "Security & Safety",
-        "How Kraut Code keeps your keys, files, and shell commands safe.",
-        """# Security & Safety
+        "Security & Privacy",
+        "How Kraut Code protects your keys, files, shell commands, and privacy — local-first with zero telemetry.",
+        """# Security & Privacy
 
-Kraut Code is built to keep your machine and credentials protected by default.
+Kraut Code is built to keep your machine, credentials, and conversations private and contained by default.
 
-## Key Protections
+## Security Protections
 - Written in safe Rust with strict compiler checks against memory errors and accidental crashes.
 - API keys live in your OS keyring (Keychain / Credential Manager / Secret Service) — never printed or saved to logs. See [API Key Management](/docs/api-keys).
 - Shell commands can be isolated with macOS Seatbelt or Linux Bubblewrap, with API keys and tokens scrubbed from child shells. See [Sandboxing & Search](/docs/sandboxing).
 - Downloads are verified with SHA-384 checksums and optional post-quantum signatures before replacing your binary. See [Updates & Verification](/docs/updates-and-signing).
-""",
-    ),
-    (
-        "data-usage",
-        "Data Usage & Privacy",
-        "Local-first by default: no telemetry, local session logs, and archives you control.",
-        """# Data Usage & Privacy
 
-Kraut Code is local-first and sends no telemetry or fingerprinting back to us.
-
-## What Stays on Your Machine
+## Local-First Privacy
+Kraut Code sends no telemetry or fingerprinting back to us.
 - **Session transcripts**: stored locally as JSONL files so you can search, resume, or archive them anytime.
 - **Usage ledger**: local token and spend tracking at `~/.kraut/usage.jsonl`.
-- **API keys**: stored in your OS keyring, never written into logs or prompt files.
 - **Pairing offers**: written locally under `~/.kraut/companion-offer.txt` when you run remote control.
 
 Prompts are sent only to the model provider you explicitly choose. Review your options anytime with `/privacy-settings`.
@@ -735,6 +726,8 @@ Prompts are sent only to the model provider you explicitly choose. Review your o
         """# API Errors & Recovery
 
 When a model provider returns an authentication (`401`/`403`), billing, or rate-limit (`429`) error, Kraut Code opens a recovery dialog instead of silently failing.
+
+<!-- insert:placeholder -->
 
 ## What You Can Do From the Dialog
 - **Paste a new API key**: Kraut auto-detects the provider from common prefixes (such as `sk-ant-...`, `sk-or-...`, or `AIza...`) and saves it straight to your OS keyring.
@@ -885,7 +878,7 @@ NAV_GROUPS: list[tuple[str, list[str]]] = [
     ("Start", ["setup", "interactive-mode", "cli-reference", "commands", "keybindings"]),
     ("Daily Coding", ["model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
     ("Models & Spend", ["api-keys", "costs", "errors", "amazon-bedrock", "google-vertex-ai", "microsoft-foundry"]),
-    ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "data-usage", "sessions-and-archive"]),
+    ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "sessions-and-archive"]),
     ("Desktop & Self-Hosted", ["remote-control", "self-hosted-environments", "updates-and-signing", "settings", "env-vars", "changelog"]),
 ]
 
@@ -1167,6 +1160,10 @@ def render_markdown(md: str, *, version: str) -> tuple[str, list[tuple[str, str]
             continue
         if not s:
             close_blocks()
+            continue
+        if re.match(r"^<!--\s*insert:placeholder\s*-->$", s):
+            close_blocks()
+            out.append('<div class="shot-placeholder" aria-hidden="true"></div>')
             continue
         marker = re.match(r"^<!--\s*insert:screenshot:([a-z0-9-]+)\s*-->$", s)
         if marker:
@@ -1548,6 +1545,17 @@ def main() -> None:
         '<title>API Key Management — Kraut Code Docs</title></head>'
         '<body><p>Moved to <a href="/docs/api-keys/">API Key Management</a>. '
         'For the full provider list, see <a href="/docs/model-config/">Model Configuration</a>.</p>'
+        '</body></html>',
+        encoding="utf-8",
+    )
+    du_dir = SITE_DOCS / "data-usage"
+    du_dir.mkdir(parents=True, exist_ok=True)
+    (du_dir / "index.html").write_text(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8" />'
+        '<meta http-equiv="refresh" content="0; url=/docs/security/" />'
+        '<link rel="canonical" href="/docs/security/" />'
+        '<title>Security &amp; Privacy — Kraut Code Docs</title></head>'
+        '<body><p>Moved to <a href="/docs/security/">Security &amp; Privacy</a>.</p>'
         '</body></html>',
         encoding="utf-8",
     )

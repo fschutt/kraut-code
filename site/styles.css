@@ -218,7 +218,7 @@ html, body {
   background-color: var(--fl-pg);
   background-image: var(--fl-grain);
   color: var(--text);
-  font-family: var(--sans);
+  font-family: var(--serif);
   font-size: 14.5px;
   line-height: 1.58;
 }
@@ -970,7 +970,7 @@ h2 {
 
 /* ---- Alternating Showcase Sections ---- */
 .feature-section {
-  padding: 46px 0;
+  padding: 84px 0 68px;
   border-top: 1px solid var(--border);
 }
 
@@ -1402,6 +1402,10 @@ td { color: var(--muted); }
   font-size: 1.22rem;
   line-height: 1.28;
   scroll-margin-top: 76px;
+}
+.docs-content > .shot-placeholder {
+  margin: 14px 0 22px;
+  max-width: 680px;
 }
 .doc-card .shot-placeholder {
   margin: 0 0 12px;

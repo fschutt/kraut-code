@@ -2,7 +2,7 @@
 
 ## Layered Search & Custom RAG (`/search`)
 
-<!-- insert:screenshot:search-payments -->
+<!-- insert:placeholder -->
 
 Kraut Code can layer search backends in priority order — configure them anytime with `/search`:
 
@@ -18,7 +18,7 @@ x402 micropayments are capped with a local budget stored at `~/.kraut/x402-budge
 
 ## Local Sandbox & CI Dispatch (`/sandbox`, `/run`, `/ci`)
 
-<!-- insert:screenshot:sandbox -->
+<!-- insert:placeholder -->
 
 Shell commands run inside OS-level isolation so an agent cannot wander outside your project or read your secrets:
 

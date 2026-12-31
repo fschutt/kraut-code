@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Security &amp; Safety — Kraut Code Docs</title>
-  <meta name="description" content="How Kraut Code keeps your keys, files, and shell commands safe." />
+  <title>Security &amp; Privacy — Kraut Code Docs</title>
+  <meta name="description" content="How Kraut Code protects your keys, files, shell commands, and privacy — local-first with zero telemetry." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -121,7 +121,7 @@
 
   <section class="docs-hero">
     <div class="container">
-      <h1>Security &amp; Safety</h1>
+      <h1>Security &amp; Privacy</h1>
     </div>
   </section>
 
@@ -153,8 +153,7 @@
         <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
         <a href="/docs/permission-modes">Permission Modes</a>
         <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/security" aria-current="page">Security &amp; Safety</a>
-        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/security" aria-current="page">Security &amp; Privacy</a>
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
@@ -165,8 +164,8 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code is built to keep your machine and credentials protected by default.</p>
-<h2 id="key-protections">Key Protections</h2>
+        <p>Kraut Code is built to keep your machine, credentials, and conversations private and contained by default.</p>
+<h2 id="security-protections">Security Protections</h2>
 <ul>
 <li>Written in safe Rust with strict compiler checks against memory errors and accidental crashes.
 </li>
@@ -177,12 +176,24 @@
 <li>Downloads are verified with SHA-384 checksums and optional post-quantum signatures before replacing your binary. See <a href="/docs/updates-and-signing">Updates &amp; Verification</a>.
 </li>
 </ul>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sandboxing"><span>Previous</span><strong>← Sandboxing &amp; Search</strong></a><a class="next" href="/docs/data-usage"><span>Next</span><strong>Data Usage &amp; Privacy →</strong></a></nav>
+<h2 id="local-first-privacy">Local-First Privacy</h2>
+<p>Kraut Code sends no telemetry or fingerprinting back to us.</p>
+<ul>
+<li><strong>Session transcripts</strong>: stored locally as JSONL files so you can search, resume, or archive them anytime.
+</li>
+<li><strong>Usage ledger</strong>: local token and spend tracking at <code>~/.kraut/usage.jsonl</code>.
+</li>
+<li><strong>Pairing offers</strong>: written locally under <code>~/.kraut/companion-offer.txt</code> when you run remote control.
+</li>
+</ul>
+<p>Prompts are sent only to the model provider you explicitly choose. Review your options anytime with <code>/privacy-settings</code>.</p>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sandboxing"><span>Previous</span><strong>← Sandboxing &amp; Search</strong></a><a class="next" href="/docs/sessions-and-archive"><span>Next</span><strong>Sessions &amp; Archive →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#key-protections">Key Protections</a></li>
+          <li><a href="#security-protections">Security Protections</a></li>
+          <li><a href="#local-first-privacy">Local-First Privacy</a></li>
         </ol>
       </aside>
     </div>
