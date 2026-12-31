@@ -1276,6 +1276,13 @@ td { color: var(--muted); }
   color: var(--band-ink);
   margin: 0;
 }
+.section-header-statement {
+  margin: 56px auto 96px;
+}
+.section-header-statement h2 {
+  font-size: clamp(2.2rem, 4vw, 3.1rem);
+  line-height: 1.22;
+}
 .alt-rows {
   display: grid;
   gap: 64px;
