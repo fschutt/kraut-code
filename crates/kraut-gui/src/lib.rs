@@ -785,6 +785,10 @@ fn spawn_preview_load(mut data: RefAny, mut info: CallbackInfo, session: Unified
         let Some(mut d) = data.downcast_mut::<AppState>() else {
             return Update::DoNothing;
         };
+        if let Some(old_tid) = d.active_preview_thread.take() {
+            info.remove_thread(old_tid);
+            d.remove_task(old_tid);
+        }
         d.preview_request_id = d.preview_request_id.wrapping_add(1);
         d.preview_loading = true;
         d.preview_doc_header = None;
@@ -891,6 +895,7 @@ extern "C" fn chat_worker(mut init: RefAny, mut sender: ThreadSender, mut recv: 
     let system = "You are Kraut Code, a concise, helpful coding assistant. Format responses in clean Markdown.";
     let req = StreamRequest::new(&model_id, system, &history, &[], EffortLevel::Medium);
     let mut accumulated = String::new();
+    let mut terminated = false;
     let res = provider.stream_message_blocking(
         &req,
         |delta| {
@@ -902,9 +907,23 @@ extern "C" fn chat_worker(mut init: RefAny, mut sender: ThreadSender, mut recv: 
                 RefAny::new(ChatDeltaMsg { request_id, delta }),
             )));
         },
-        &cancel,
+        || {
+            if cancel.load(Ordering::Relaxed) {
+                return true;
+            }
+            if matches!(
+                recv.recv(),
+                OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+            ) {
+                terminated = true;
+                return true;
+            }
+            false
+        },
     );
-    let was_cancelled = cancel.load(Ordering::Relaxed);
+    let was_cancelled = cancel.load(Ordering::Relaxed)
+        || terminated
+        || matches!(res, Err(kraut_core::ProviderError::Cancelled));
     let outcome = match res {
         Ok(resp) => {
             if accumulated.is_empty() {
@@ -1093,6 +1112,7 @@ extern "C" fn subagent_worker(
     let msgs = vec![Message::user_text(prompt)];
     let req = StreamRequest::new(&model_id, system, &msgs, &[], EffortLevel::Medium);
     let mut accumulated = String::new();
+    let mut terminated = false;
     let res = provider.stream_message_blocking(
         &req,
         |delta| {
@@ -1107,9 +1127,23 @@ extern "C" fn subagent_worker(
                 )));
             }
         },
-        &cancel,
+        || {
+            if cancel.load(Ordering::Relaxed) {
+                return true;
+            }
+            if matches!(
+                recv.recv(),
+                OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+            ) {
+                terminated = true;
+                return true;
+            }
+            false
+        },
     );
-    let was_cancelled = cancel.load(Ordering::Relaxed);
+    let was_cancelled = cancel.load(Ordering::Relaxed)
+        || terminated
+        || matches!(res, Err(kraut_core::ProviderError::Cancelled));
     let outcome = match res {
         Ok(_) => Ok(accumulated),
         Err(e) => Err(e.to_string()),
@@ -1985,24 +2019,89 @@ extern "C" fn on_open_office_doc(mut data: RefAny, mut info: CallbackInfo) -> Up
     Update::RefreshDom
 }
 
-extern "C" fn on_check_azlin_drive(mut data: RefAny, _: CallbackInfo) -> Update {
+struct AzlinCheckJob {
+    thread_id: ThreadId,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct AzlinCheckDone {
+    thread_id: ThreadId,
+    message: String,
+}
+
+extern "C" fn azlin_drive_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    mut recv: ThreadReceiver,
+) {
+    let Some((thread_id, on_done)) = init
+        .downcast_ref::<AzlinCheckJob>()
+        .map(|j| (j.thread_id, j.on_done))
+    else {
+        return;
+    };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
+    let st = azlin_backup_status();
+    let message = if st.has_session {
+        format!(
+            "Azlin Drive ready (drive={}, refresh_needed={}, endpoint={}, bucket={}) — run `kraut archive --azlin`.",
+            st.drive_id.as_deref().unwrap_or("?"),
+            st.needs_refresh,
+            st.endpoint.as_deref().unwrap_or("unset"),
+            st.bucket.as_deref().unwrap_or("unset"),
+        )
+    } else {
+        "Azlin Drive not linked yet — store session JSON in keyring 'azlin-drive-session' or AZLIN_SESSION_JSON.".into()
+    };
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(AzlinCheckDone { thread_id, message }),
+    )));
+}
+
+extern "C" fn on_azlin_drive_checked(
+    mut data: RefAny,
+    mut msg: RefAny,
+    _info: CallbackInfo,
+) -> Update {
+    let Some(res) = msg.downcast_ref::<AzlinCheckDone>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.open_view(ActiveView::StorageArchive);
-        let st = azlin_backup_status();
-        d.status_message = if st.has_session {
-            format!(
-                "Azlin Drive ready (drive={}, refresh_needed={}, endpoint={}, bucket={}) — run `kraut archive --azlin`.",
-                st.drive_id.as_deref().unwrap_or("?"),
-                st.needs_refresh,
-                st.endpoint.as_deref().unwrap_or("unset"),
-                st.bucket.as_deref().unwrap_or("unset"),
-            )
-        } else {
-            "Azlin Drive not linked yet — store session JSON in keyring 'azlin-drive-session' or AZLIN_SESSION_JSON.".into()
-        };
+        d.remove_task(res.thread_id);
+        d.status_message = res.message;
         return Update::RefreshDom;
     }
     Update::DoNothing
+}
+
+extern "C" fn on_check_azlin_drive(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let tid = ThreadId::unique();
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.open_view(ActiveView::StorageArchive);
+        d.active_tasks.push(ActiveTask {
+            id: tid,
+            label: "Checking Azlin Drive keyring".to_string(),
+            started_at: std::time::Instant::now(),
+            cancel: None,
+        });
+        d.status_message = "Checking Azlin Drive session off the main thread…".to_string();
+    }
+    let job = AzlinCheckJob {
+        thread_id: tid,
+        on_done: on_azlin_drive_checked,
+    };
+    info.add_thread(
+        tid,
+        Thread::create(RefAny::new(job), data, azlin_drive_worker),
+    );
+    Update::RefreshDom
 }
 
 extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -2107,6 +2206,10 @@ extern "C" fn on_archive_selected(mut data: RefAny, mut info: CallbackInfo) -> U
 extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.open_view(ActiveView::StorageArchive);
+        if d.job_running {
+            d.status_message = "Another archive job is already running.".to_string();
+            return Update::RefreshDom;
+        }
         let Some(host) = d.git_hosts.first().map(|h| h.host) else {
             d.status_message = "No authenticated `gh` or `glab` CLI detected.".to_string();
             return Update::RefreshDom;
@@ -2151,6 +2254,10 @@ extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update
 extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.open_view(ActiveView::StorageArchive);
+        if d.job_running {
+            d.status_message = "Another archive job is already running.".to_string();
+            return Update::RefreshDom;
+        }
         let idxs = d.filtered_indices();
         let chosen: Vec<UnifiedSession> = idxs
             .into_iter()

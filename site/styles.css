@@ -686,3 +686,81 @@ footer a:hover { color: var(--accent-bright); }
   .docs-pager { grid-template-columns: 1fr; }
   .docs-pager a.next { grid-column: 1; text-align: left; }
 }
+
+/* Release page (/releases.html) — mirrors azul-doc docs-release.css + release-page.template.html */
+.release-jump {
+  margin: 22px 0 18px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.docs-jump-label {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  display: block;
+  margin-bottom: 6px;
+}
+.release-jump ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.88rem;
+}
+.release-jump a { color: var(--accent); text-decoration: none; }
+.release-jump a:hover { text-decoration: underline; }
+.docs-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 10px 0 24px;
+}
+.docs-card {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  text-decoration: none;
+  color: var(--text);
+}
+.docs-card:hover { border-color: var(--accent); }
+.docs-card h4 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 1.04rem;
+  color: var(--accent);
+  margin: 0 0 4px;
+}
+.docs-card p {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+.release-section-title {
+  margin-top: 28px;
+  scroll-margin-top: 76px;
+}
+.release-subhead {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 16px 0 6px;
+}
+.release-note {
+  color: var(--muted);
+  font-size: 0.88rem;
+  max-width: 740px;
+  margin: 4px 0 12px;
+}

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Releases — Kraut Code</title>
-  <meta name="description" content="Release history, binary downloads, checksums, and changelog for Kraut Code." />
+  <meta name="description" content="Release history, unified CLI + static Azul GUI downloads, SHA-384 / SHA-256 checksums, and changelog for Kraut Code." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -25,26 +25,100 @@
   </header>
 
   <main>
-    <section class="page-hero">
+    <section class="docs-hero">
       <div class="container">
-        <h1>Releases &amp; Downloads</h1>
-        <p class="tagline">Prebuilt single binaries for Linux, macOS, and Windows with SHA-384 + SHA-256 checksums published via GitHub Actions.</p>
-        <div class="install-box">
+        <p class="docs-breadcrumb"><a href="/">Kraut Code</a> · Releases</p>
+        <h1>v0.1.6</h1>
+        <p class="docs-hero-lead">Unified CLI + static Azul CPU GUI binaries for macOS, Linux, and Windows with SHA-384 + SHA-256 checksums and post-quantum signing.</p>
+        <div class="install-box" style="margin-top: 18px;">
           <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
           <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
         </div>
       </div>
     </section>
 
-    <section class="container">
+    <section class="container" style="padding-bottom: 52px;">
+      <nav class="release-jump" aria-label="Release sections">
+        <strong class="docs-jump-label">Jump to:</strong>
+        <ul>
+          <li><a href="#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="#cli-binaries">CLI Binaries</a></li>
+          <li><a href="#verification">Verification &amp; Docs</a></li>
+          <li><a href="#changelog">Changelog</a></li>
+          <li><a href="#source">Source</a></li>
+        </ul>
+      </nav>
+
+      <h2 id="gui-binaries" class="release-section-title">Unified CLI + Static Azul CPU GUI</h2>
+      <p class="release-note">Single binary containing both the terminal agent (<code>kraut</code>) and the pure-CPU desktop workspace (<code>kraut gui</code> — no GPU driver required).</p>
+      <div class="docs-card-grid">
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-with-gui-aarch64-apple-darwin.tar.gz">
+          <h4>macOS (Apple Silicon)</h4>
+          <p>kraut-with-gui-aarch64-apple-darwin.tar.gz</p>
+        </a>
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz">
+          <h4>Linux (x86_64)</h4>
+          <p>kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz</p>
+        </a>
+      </div>
+
+      <h2 id="cli-binaries" class="release-section-title">CLI-Only Binaries</h2>
+      <p class="release-note">Set <code>KRAUT_NO_GUI=1</code> when running <code>install.sh</code> to fetch the smaller headless binary.</p>
+      <p class="release-subhead">macOS</p>
+      <div class="docs-card-grid">
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-aarch64-apple-darwin.tar.gz">
+          <h4>Apple Silicon (ARM64)</h4>
+          <p>kraut-aarch64-apple-darwin.tar.gz</p>
+        </a>
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-x86_64-apple-darwin.tar.gz">
+          <h4>Intel (x86_64)</h4>
+          <p>kraut-x86_64-apple-darwin.tar.gz</p>
+        </a>
+      </div>
+      <p class="release-subhead">Linux</p>
+      <div class="docs-card-grid">
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-x86_64-unknown-linux-gnu.tar.gz">
+          <h4>x86_64</h4>
+          <p>kraut-x86_64-unknown-linux-gnu.tar.gz</p>
+        </a>
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-aarch64-unknown-linux-gnu.tar.gz">
+          <h4>ARM64</h4>
+          <p>kraut-aarch64-unknown-linux-gnu.tar.gz</p>
+        </a>
+      </div>
+      <p class="release-subhead">Windows</p>
+      <div class="docs-card-grid">
+        <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.6/kraut-x86_64-pc-windows-msvc.zip">
+          <h4>x86_64</h4>
+          <p>kraut-x86_64-pc-windows-msvc.zip</p>
+        </a>
+      </div>
+
+      <h2 id="verification" class="release-section-title">Verification &amp; Docs</h2>
+      <div class="docs-card-grid">
+        <a class="docs-card" href="/docs/updates-and-signing">
+          <h4>SHA-384 &amp; PQC Signing</h4>
+          <p>azlin-crypto Suite 4 → Suite 3</p>
+        </a>
+        <a class="docs-card" href="/docs/">
+          <h4>Online Documentation</h4>
+          <p>Built into `kraut docs` too</p>
+        </a>
+        <a class="docs-card" href="/features.html">
+          <h4>Workspace &amp; Features</h4>
+          <p>Screens, providers, and FAQ</p>
+        </a>
+      </div>
+
+      <h2 id="changelog" class="release-section-title">Changelog</h2>
       <div class="release-list">
         <article class="release-entry">
           <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.6" style="color:inherit;text-decoration:none;">v0.1.6</a></h2>
           <p class="release-meta">Unified CLI + Static Azul CPU GUI · flora theme · Calmet UI</p>
           <ul>
             <li>Mirrored AzWorkspace dual-sidebar UI in <code>kraut gui</code> with default <code>Chat</code> view, <code>ComboBox</code> model picker, <code>TextInput</code> composer, live Markdown streaming, voice dictation, <code>Subagents</code>, and <code>Tasks &amp; Watchers</code>.</li>
-            <li>Moved startup scans, session previews, Office docs, single-session zip archiving, chat streaming, and subagents off the main thread using Azul <code>Thread</code> + <code>Timer</code> and cooperative <code>Arc&lt;AtomicBool&gt;</code> + <code>TerminateThread</code> cancellation.</li>
-            <li>Added dry-run preview &amp; explicit confirmation before pushing/deleting archives, oldest-first ordering, <code>DateRangePicker</code> filtering, live <code>ProgressBar</code>, decoded base64 image caching, and <code>WindowDecorations::NoTitle</code> with Azul <code>Titlebar</code>.</li>
+            <li>Moved startup scans, session previews, Office docs, single-session zip archiving, chat streaming, Azlin keyring checks, and subagents off the main thread using Azul <code>Thread</code> + <code>Timer</code> and cooperative <code>Arc&lt;AtomicBool&gt;</code> + <code>TerminateThread</code> cancellation.</li>
+            <li>Fixed popup clearing, stale preview/pending-action invalidation, decoded base64 image caching, turn coalescing, and <code>ProviderError::Cancelled</code>.</li>
             <li>Fixed TUI ANSI256 contrast (nearest-distance cube + grayscale matching), exact 1:1 scroll clamping, hanging-indent Markdown bullets, pinned bottom prompt box, and mascot-free main coding view.</li>
           </ul>
         </article>
@@ -71,41 +145,27 @@
 
         <article class="release-entry">
           <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.1" style="color:inherit;text-decoration:none;">v0.1.1</a></h2>
-          <p class="release-meta">Published · 5 CLI binaries (aarch64/x86_64 macOS, aarch64/x86_64 Linux, x86_64 Windows)</p>
+          <p class="release-meta">Published · 5 CLI binaries</p>
           <ul>
-            <li>Added <code>opencode:</code>, <code>github:</code> (GitHub Models), and <code>nvidia:</code> providers (30 total).</li>
-            <li>Fixed <code>/</code> command palette resizing and narrow-terminal clipping.</li>
-            <li>Added monthly spend tracking and <code>kraut usage --retro</code> deterministic cost analysis.</li>
-            <li>Added Smart API Key Vault (<code>/keys</code>, <code>kraut auth scan|import|prune</code>) and native terminal text selection.</li>
-            <li>Added orange spaghetti mascot and auto-opened API error recovery modal.</li>
+            <li>Added <code>opencode:</code>, <code>github:</code> (GitHub Models), and <code>nvidia:</code> providers (30 total), smart API key vault (<code>/keys</code>), and <code>kraut usage --retro</code>.</li>
           </ul>
         </article>
 
         <article class="release-entry">
           <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.0" style="color:inherit;text-decoration:none;">v0.1.0</a></h2>
-          <p class="release-meta">Initial public release · 5 CLI binaries + SHA-256 checksums</p>
+          <p class="release-meta">Initial public release · 5 CLI binaries</p>
           <ul>
             <li>Initial Claude Code 2.1.358 CLI parity, ratatui TUI, MCP runtime (<code>rmcp</code>), plugins, worktrees, and session archiving.</li>
           </ul>
         </article>
       </div>
 
-      <h2>Build Targets</h2>
-      <table>
-        <thead>
-          <tr><th>Target</th><th>Artifact</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>macOS (Apple Silicon)</td><td><code>kraut-aarch64-apple-darwin.tar.gz</code></td></tr>
-          <tr><td>macOS (Intel)</td><td><code>kraut-x86_64-apple-darwin.tar.gz</code></td></tr>
-          <tr><td>Linux (x86_64)</td><td><code>kraut-x86_64-unknown-linux-gnu.tar.gz</code></td></tr>
-          <tr><td>Linux (ARM64)</td><td><code>kraut-aarch64-unknown-linux-gnu.tar.gz</code></td></tr>
-          <tr><td>Windows (x86_64)</td><td><code>kraut-x86_64-pc-windows-msvc.zip</code></td></tr>
-        </tbody>
-      </table>
-      <p style="margin: 14px 0 48px; color: var(--muted); font-size: 0.86rem;">
-        Browse all tagged artifacts and checksums on <a href="https://github.com/fschutt/kraut-code/releases" style="color: var(--accent);">GitHub Releases</a>.
-      </p>
+      <h2 id="source" class="release-section-title">Source &amp; License</h2>
+      <ul>
+        <li><a href="https://github.com/fschutt/kraut-code" style="color: var(--accent);">Git repository (MIT License)</a></li>
+        <li><a href="https://github.com/fschutt/kraut-code/tree/v0.1.6" style="color: var(--accent);">Source tree at tag v0.1.6</a></li>
+        <li><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.6" style="color: var(--accent);">GitHub release v0.1.6</a></li>
+      </ul>
     </section>
   </main>
 
@@ -115,6 +175,7 @@
       <span>
         <a href="/">Overview</a> ·
         <a href="/features.html">Features</a> ·
+        <a href="/docs/">Docs</a> ·
         <a href="https://github.com/fschutt/kraut-code">GitHub</a>
       </span>
     </div>
