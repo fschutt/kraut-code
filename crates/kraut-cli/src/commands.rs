@@ -455,7 +455,7 @@ pub async fn handle_subcommand(
                 "--site".to_string(),
                 site.clone(),
             ];
-            if let Some(ref p) = proxy {
+            if let Some(p) = proxy {
                 cmd_args.push("--proxy".to_string());
                 cmd_args.push(p.clone());
             } else if let Some(ref n) = net {
