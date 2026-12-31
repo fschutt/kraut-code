@@ -91,7 +91,7 @@ pub use providers::{
     AnyProvider, ProviderError, ProviderInfo, ProviderRegistry, StreamDelta, StreamRequest,
     StreamResponse,
 };
-pub use session::{SessionEntry, SessionStore, SessionSummary};
+pub use session::{SessionEntry, SessionMeta, SessionStore, SessionSummary};
 pub use sessions_hub::{
     ArchiveReport, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
     archive_sessions_with_report, compute_disk_overview, default_archive_dir, format_bytes,

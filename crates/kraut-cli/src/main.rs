@@ -449,7 +449,12 @@ async fn main() -> anyhow::Result<()> {
     let session_id = if cli.continue_session {
         SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id)
     } else if let Some(r) = &cli.resume {
-        r.clone()
+        r.as_deref()
+            .and_then(|spec| {
+                SessionStore::find_for_cwd(&cwd, spec)
+                    .map(|s| s.session_id)
+                    .or_else(|| Some(spec.to_string()))
+            })
             .or_else(|| SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id))
     } else if let Some(Some(pr_val)) = &cli.from_pr {
         detect_pr_session_hint(pr_val)
@@ -1267,6 +1272,7 @@ async fn run_interactive_tui(
                             let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
                         }
                     }
+                    let _ = ev_tx.send(TuiEvent::SetSessionId(id.clone()));
                     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
                         "Resumed session {id}"
                     ))));
@@ -1354,7 +1360,9 @@ async fn run_interactive_tui(
                         &cfg,
                         &messages,
                         &permissions,
+                        &session,
                         &checkpoints,
+                        &usage_total,
                         &ev_tx,
                     )
                     .await;
@@ -1554,12 +1562,40 @@ async fn run_interactive_tui(
         }
     });
 
+    let session_for_exit = Arc::clone(&session);
+    let perms_for_exit = Arc::clone(&permissions);
     let exit = tui_v2::run_tui_v2(initial_state, cmd_tx, ev_rx).await?;
     backend.abort();
     if matches!(exit, TuiExit::TrustDeclined) {
         println!("Exited without trusting folder.");
+    } else {
+        let cur_session = session_for_exit.lock().await.clone();
+        if cur_session.has_persisted_data() {
+            let cur_mode = perms_for_exit.lock().await.mode();
+            let resume_cmd = format_resume_command(&cur_session.session_id, cur_mode);
+            if let Some(title) = cur_session.title() {
+                println!("Resume this session ({title}) with:\n{resume_cmd}");
+            } else {
+                println!("Resume this session with:\n{resume_cmd}");
+            }
+        }
     }
     Ok(())
+}
+
+fn format_resume_command(session_id: &str, mode: PermissionMode) -> String {
+    let mut parts = vec!["kraut".to_string()];
+    match mode {
+        PermissionMode::BypassPermissions => parts.push("--dangerously-skip-permissions".into()),
+        PermissionMode::Manual => {}
+        other => {
+            parts.push("--permission-mode".into());
+            parts.push(other.to_string());
+        }
+    }
+    parts.push("--resume".into());
+    parts.push(session_id.to_string());
+    parts.join(" ")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1576,7 +1612,9 @@ async fn handle_tui_slash(
     cfg: &Arc<Mutex<AgentConfig>>,
     messages: &Arc<Mutex<Vec<Message>>>,
     permissions: &Arc<Mutex<PermissionEngine>>,
+    session: &Arc<Mutex<Arc<SessionStore>>>,
     checkpoints: &Arc<Mutex<CheckpointManager>>,
+    usage_total: &Arc<Mutex<Usage>>,
     ev_tx: &mpsc::UnboundedSender<TuiEvent>,
 ) {
     let name = command.trim_start_matches('/').to_ascii_lowercase();
@@ -2143,6 +2181,107 @@ async fn handle_tui_slash(
             messages.lock().await.clear();
             let _ = ev_tx.send(TuiEvent::ClearTranscript);
         }
+        "rename" | "name" => {
+            let cur = session.lock().await.clone();
+            if args.trim().is_empty() {
+                let current = cur.title().unwrap_or_else(|| "(untitled)".into());
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "Current session name: {current} — usage: /rename <new-name>"
+                ))));
+            } else {
+                match cur.set_title(args.trim()) {
+                    Ok(()) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Session renamed to '{}' ({}).", args.trim(), cur.session_id),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Failed to rename session: {e}"
+                        ))));
+                    }
+                }
+            }
+        }
+        "fork" | "branch" => {
+            let cur = session.lock().await.clone();
+            let msgs = messages.lock().await.clone();
+            let model = cfg.lock().await.model.clone();
+            match cur.fork_into(None, Some(&model), &msgs) {
+                Ok(forked) => {
+                    let new_id = forked.session_id.clone();
+                    let cur_mode = permissions.lock().await.mode();
+                    *session.lock().await = Arc::new(forked);
+                    *checkpoints.lock().await = {
+                        let mut cp = CheckpointManager::new(&new_id);
+                        let _ = cp.load();
+                        cp
+                    };
+                    let _ = ev_tx.send(TuiEvent::SetSessionId(new_id.clone()));
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Forked session into {new_id} ({} message(s)).\nResume with: {}",
+                        msgs.len(),
+                        format_resume_command(&new_id, cur_mode)
+                    ))));
+                }
+                Err(e) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Failed to fork session: {e}"
+                    ))));
+                }
+            }
+        }
+        "export" => {
+            let cur = session.lock().await.clone();
+            let msgs = messages.lock().await.clone();
+            let short_id: String = cur.session_id.chars().take(8).collect();
+            let dest = if args.trim().is_empty() {
+                cfg.lock()
+                    .await
+                    .cwd
+                    .join(format!("kraut-session-{short_id}.md"))
+            } else {
+                let p = PathBuf::from(args.trim());
+                if p.is_absolute() {
+                    p
+                } else {
+                    cfg.lock().await.cwd.join(p)
+                }
+            };
+            match cur.export_markdown(&msgs, &dest) {
+                Ok(bytes) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Exported {} message(s) ({bytes} bytes) to {}",
+                        msgs.len(),
+                        dest.display()
+                    ))));
+                }
+                Err(e) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Failed to export session: {e}"
+                    ))));
+                }
+            }
+        }
+        "recap" => {
+            let cur = session.lock().await.clone();
+            let c = cfg.lock().await.clone();
+            let msg_count = messages.lock().await.len();
+            let total = usage_total.lock().await.clone();
+            let cost = total.estimated_cost_usd(&c.model);
+            let cur_mode = permissions.lock().await.mode();
+            let title = cur.title().unwrap_or_else(|| "(untitled)".into());
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Session Recap\n  ID:       {}\n  Title:    {title}\n  Model:    {}:{}\n  Effort:   {}\n  Messages: {msg_count}\n  Tokens:   in={} out={}\n  Cost:     ${cost:.4}\n  Resume:   {}",
+                cur.session_id,
+                c.provider_id,
+                c.model,
+                c.effort,
+                total.input_tokens,
+                total.output_tokens,
+                format_resume_command(&cur.session_id, cur_mode)
+            ))));
+        }
         "cd" if !args.is_empty() => {
             let target = PathBuf::from(args);
             let resolved = if target.is_absolute() {
@@ -2263,7 +2402,7 @@ fn build_session_items(cwd: &Path) -> Vec<SessionItem> {
         .into_iter()
         .map(|s| SessionItem {
             id: s.session_id,
-            title: s.preview.clone(),
+            title: s.title.unwrap_or_else(|| s.preview.clone()),
             preview: s.preview,
             message_count: s.message_count,
             updated_at: s.updated.format("%Y-%m-%d %H:%M").to_string(),

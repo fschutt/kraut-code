@@ -582,3 +582,47 @@ fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
         ])]
     );
 }
+
+#[test]
+fn ctrl_c_clears_draft_first_then_quits_and_busy_interrupts_first() {
+    let mut s = sample_state(false);
+    s.set_input("long draft prompt".to_string());
+
+    // First Ctrl+C while idle with draft clears input and warns instead of quitting.
+    let cmds1 = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    );
+    assert!(cmds1.is_empty());
+    assert!(s.input.is_empty());
+    assert!(!s.should_quit);
+    assert!(
+        s.status_message
+            .as_deref()
+            .is_some_and(|m| m.contains("Ctrl+C again"))
+    );
+
+    // Second Ctrl+C immediately quits cleanly.
+    let cmds2 = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(cmds2, vec![TuiCommand::Quit]);
+    assert!(s.should_quit);
+
+    // Busy: first Ctrl+C interrupts, second quits.
+    let mut busy = sample_state(false);
+    busy.busy = true;
+    let b1 = handle_key_event(
+        &mut busy,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(b1, vec![TuiCommand::InterruptTurn]);
+    assert!(!busy.should_quit);
+    let b2 = handle_key_event(
+        &mut busy,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(b2, vec![TuiCommand::Quit]);
+    assert!(busy.should_quit);
+}

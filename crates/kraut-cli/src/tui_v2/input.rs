@@ -127,18 +127,25 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             return Vec::new();
         }
         KeyCode::Char('c') if ctrl => {
+            let now = std::time::Instant::now();
+            let double = state
+                .last_ctrl_c_at
+                .is_some_and(|t| now.duration_since(t) <= std::time::Duration::from_millis(1500));
             if state.busy {
-                let double = state
-                    .last_ctrl_c_tick
-                    .is_some_and(|t| state.tick.saturating_sub(t) <= 15);
                 if double {
                     state.quit_exit = Some(TuiExit::Quit);
                     state.should_quit = true;
                     return vec![TuiCommand::Quit];
                 }
-                state.last_ctrl_c_tick = Some(state.tick);
+                state.last_ctrl_c_at = Some(now);
                 state.status_message = Some("Interrupted · press Ctrl+C again to quit".to_string());
                 return vec![TuiCommand::InterruptTurn];
+            } else if !state.input.is_empty() && !double {
+                state.clear_input();
+                state.last_ctrl_c_at = Some(now);
+                state.status_message =
+                    Some("Cleared input · press Ctrl+C again to quit".to_string());
+                return Vec::new();
             } else {
                 state.quit_exit = Some(TuiExit::Quit);
                 state.should_quit = true;

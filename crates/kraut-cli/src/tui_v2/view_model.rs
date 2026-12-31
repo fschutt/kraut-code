@@ -818,6 +818,7 @@ pub enum TuiEvent {
     SetArchiveStatus {
         message: String,
     },
+    SetSessionId(String),
     ClearTranscript,
     Quit,
 }
@@ -892,7 +893,7 @@ pub struct TuiState {
     pub tick: usize,
     pub quit_exit: Option<TuiExit>,
     pub should_quit: bool,
-    pub last_ctrl_c_tick: Option<usize>,
+    pub last_ctrl_c_at: Option<std::time::Instant>,
 }
 
 impl TuiState {
@@ -950,7 +951,7 @@ impl TuiState {
             tick: 0,
             quit_exit: None,
             should_quit: false,
-            last_ctrl_c_tick: None,
+            last_ctrl_c_at: None,
         }
     }
 
@@ -1226,6 +1227,9 @@ impl TuiState {
                 if let Some(ActiveModal::ArchiveModal { status, .. }) = &mut self.active_modal {
                     *status = Some(message);
                 }
+            }
+            TuiEvent::SetSessionId(id) => {
+                self.session_id = id;
             }
             TuiEvent::ClearTranscript => {
                 self.entries.clear();
