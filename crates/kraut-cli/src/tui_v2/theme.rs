@@ -575,17 +575,29 @@ impl Theme {
             } else {
                 Color::Rgb(92, 204, 146)
             }
-        } else if p.contains("google")
-            || p.contains("gemini")
-            || p.contains("vertex")
-            || p.contains("antigravity")
-        {
+        } else if p.contains("antigravity") {
+            if is_ansi {
+                Color::Magenta
+            } else if is_light {
+                Color::Rgb(108, 66, 194)
+            } else {
+                Color::Rgb(170, 142, 250)
+            }
+        } else if p.contains("google") || p.contains("gemini") || p.contains("vertex") {
             if is_ansi {
                 Color::Blue
             } else if is_light {
                 Color::Rgb(32, 98, 204)
             } else {
                 Color::Rgb(96, 168, 252)
+            }
+        } else if p.contains("kimi") || p.contains("moonshot") {
+            if is_ansi {
+                Color::LightRed
+            } else if is_light {
+                Color::Rgb(190, 48, 62)
+            } else {
+                Color::Rgb(248, 113, 128)
             }
         } else if p.contains("openrouter") || p == "or" {
             if is_ansi {

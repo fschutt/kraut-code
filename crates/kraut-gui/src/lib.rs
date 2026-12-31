@@ -30,6 +30,17 @@ const ALLOWED_POPUP_HOSTS: &[&str] = &[
     "duckduckgo.com",
 ];
 
+fn source_color(source: SessionSource) -> &'static str {
+    match source {
+        SessionSource::ClaudeCode => "#eb8252",
+        SessionSource::Antigravity => "#aa8efa",
+        SessionSource::GeminiCli => "#60a8fc",
+        SessionSource::Codex => "#5ccc92",
+        SessionSource::OpenCode => "#2ed4c0",
+        SessionSource::Kimi => "#f87180",
+    }
+}
+
 fn is_allowed_popup_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
@@ -439,8 +450,19 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     for (lbl, src, cb) in f_items {
         let active = state.filter == src;
         let bg = if active { "#2d4c32" } else { "#1a241c" };
-        let fg = if active { "#c7f5bf" } else { "#9cb29f" };
-        filters.add_child(action_btn(lbl, bg, fg, data_handle.clone(), cb));
+        let fg = if let Some(s) = src {
+            source_color(s)
+        } else if active {
+            "#c7f5bf"
+        } else {
+            "#9cb29f"
+        };
+        let label = if src.is_some() {
+            format!("● {lbl}")
+        } else {
+            lbl.to_string()
+        };
+        filters.add_child(action_btn(label.as_str(), bg, fg, data_handle.clone(), cb));
     }
     sidebar.add_child(filters);
 
@@ -511,18 +533,23 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         let s = &state.sessions[idx];
         let is_selected = state.selected_idx == Some(idx);
         let bg = if is_selected { "#203324" } else { "#111813" };
+        let scolor = source_color(s.source);
         let mut row = Dom::create_div();
         row.set_css(
             format!(
                 "padding: 10px 12px; background-color: {bg}; \
+                 border-left: 3px solid {scolor}; \
                  border-bottom: 1px solid #1b261e; cursor: pointer;"
             )
             .as_str(),
         );
         let mut top = Dom::create_p_with_text(
-            format!("{} · {}", s.source.label(), format_bytes(s.size_bytes)).as_str(),
+            format!("● {} · {}", s.source.label(), format_bytes(s.size_bytes)).as_str(),
         );
-        top.set_css("font-size: 11px; color: #8de08b; font-weight: bold; margin: 0 0 2px 0;");
+        top.set_css(
+            format!("font-size: 11px; color: {scolor}; font-weight: bold; margin: 0 0 2px 0;")
+                .as_str(),
+        );
         row.add_child(top);
 
         let mut name = Dom::create_p_with_text(s.title.as_str());
@@ -588,11 +615,20 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
 
     // Selected session header
     if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
+        let scolor = source_color(sel.source);
         let mut hdr = Dom::create_div();
-        hdr.set_css("padding: 10px 16px; border-bottom: 1px solid #1e2b21;");
+        hdr.set_css(
+            format!(
+                "padding: 10px 16px; border-left: 3px solid {scolor}; border-bottom: 1px solid #1e2b21;"
+            )
+            .as_str(),
+        );
         let mut h_title =
-            Dom::create_p_with_text(format!("{} — {}", sel.source.label(), sel.title).as_str());
-        h_title.set_css("font-size: 13px; font-weight: bold; color: #f0f8f0; margin: 0 0 2px 0;");
+            Dom::create_p_with_text(format!("● {} — {}", sel.source.label(), sel.title).as_str());
+        h_title.set_css(
+            format!("font-size: 13px; font-weight: bold; color: {scolor}; margin: 0 0 2px 0;")
+                .as_str(),
+        );
         hdr.add_child(h_title);
         let mut h_meta = Dom::create_p_with_text(
             format!(

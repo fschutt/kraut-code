@@ -2112,11 +2112,11 @@ fn render_archive_modal(
             } else {
                 "[ ]"
             };
-            let meta = format!(
-                "{:>8} {:>3}%  {:<12} ",
-                row.size_label, row.pct_share, row.source_label
-            );
-            let title_budget = max_w.saturating_sub(7 + meta.chars().count());
+            let src_color = theme.provider_color(&row.source_label);
+            let size_part = format!("{:>8} {:>3}%  ", row.size_label, row.pct_share);
+            let src_part = format!("● {:<12} ", row.source_label);
+            let title_budget =
+                max_w.saturating_sub(7 + size_part.chars().count() + src_part.chars().count());
             let fg = if is_cur {
                 theme.accent
             } else if row.selected_for_archive {
@@ -2131,7 +2131,11 @@ fn render_archive_modal(
             };
             lines.push(Line::from(vec![
                 Span::styled(format!("{cursor} {check} "), style),
-                Span::styled(meta, Style::default().fg(theme.accent_secondary)),
+                Span::styled(size_part, Style::default().fg(theme.accent_secondary)),
+                Span::styled(
+                    src_part,
+                    Style::default().fg(src_color).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(truncate_chars(&row.title, title_budget), style),
             ]));
         }
