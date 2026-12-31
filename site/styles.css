@@ -835,6 +835,27 @@ h2 {
   margin: 8px 0 14px;
 }
 
+.hero-subtitle {
+  font-family: var(--font-ui);
+  font-style: italic;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  color: var(--band-soft);
+  margin: -6px 0 18px;
+}
+.hero-subtitle sup {
+  font-style: normal;
+  font-size: 0.72em;
+  margin-left: 2px;
+}
+.hero-subtitle a {
+  color: var(--accent-bright);
+  text-decoration: none;
+}
+.hero-subtitle a:hover {
+  text-decoration: underline;
+}
+
 .hero-cmd-secondary code,
 .ui-hero .hero-cmd-secondary > code {
   color: var(--accent-bright);
