@@ -183,21 +183,145 @@
       </aside>
       <article class="docs-content pd-content">
         <p>Press <code>/</code> in the TUI to open the fuzzy command palette. Kraut Code includes Claude Code&#x27;s slash commands plus built-in additions for sandboxing, branching, document I/O, search, archiving, and publishing.</p>
-<h2 id="highlights">Highlights</h2>
+<h2 id="session-branching">Session &amp; Branching</h2>
 <ul>
-<li><strong>Session &amp; Branching</strong>: <code>/clear</code>, <code>/compact</code>, <code>/context</code>, <code>/autocompact</code>, <code>/resume</code>, <code>/rewind</code>, <code>/fork</code>, <code>/btw</code> (quick-branch), <code>/freeze</code> (pause subagents), <code>/rename</code>, <code>/overview</code>, <code>/archive</code>, <code>/recap</code>
+<li><code>/clear</code> — clear the current conversation view and start fresh in the same directory
 </li>
-<li><strong>Sandbox &amp; CI</strong>: <code>/run &lt;cmd&gt;</code> (overlay command), <code>/ci</code> (dispatch to your own runner), <code>/sandbox</code> (<code>Ctrl+P</code> permissions &amp; isolation), <code>/ship</code> (publish sites/artifacts)
+<li><code>/compact</code> — summarize older turns to shrink the context window and cut token cost
 </li>
-<li><strong>Documents &amp; Files</strong>: <code>/import &lt;path&gt;</code>, <code>/export</code> (supports <code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>, and Markdown transcripts)
+<li><code>/context</code> — inspect token usage broken down by system prompt, tools, files, and messages
 </li>
-<li><strong>Search &amp; Models</strong>: <code>/search</code> (Brave, x402 USDC, Chrome, DuckDuckGo, custom RAG), <code>/providers</code>, <code>/model</code>, <code>/kev</code> (local decision model), <code>/effort</code>, <code>/fast</code>
+<li><code>/autocompact</code> — toggle or adjust automatic compaction threshold when context fills up
 </li>
-<li><strong>Config &amp; Account</strong>: <code>/config</code>, <code>/theme</code>, <code>/focus</code>, <code>/permissions</code>, <code>/hooks</code>, <code>/mcp</code>, <code>/skills</code>, <code>/plugin</code>, <code>/keys</code>, <code>/usage</code>, <code>/doctor</code>, <code>/upgrade</code>, <code>/help</code> (with <strong>Docs</strong> tab), <code>/about</code>
+<li><code>/resume [id]</code> — open the session picker or jump directly to a saved session
 </li>
-<li><strong>Desktop, Voice &amp; Mobile</strong>: <code>/desktop</code> (<code>kraut gui</code>), <code>/voice</code> (push-to-talk dictation in GUI), <code>/remote-control</code> (local QR pairing)
+<li><code>/rewind</code> — roll back the conversation to an earlier user prompt
 </li>
-<li><strong>Workflows</strong>: <code>/init</code>, <code>/code-review</code>, <code>/security-review</code>, <code>/simplify</code>, <code>/verify</code>, <code>/batch</code>, <code>/deep-research</code>, and more
+<li><code>/fork</code> — duplicate the current session into a separate independent branch
+</li>
+<li><code>/btw &lt;question&gt;</code> — ask a side question or branch quickly without losing your main thread
+</li>
+<li><code>/freeze</code> — pause and suspend running subagents immediately so you can resume them later
+</li>
+<li><code>/rename &lt;title&gt;</code> — give the current session a custom display name
+</li>
+<li><code>/overview</code> — show session count, token spend, and archive health at a glance
+</li>
+<li><code>/archive</code> — open the dry-run archive dialog to back up old sessions before deleting anything
+<ul>
+<li>Select a date range (oldest first) and destination before confirming
+</li>
+</ul>
+</li>
+<li><code>/recap</code> — generate a short summary of what happened in the current session
+</li>
+</ul>
+<h2 id="sandbox-ci-publishing">Sandbox, CI &amp; Publishing</h2>
+<ul>
+<li><code>/run &lt;cmd&gt;</code> — run a command inside a local overlay sandbox without touching a git worktree
+</li>
+<li><code>/ci</code> — dispatch a build or workflow job to your configured CI runner network
+<ul>
+<li><code>/ci</code> also lets you inspect runners, add servers, and manage jobs
+</li>
+</ul>
+</li>
+<li><code>/sandbox</code> (<code>Ctrl+P</code>) — open the sandbox permissions dialog
+<ul>
+<li>Control allowed filesystem paths (read vs write), visible environment variables, network access, and secret store / cache bindings
+</li>
+<li>Opens automatically when a tool attempts to access a blocked path or network host
+</li>
+</ul>
+</li>
+<li><code>/ship</code> — publish built sites or release artifacts to your configured deployment target
+</li>
+</ul>
+<h2 id="documents-files">Documents &amp; Files</h2>
+<ul>
+<li><code>/import &lt;path&gt;</code> — bring local files (including <code>docx</code>, <code>xlsx</code>, <code>html</code>, and <code>pdf</code>) into the sandbox
+</li>
+<li><code>/export [path]</code> — write sandbox outputs or conversation transcripts out to disk
+<ul>
+<li>Supports Markdown, <code>docx</code>, <code>xlsx</code>, <code>html</code>, and native HTML-to-PDF rendering
+</li>
+</ul>
+</li>
+</ul>
+<h2 id="search-models">Search &amp; Models</h2>
+<ul>
+<li><code>/search</code> — configure layered web search and retrieval providers
+<ul>
+<li>Choose local Chrome CDP, Brave search with x402 USDC micropayments, DuckDuckGo, or custom RAG adapters
+</li>
+</ul>
+</li>
+<li><code>/providers</code> — browse and configure all 32 supported providers (cloud, European ZDR, crypto-funded, and local)
+</li>
+<li><code>/model [spec]</code> — switch the active model (alias, <code>provider:model</code>, <code>auto</code>, or local GGUF/HF path)
+</li>
+<li><code>/kev</code> — configure the opt-in local decision model that routes prompts by complexity
+</li>
+<li><code>/effort</code> — open the effort picker (<code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>) for thinking depth
+</li>
+<li><code>/fast</code> — toggle lower-latency mode on supported models
+</li>
+</ul>
+<h2 id="configuration-account">Configuration &amp; Account</h2>
+<ul>
+<li><code>/config</code> — open interactive settings for UI, model defaults, and behavior
+</li>
+<li><code>/theme</code> — switch terminal color themes and contrast presets
+</li>
+<li><code>/focus</code> — toggle focused view to minimize chrome while reading or writing
+</li>
+<li><code>/permissions</code> — review and edit tool allow/deny rules and permission mode
+</li>
+<li><code>/hooks</code> — inspect configured pre-tool, post-tool, and lifecycle shell hooks
+</li>
+<li><code>/mcp</code> — list and inspect connected MCP servers (Claude, OMP, and Pi configs)
+</li>
+<li><code>/skills</code> — list detected skills loaded from your project and user directories
+</li>
+<li><code>/plugin</code> — browse, inspect, and manage installed plugins
+</li>
+<li><code>/keys</code> — inspect keyring entries, spot plaintext keys on disk, and prune stale tokens
+</li>
+<li><code>/usage</code> — view spend and token breakdown by provider and model
+</li>
+<li><code>/doctor</code> — diagnose environment, keyring, sandbox, and binary setup issues
+</li>
+<li><code>/upgrade</code> — check for and install a newer signed Kraut Code release
+</li>
+<li><code>/help</code> — open the help overlay with keybindings, commands, and the built-in <strong>Docs</strong> tab
+</li>
+<li><code>/about</code> — show version, license, and build details
+</li>
+</ul>
+<h2 id="desktop-voice-mobile">Desktop, Voice &amp; Mobile</h2>
+<ul>
+<li><code>/desktop</code> — launch the native static Azul CPU GUI (<code>kraut gui</code>)
+</li>
+<li><code>/voice</code> — toggle push-to-talk dictation in GUI mode
+</li>
+<li><code>/remote-control</code> — generate a local <code>azrv2</code> pairing offer and QR code for companion devices
+</li>
+</ul>
+<h2 id="workflows">Workflows</h2>
+<ul>
+<li><code>/init</code> — scan the repository and generate a starter <code>CLAUDE.md</code>
+</li>
+<li><code>/code-review</code> — run a structured review over your current diff or branch
+</li>
+<li><code>/security-review</code> — scan changes for common security and permission issues
+</li>
+<li><code>/simplify</code> — propose smaller, clearer refactors without changing behavior
+</li>
+<li><code>/verify</code> — run project checks and verify the current change works end-to-end
+</li>
+<li><code>/batch</code> — fan out repetitive edits across many files
+</li>
+<li><code>/deep-research</code> — run a multi-step investigation across the repo and configured search providers
 </li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/cli-reference"><span>Previous</span><strong>← CLI Reference</strong></a><a class="next" href="/docs/keybindings"><span>Next</span><strong>Keybindings →</strong></a></nav>
@@ -205,7 +329,13 @@
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#highlights">Highlights</a></li>
+          <li><a href="#session-branching">Session &amp; Branching</a></li>
+          <li><a href="#sandbox-ci-publishing">Sandbox, CI &amp; Publishing</a></li>
+          <li><a href="#documents-files">Documents &amp; Files</a></li>
+          <li><a href="#search-models">Search &amp; Models</a></li>
+          <li><a href="#configuration-account">Configuration &amp; Account</a></li>
+          <li><a href="#desktop-voice-mobile">Desktop, Voice &amp; Mobile</a></li>
+          <li><a href="#workflows">Workflows</a></li>
         </ol>
       </aside>
     </div>

@@ -124,14 +124,74 @@ Run `kraut --help` for the full flag list (68/68 documented Claude Code flags pl
 
 Press `/` in the TUI to open the fuzzy command palette. Kraut Code includes Claude Code's slash commands plus built-in additions for sandboxing, branching, document I/O, search, archiving, and publishing.
 
-## Highlights
-- **Session & Branching**: `/clear`, `/compact`, `/context`, `/autocompact`, `/resume`, `/rewind`, `/fork`, `/btw` (quick-branch), `/freeze` (pause subagents), `/rename`, `/overview`, `/archive`, `/recap`
-- **Sandbox & CI**: `/run <cmd>` (overlay command), `/ci` (dispatch to your own runner), `/sandbox` (`Ctrl+P` permissions & isolation), `/ship` (publish sites/artifacts)
-- **Documents & Files**: `/import <path>`, `/export` (supports `docx`, `xlsx`, `html`, `pdf`, and Markdown transcripts)
-- **Search & Models**: `/search` (Brave, x402 USDC, Chrome, DuckDuckGo, custom RAG), `/providers`, `/model`, `/kev` (local decision model), `/effort`, `/fast`
-- **Config & Account**: `/config`, `/theme`, `/focus`, `/permissions`, `/hooks`, `/mcp`, `/skills`, `/plugin`, `/keys`, `/usage`, `/doctor`, `/upgrade`, `/help` (with **Docs** tab), `/about`
-- **Desktop, Voice & Mobile**: `/desktop` (`kraut gui`), `/voice` (push-to-talk dictation in GUI), `/remote-control` (local QR pairing)
-- **Workflows**: `/init`, `/code-review`, `/security-review`, `/simplify`, `/verify`, `/batch`, `/deep-research`, and more
+## Session & Branching
+- `/clear` — clear the current conversation view and start fresh in the same directory
+- `/compact` — summarize older turns to shrink the context window and cut token cost
+- `/context` — inspect token usage broken down by system prompt, tools, files, and messages
+- `/autocompact` — toggle or adjust automatic compaction threshold when context fills up
+- `/resume [id]` — open the session picker or jump directly to a saved session
+- `/rewind` — roll back the conversation to an earlier user prompt
+- `/fork` — duplicate the current session into a separate independent branch
+- `/btw <question>` — ask a side question or branch quickly without losing your main thread
+- `/freeze` — pause and suspend running subagents immediately so you can resume them later
+- `/rename <title>` — give the current session a custom display name
+- `/overview` — show session count, token spend, and archive health at a glance
+- `/archive` — open the dry-run archive dialog to back up old sessions before deleting anything
+  - Select a date range (oldest first) and destination before confirming
+- `/recap` — generate a short summary of what happened in the current session
+
+## Sandbox, CI & Publishing
+- `/run <cmd>` — run a command inside a local overlay sandbox without touching a git worktree
+- `/ci` — dispatch a build or workflow job to your configured CI runner network
+  - `/ci` also lets you inspect runners, add servers, and manage jobs
+- `/sandbox` (`Ctrl+P`) — open the sandbox permissions dialog
+  - Control allowed filesystem paths (read vs write), visible environment variables, network access, and secret store / cache bindings
+  - Opens automatically when a tool attempts to access a blocked path or network host
+- `/ship` — publish built sites or release artifacts to your configured deployment target
+
+## Documents & Files
+- `/import <path>` — bring local files (including `docx`, `xlsx`, `html`, and `pdf`) into the sandbox
+- `/export [path]` — write sandbox outputs or conversation transcripts out to disk
+  - Supports Markdown, `docx`, `xlsx`, `html`, and native HTML-to-PDF rendering
+
+## Search & Models
+- `/search` — configure layered web search and retrieval providers
+  - Choose local Chrome CDP, Brave search with x402 USDC micropayments, DuckDuckGo, or custom RAG adapters
+- `/providers` — browse and configure all 32 supported providers (cloud, European ZDR, crypto-funded, and local)
+- `/model [spec]` — switch the active model (alias, `provider:model`, `auto`, or local GGUF/HF path)
+- `/kev` — configure the opt-in local decision model that routes prompts by complexity
+- `/effort` — open the effort picker (`low`, `medium`, `high`, `xhigh`) for thinking depth
+- `/fast` — toggle lower-latency mode on supported models
+
+## Configuration & Account
+- `/config` — open interactive settings for UI, model defaults, and behavior
+- `/theme` — switch terminal color themes and contrast presets
+- `/focus` — toggle focused view to minimize chrome while reading or writing
+- `/permissions` — review and edit tool allow/deny rules and permission mode
+- `/hooks` — inspect configured pre-tool, post-tool, and lifecycle shell hooks
+- `/mcp` — list and inspect connected MCP servers (Claude, OMP, and Pi configs)
+- `/skills` — list detected skills loaded from your project and user directories
+- `/plugin` — browse, inspect, and manage installed plugins
+- `/keys` — inspect keyring entries, spot plaintext keys on disk, and prune stale tokens
+- `/usage` — view spend and token breakdown by provider and model
+- `/doctor` — diagnose environment, keyring, sandbox, and binary setup issues
+- `/upgrade` — check for and install a newer signed Kraut Code release
+- `/help` — open the help overlay with keybindings, commands, and the built-in **Docs** tab
+- `/about` — show version, license, and build details
+
+## Desktop, Voice & Mobile
+- `/desktop` — launch the native static Azul CPU GUI (`kraut gui`)
+- `/voice` — toggle push-to-talk dictation in GUI mode
+- `/remote-control` — generate a local `azrv2` pairing offer and QR code for companion devices
+
+## Workflows
+- `/init` — scan the repository and generate a starter `CLAUDE.md`
+- `/code-review` — run a structured review over your current diff or branch
+- `/security-review` — scan changes for common security and permission issues
+- `/simplify` — propose smaller, clearer refactors without changing behavior
+- `/verify` — run project checks and verify the current change works end-to-end
+- `/batch` — fan out repetitive edits across many files
+- `/deep-research` — run a multi-step investigation across the repo and configured search providers
 """,
     ),
     (
