@@ -938,6 +938,11 @@ pub enum Commands {
         #[arg(long = "platform")]
         platform: Option<String>,
     },
+    /// Post-quantum release signing & verification (Azul azlin-crypto: Suite 4 root + Suite 3 signing)
+    Sign {
+        #[command(subcommand)]
+        command: SignCommands,
+    },
 
     // -------------------------------------------------------------------------
     // Hidden subcommands (parity with Claude Code 2.1.358)
@@ -1708,6 +1713,85 @@ pub struct RemoteControlArgs {
     pub create_session_in_dir: bool,
     #[arg(long = "no-create-session-in-dir")]
     pub no_create_session_in_dir: bool,
+}
+
+#[derive(Debug, Subcommand, Clone)]
+pub enum SignCommands {
+    /// One-shot PQC setup: Suite 4 root (stored in OS Keychain) + Suite 3 signing key + statement
+    Setup {
+        /// Directory for key files (default: ~/.kraut-release-keys)
+        #[arg(long = "keys")]
+        keys: Option<PathBuf>,
+        /// Key statement generation number
+        #[arg(long = "generation", default_value_t = 1)]
+        generation: u64,
+        /// Statement validity in days
+        #[arg(long = "expires-days", default_value_t = 365)]
+        expires_days: u64,
+        /// Overwrite existing keys in --keys
+        #[arg(long = "force")]
+        force: bool,
+    },
+    /// Sign a new Suite 3 CI signing key appointment statement using the Suite 4 root key
+    Statement {
+        /// Directory containing signing.pub.hex (and fallback root.key)
+        #[arg(long = "keys")]
+        keys: Option<PathBuf>,
+        /// Monotonic generation number (must be >= previously accepted)
+        #[arg(long = "generation")]
+        generation: u64,
+        /// Statement validity in days
+        #[arg(long = "expires-days", default_value_t = 365)]
+        expires_days: u64,
+    },
+    /// Sign a release artifact SHA-256 and release statement using the Suite 3 signing key
+    Release {
+        /// Directory containing signing.key, pqc-signing-key-statement.txt[.pqc.sig], root.pub.hex
+        #[arg(long = "keys")]
+        keys: Option<PathBuf>,
+        /// Path to release archive (.tar.gz or .zip)
+        #[arg(long = "artifact")]
+        artifact: PathBuf,
+        /// Release version without leading 'v' (e.g. 0.1.4)
+        #[arg(long = "version")]
+        version: String,
+        /// Download URL recorded in the manifest
+        #[arg(long = "url")]
+        url: String,
+        /// Target platform (<os>-<arch>, e.g. macos-aarch64)
+        #[arg(long = "platform")]
+        platform: String,
+        /// App ID bound into the statement
+        #[arg(long = "app", default_value = "kraut")]
+        app: String,
+        /// Minimum signing-key generation required by clients
+        #[arg(long = "min-generation", default_value_t = 1)]
+        min_generation: u64,
+        /// Directory to write sibling GitHub Release sidecars into
+        #[arg(long = "sidecars")]
+        sidecars: Option<PathBuf>,
+        /// Output path for the *.pqc-manifest.json file
+        #[arg(long = "out")]
+        out: Option<PathBuf>,
+    },
+    /// Verify a *.pqc-manifest.json and artifact against a Suite 4 root public key hex
+    Verify {
+        /// Path to *.pqc-manifest.json
+        #[arg(long = "manifest")]
+        manifest: PathBuf,
+        /// Path to release archive
+        #[arg(long = "artifact")]
+        artifact: PathBuf,
+        /// Suite 4 root public key hex (or path to root.pub.hex)
+        #[arg(long = "root-pub")]
+        root_pub: String,
+        /// Expected app ID
+        #[arg(long = "app", default_value = "kraut")]
+        app: String,
+        /// Expected platform (<os>-<arch>)
+        #[arg(long = "platform")]
+        platform: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

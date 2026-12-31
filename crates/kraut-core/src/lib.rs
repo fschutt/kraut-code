@@ -28,6 +28,7 @@ pub mod modes;
 pub mod output;
 pub mod permissions;
 pub mod plugins;
+pub mod pqc_signing;
 pub mod pricing;
 pub mod pricing_cache;
 pub mod providers;
@@ -90,6 +91,13 @@ pub use permissions::{PermissionDecision, PermissionEngine};
 pub use plugins::{
     LoadedPlugin, PluginMarkdownItem, discover_external_skills, extract_plugin_zip,
     fetch_plugin_urls, load_plugins,
+};
+pub use pqc_signing::{
+    KEY_STATEMENT_DOMAIN, KEYRING_ROOT_ACCOUNT, PQC_ROOT_PUBLIC_KEYS, PqcReleaseManifest,
+    PqcSignedReleaseInfo, RELEASE_ARTIFACT_DOMAIN, RELEASE_STATEMENT_DOMAIN,
+    generate_pqc_root_keypair, generate_pqc_signing_keypair, hex_decode_bytes, hex_encode_bytes,
+    sign_pqc_key_statement, sign_pqc_release_artifact, verify_pqc_manifest_file,
+    verify_pqc_release_chain, write_secret_file,
 };
 pub use pricing::{ModelPricing, estimate_cost_usd, estimate_tokens, lookup_pricing};
 pub use pricing_cache::{

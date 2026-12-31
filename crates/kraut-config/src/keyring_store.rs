@@ -299,6 +299,30 @@ pub fn get_api_key(provider: &str) -> Option<String> {
     }
 }
 
+/// Store an arbitrary secret (e.g. a PQC root signing key hex blob) in the OS keyring
+/// under a dedicated account label, without altering the API key index.
+pub fn store_named_secret(account: &str, value: &str) -> Result<(), String> {
+    let account = account.trim();
+    if account.is_empty() {
+        return Err("keyring account cannot be empty".to_string());
+    }
+    let entry = Entry::new(SERVICE_NAME, account).map_err(|e| e.to_string())?;
+    entry.set_password(value).map_err(|e| e.to_string())
+}
+
+/// Retrieve a secret previously saved with `store_named_secret` from the OS keyring.
+pub fn get_named_secret(account: &str) -> Option<String> {
+    let account = account.trim();
+    if account.is_empty() {
+        return None;
+    }
+    let entry = Entry::new(SERVICE_NAME, account).ok()?;
+    match entry.get_password() {
+        Ok(value) if !value.trim().is_empty() => Some(value),
+        _ => None,
+    }
+}
+
 /// Delete the active API key for `provider` from the OS keyring.
 ///
 /// Deleting a missing entry succeeds as a no-op.

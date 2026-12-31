@@ -20,6 +20,7 @@ gui = ["dep:kraut-gui"]
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true
+azlin-crypto.workspace = true
 chrono.workspace = true
 clap.workspace = true
 crossterm.workspace = true

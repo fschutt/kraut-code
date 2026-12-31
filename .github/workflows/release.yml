@@ -157,11 +157,11 @@ jobs:
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.build-release.result == 'success' }}
     runs-on: ubuntu-latest
     env:
-      KRAUT_SIGNING_KEY: ${{ secrets.KRAUT_SIGNING_KEY }}
-      KRAUT_SIGNING_PUB: ${{ secrets.KRAUT_SIGNING_PUB }}
-      KRAUT_ROOT_PUB: ${{ secrets.KRAUT_ROOT_PUB }}
-      KRAUT_KEY_STATEMENT: ${{ secrets.KRAUT_KEY_STATEMENT }}
-      KRAUT_KEY_STATEMENT_SIG: ${{ secrets.KRAUT_KEY_STATEMENT_SIG }}
+      KRAUT_PQC_SIGNING_KEY_HEX: ${{ secrets.KRAUT_PQC_SIGNING_KEY_HEX }}
+      KRAUT_PQC_SIGNING_PUB_HEX: ${{ secrets.KRAUT_PQC_SIGNING_PUB_HEX }}
+      KRAUT_PQC_ROOT_PUB_HEX: ${{ secrets.KRAUT_PQC_ROOT_PUB_HEX }}
+      KRAUT_PQC_KEY_STATEMENT: ${{ secrets.KRAUT_PQC_KEY_STATEMENT }}
+      KRAUT_PQC_KEY_STATEMENT_SIG_B64: ${{ secrets.KRAUT_PQC_KEY_STATEMENT_SIG_B64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -174,26 +174,23 @@ jobs:
           for f in kraut-with-gui-*.tar.gz; do
             [ -f "$f" ] && sha256sum "$f" > "$f.sha256"
           done
-      - name: Sign release artifacts with Azul-compatible minisign chain (when secrets are set)
+      - name: Sign release artifacts with Azul azlin-crypto PQC chain (Suite 4 root -> Suite 3 signing)
         run: |
-          if [ -z "$KRAUT_SIGNING_KEY" ] || [ -z "$KRAUT_SIGNING_PUB" ] || [ -z "$KRAUT_ROOT_PUB" ] || [ -z "$KRAUT_KEY_STATEMENT" ] || [ -z "$KRAUT_KEY_STATEMENT_SIG" ]; then
-            echo "::notice::Release signing secrets not configured yet (KRAUT_SIGNING_KEY / KRAUT_ROOT_PUB / KRAUT_KEY_STATEMENT*). Skipping minisign chain signing."
+          if [ -z "$KRAUT_PQC_SIGNING_KEY_HEX" ] || [ -z "$KRAUT_PQC_SIGNING_PUB_HEX" ] || [ -z "$KRAUT_PQC_ROOT_PUB_HEX" ] || [ -z "$KRAUT_PQC_KEY_STATEMENT" ] || [ -z "$KRAUT_PQC_KEY_STATEMENT_SIG_B64" ]; then
+            echo "::notice::PQC release signing secrets not configured yet. Run 'kraut sign setup' locally to initialize Suite 4 root + Suite 3 signing keys."
             exit 0
           fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
           KEYS="$(mktemp -d)"
-          STMT="$(mktemp -d)"
-          trap 'rm -rf "$KEYS" "$STMT"' EXIT
-          printf '%s\n' "$KRAUT_SIGNING_KEY" > "$KEYS/signing.key"
-          printf '%s\n' "$KRAUT_SIGNING_PUB" > "$KEYS/signing.pub"
-          printf '%s\n' "$KRAUT_ROOT_PUB" > "$KEYS/root.pub"
-          printf '%s' "$KRAUT_KEY_STATEMENT" > "$STMT/signing-key-statement.txt"
-          printf '%s\n' "$KRAUT_KEY_STATEMENT_SIG" > "$STMT/signing-key-statement.txt.minisig"
+          trap 'rm -rf "$KEYS" /tmp/kraut-signer' EXIT
+          printf '%s' "$KRAUT_PQC_SIGNING_KEY_HEX" > "$KEYS/signing.key"
+          printf '%s' "$KRAUT_PQC_SIGNING_PUB_HEX" > "$KEYS/signing.pub.hex"
+          printf '%s' "$KRAUT_PQC_ROOT_PUB_HEX" > "$KEYS/root.pub.hex"
+          printf '%s' "$KRAUT_PQC_KEY_STATEMENT" > "$KEYS/pqc-signing-key-statement.txt"
+          printf '%s' "$KRAUT_PQC_KEY_STATEMENT_SIG_B64" > "$KEYS/pqc-signing-key-statement.pqc.sig"
           chmod 600 "$KEYS/signing.key"
-          touch "$KEYS/signing.unencrypted"
-          mkdir -p /tmp/kraut-verifier
-          tar -xzf artifacts/kraut-x86_64-unknown-linux-gnu.tar.gz -C /tmp/kraut-verifier
-          chmod +x /tmp/kraut-verifier/kraut
+          mkdir -p /tmp/kraut-signer
+          tar -xzf artifacts/kraut-x86_64-unknown-linux-gnu.tar.gz -C /tmp/kraut-signer
+          chmod +x /tmp/kraut-signer/kraut
           VER="${GITHUB_REF_NAME#v}"
           for f in artifacts/kraut-*.tar.gz artifacts/kraut-*.zip; do
             [ -f "$f" ] || continue
@@ -207,11 +204,14 @@ jobs:
               *) continue ;;
             esac
             URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${base}"
-            SIGN_RELEASE_VERIFY="/tmp/kraut-verifier/kraut update --verify-manifest" scripts/sign-release.sh release \
-              --keys "$KEYS" --statement-dir "$STMT" --root-pub "$KEYS/root.pub" \
-              --app kraut --artifact "$f" --version "$VER" --url "$URL" \
-              --platform "$PLAT" --sidecars artifacts \
-              --out "artifacts/${base}.manifest.json"
+            /tmp/kraut-signer/kraut sign release \
+              --keys "$KEYS" --artifact "$f" --version "$VER" --url "$URL" \
+              --platform "$PLAT" --app kraut --sidecars artifacts \
+              --out "artifacts/${base}.pqc-manifest.json"
+            /tmp/kraut-signer/kraut sign verify \
+              --manifest "artifacts/${base}.pqc-manifest.json" \
+              --artifact "$f" --root-pub "$KEYS/root.pub.hex" \
+              --app kraut --platform "$PLAT"
           done
       - uses: softprops/action-gh-release@v2
         with:

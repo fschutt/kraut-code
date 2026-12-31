@@ -1,78 +1,61 @@
 # Deploying & Releasing Kraut Code
 
-Kraut Code uses GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) to build CLI binaries across 5 targets, build unified CLI + static Azul CPU GUI binaries for macOS ARM64 and Linux x86_64, sign releases with an **Azul-compatible two-tier minisign chain**, and deploy `site/` to **`https://krautcode.app`** via GitHub Pages.
+Kraut Code uses GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) to build CLI binaries across 5 targets, build unified CLI + static Azul CPU GUI binaries for macOS ARM64 and Linux x86_64, sign releases with **Azul's pure-Rust post-quantum `azlin-crypto` crate**, and deploy `site/` to **`https://krautcode.app`** via GitHub Pages.
 
-No GPG key is required — `kraut` verifies prehashed Ed25519 minisign signatures in pure Rust (`minisign-verify` + `sha2`) with `#![forbid(unsafe_code)]`.
+No GPG or `minisign` CLI is required — signing and verification are built directly into `kraut`:
+
+- **Root key — Suite 4 (`root-1024`)**: `Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s` (FIPS 204 + 205), backed up in the OS Keychain (macOS Keychain / TouchID, Windows Credential Manager, Linux Secret Service).
+- **CI signing key — Suite 3 (`strong-1024`)**: `Ed25519 + ML-DSA-87` (FIPS 204), rotatable via a new root-signed statement.
+
+*(Legacy `minisign-verify` support remains available in `crates/kraut-core/src/updater.rs` and `scripts/sign-release.sh` for backward compatibility.)*
 
 ---
 
-## 1. One-Time Signing Key Ceremony (Do Once Offline)
-
-Run the one-shot setup command (auto-installs `minisign` with `-y` via Homebrew/apt/dnf/pacman or `rsign2` via cargo, forces classic **Ed25519** keys compatible with `minisign-verify 0.2`, backs up the encrypted `root.key` into macOS Login Keychain when available, and prints the exact `gh secret set` commands):
+## 1. One-Time PQC Key Ceremony (Zero External Tools)
 
 ```sh
-scripts/sign-release.sh setup
+kraut sign setup
 ```
 
-*(Note: `minisign 2.0.1+` defaults to SLH-DSA `minisign2` keys starting with `U0wN...` instead of Ed25519 `RW...`. `scripts/sign-release.sh` automatically passes `-E` and omits `-H` on `minisign 2.x` so signatures match Rust's `minisign-verify 0.2`. If you previously generated a `U0wN...` key, remove `~/.kraut-release-keys/root.*` and re-run `setup`.)*
-
-Or run the three steps manually:
-
-```sh
-# 1. On an OFFLINE machine: create the encrypted Ed25519 ROOT key pair.
-#    NEVER upload root.key to GitHub Actions or commit it to git!
-scripts/sign-release.sh init-root
-
-# 2. Create the rotatable CI SIGNING key pair (unencrypted so GitHub Actions can sign non-interactively).
-scripts/sign-release.sh init-signing --unencrypted
-
-# 3. Use the offline ROOT key to sign a 1-year statement appointing the CI signing key.
-scripts/sign-release.sh statement --generation 1 --expires-days 365
-```
-
-By default, keys are written to `$KRAUT_RELEASE_KEYS` (falling back to `$AZUL_RELEASE_KEYS`, else `~/.kraut-release-keys`). Store encrypted backups of `root.key` safely offline.
+This single command:
+1. Generates your **Suite 4 (`root-1024`)** root key pair and stores the secret key in your **OS Keychain** (`kraut-code` / `pqc-root-key-suite4`) + `~/.kraut-release-keys/root.key` (`0600`).
+2. Generates your rotatable **Suite 3 (`strong-1024`)** CI signing key pair.
+3. Signs a 1-year `kraut-pqc-signing-key-v1` statement appointing the CI signing key.
+4. Prints the root public key hex and the exact `gh secret set` commands.
 
 ### Pin the Root Public Key
 
-Copy the **second line** (Base64 key) of `~/.kraut-release-keys/root.pub` into `ROOT_PUBLIC_KEYS` in [`crates/kraut-core/src/updater.rs`](crates/kraut-core/src/updater.rs):
+Paste the printed hex string (`root.pub.hex`) into `PQC_ROOT_PUBLIC_KEYS` in [`crates/kraut-core/src/pqc_signing.rs`](crates/kraut-core/src/pqc_signing.rs):
 
 ```rust
-pub const ROOT_PUBLIC_KEYS: &[&str] = &[
-    "RW...", // paste line 2 of root.pub here
+pub const PQC_ROOT_PUBLIC_KEYS: &[&str] = &[
+    "...", // contents of ~/.kraut-release-keys/root.pub.hex
 ];
 ```
 
-Until `ROOT_PUBLIC_KEYS` is populated, `kraut update` verifies `.sha256` sidecars and refuses to install automatically unless the user explicitly passes `--allow-unsigned`. Once populated, **any missing or invalid signature chain is a hard error** (matching Azul's fail-closed posture).
+Until `PQC_ROOT_PUBLIC_KEYS` is populated, `kraut update` verifies `.sha256` sidecars and refuses automatic installs unless the user passes `--allow-unsigned`. Once populated, **every missing or invalid PQC signature chain is a hard error**.
 
 ### Add GitHub Actions Secrets
 
-Add these 5 repository secrets under **Settings → Secrets and variables → Actions**:
-
 | Secret | Value |
 |---|---|
-| `KRAUT_SIGNING_KEY` | Full contents of `~/.kraut-release-keys/signing.key` |
-| `KRAUT_SIGNING_PUB` | Full contents of `~/.kraut-release-keys/signing.pub` |
-| `KRAUT_ROOT_PUB` | Full contents of `~/.kraut-release-keys/root.pub` |
-| `KRAUT_KEY_STATEMENT` | Full contents of `~/.kraut-release-keys/signing-key-statement.txt` |
-| `KRAUT_KEY_STATEMENT_SIG` | Full contents of `~/.kraut-release-keys/signing-key-statement.txt.minisig` |
+| `KRAUT_PQC_SIGNING_KEY_HEX` | `~/.kraut-release-keys/signing.key` |
+| `KRAUT_PQC_SIGNING_PUB_HEX` | `~/.kraut-release-keys/signing.pub.hex` |
+| `KRAUT_PQC_ROOT_PUB_HEX` | `~/.kraut-release-keys/root.pub.hex` |
+| `KRAUT_PQC_KEY_STATEMENT` | `~/.kraut-release-keys/pqc-signing-key-statement.txt` |
+| `KRAUT_PQC_KEY_STATEMENT_SIG_B64` | `~/.kraut-release-keys/pqc-signing-key-statement.pqc.sig` |
 
-When all 5 secrets are present, `release.yml` automatically signs every archive (`.tar.gz` and `.zip`), writes Azul-compatible sidecars and `*.manifest.json`, and self-checks every signature using the freshly built `kraut update --verify-manifest` binary before publishing the GitHub Release.
+When all 5 secrets are set, `release.yml` automatically signs every archive directly with the built Linux `kraut sign release` binary and self-checks every archive with `kraut sign verify`.
 
 ---
 
 ## 2. Rotating the CI Signing Key
 
-If a signing key expires or is compromised:
+```sh
+kraut sign statement --generation 2 --expires-days 365
+```
 
-1. Generate a new signing key: `scripts/sign-release.sh init-signing --unencrypted` (in a fresh `--keys` directory).
-2. Sign a new statement with a higher generation number using your offline root key:
-   ```sh
-   scripts/sign-release.sh statement --generation 2 --expires-days 365
-   ```
-3. Update the 4 signing secrets in GitHub (`KRAUT_SIGNING_KEY`, `KRAUT_SIGNING_PUB`, `KRAUT_KEY_STATEMENT`, `KRAUT_KEY_STATEMENT_SIG`).
-4. Clients automatically reject the retired generation once they verify any release from generation `2` (or one carrying `min_generation=2`).
-
-To rotate the **root** key itself, temporarily list both the old and new public keys in `ROOT_PUBLIC_KEYS`, ship a release so clients receive the new key, then remove the old key in a later release.
+This pulls your Suite 4 root key from the OS Keychain (falling back to `~/.kraut-release-keys/root.key`), signs a new statement, and writes `pqc-signing-key-statement.txt` + `.pqc.sig`. Update the `KRAUT_PQC_KEY_STATEMENT` and `KRAUT_PQC_KEY_STATEMENT_SIG_B64` GitHub secrets (and signing key secrets if you generated a new Suite 3 key).
 
 ---
 

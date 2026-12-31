@@ -1,6 +1,7 @@
 use crate::cli::{
     AuthCommands, AutoModeCommands, Cli, Commands, DaemonCommands, EngineCommands,
     MarketplaceCommands, McpCommands, PluginCommands, ProviderCommands, SelfHostedRunnerCommands,
+    SignCommands,
 };
 use kraut_config::{McpConfig, McpServerConfig, Settings, resolve_api_key};
 use kraut_core::session::{SessionStore, project_dir};
@@ -257,6 +258,7 @@ pub async fn handle_subcommand(
             )
             .await
         }
+        Commands::Sign { command } => cmd_sign(command),
         Commands::SetupToken => {
             println!(
                 "Long-lived OAuth tokens require a Claude subscription via the official Claude Code CLI.\n\
@@ -2254,7 +2256,7 @@ async fn cmd_update(
         else {
             anyhow::bail!("--verify-manifest requires <MANIFEST> <ARTIFACT> <ROOT_PUB>");
         };
-        let plat = platform_override.unwrap_or_else(kraut_core::current_platform);
+        let plat = platform_override.unwrap_or(kraut_core::current_platform());
         match kraut_core::verify_manifest_file(
             manifest_path,
             artifact_path,
@@ -2369,8 +2371,65 @@ async fn cmd_update(
     println!("Downloading {asset_name}...");
     kraut_core::download_to_file(&format!("{base_url}/{asset_name}"), &archive_path).await?;
 
-    // 4. Verify signature chain when root keys are compiled in (fail-closed, Azul-style).
-    if !kraut_core::ROOT_PUBLIC_KEYS.is_empty() {
+    // 4. Verify signature chain: prefer post-quantum azlin-crypto Suite 4 -> Suite 3 chain!
+    if !kraut_core::PQC_ROOT_PUBLIC_KEYS.is_empty() {
+        let sig_opt =
+            kraut_core::fetch_text_optional(&format!("{base_url}/{asset_name}.pqc.sig")).await;
+        let ks_opt =
+            kraut_core::fetch_text_optional(&format!("{base_url}/pqc-signing-key-statement.txt"))
+                .await;
+        let ks_sig_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/pqc-signing-key-statement.pqc.sig"
+        ))
+        .await;
+        let rs_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/{asset_name}.pqc-release-statement.txt"
+        ))
+        .await;
+        let rs_sig_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/{asset_name}.pqc-release-statement.pqc.sig"
+        ))
+        .await;
+
+        let (Some(sig_b64), Some(ks), Some(ks_sig_b64), Some(rs), Some(rs_sig_b64)) =
+            (sig_opt, ks_opt, ks_sig_opt, rs_opt, rs_sig_opt)
+        else {
+            let _ = std::fs::remove_file(&archive_path);
+            anyhow::bail!(
+                "Release {} is missing PQC signature sidecars — refusing unsigned update.",
+                res.latest_version
+            );
+        };
+        let pqc_info = kraut_core::PqcSignedReleaseInfo {
+            version: res.latest_version.trim_start_matches('v').to_string(),
+            download_url: format!("{base_url}/{asset_name}"),
+            signature_b64: sig_b64,
+            signing_key_statement: ks,
+            signing_key_statement_sig_b64: ks_sig_b64,
+            release_statement: rs,
+            release_statement_sig_b64: rs_sig_b64,
+            ..Default::default()
+        };
+        let expect = kraut_core::VerifyExpect {
+            app: kraut_core::UPDATE_APP_ID.to_string(),
+            platform: kraut_core::current_platform().to_string(),
+        };
+        let sha = kraut_core::verify_pqc_release_chain(
+            &archive_path,
+            &pqc_info,
+            kraut_core::PQC_ROOT_PUBLIC_KEYS,
+            &expect,
+            &mut state,
+            now,
+        )
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&archive_path);
+            anyhow::anyhow!("PQC signature verification FAILED (discarded download): {e}")
+        })?;
+        println!(
+            "Verified PQC Suite 4 -> Suite 3 release chain (Ed25519 + ML-DSA-87 + SLH-DSA, sha256:{sha})."
+        );
+    } else if !kraut_core::ROOT_PUBLIC_KEYS.is_empty() {
         let sig_opt =
             kraut_core::fetch_text_optional(&format!("{base_url}/{asset_name}.minisig")).await;
         let ks_opt =
@@ -2438,13 +2497,13 @@ async fn cmd_update(
         if !allow_unsigned {
             let _ = std::fs::remove_file(&archive_path);
             anyhow::bail!(
-                "No compiled-in root signing key is pinned yet (ROOT_PUBLIC_KEYS is empty).\n\
+                "No compiled-in PQC or legacy root signing key is pinned yet.\n\
                  Re-run with `kraut update --allow-unsigned` to install using SHA-256 only,\n\
-                 or pin your root key after running `scripts/sign-release.sh init-root`."
+                 or run `kraut sign setup` and pin PQC_ROOT_PUBLIC_KEYS in crates/kraut-core/src/pqc_signing.rs."
             );
         }
         eprintln!(
-            "WARNING: installing {} without minisign signature chain (--allow-unsigned).",
+            "WARNING: installing {} without PQC signature chain (--allow-unsigned).",
             res.latest_version
         );
     }
@@ -2464,4 +2523,268 @@ async fn cmd_update(
         backup.display()
     );
     Ok(())
+}
+
+fn default_pqc_keys_dir() -> PathBuf {
+    std::env::var_os("KRAUT_RELEASE_KEYS")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".kraut-release-keys")))
+        .unwrap_or_else(|| PathBuf::from(".kraut-release-keys"))
+}
+
+fn cmd_sign(cmd: &SignCommands) -> anyhow::Result<()> {
+    use azul_crypto::registry::{SUITE_ROOT_1024, SUITE_STRONG_1024};
+    use azul_crypto::sig::{SigningKeys, VerifyKeys};
+
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    match cmd {
+        SignCommands::Setup {
+            keys,
+            generation,
+            expires_days,
+            force,
+        } => {
+            let dir = keys.clone().unwrap_or_else(default_pqc_keys_dir);
+            std::fs::create_dir_all(&dir)?;
+            let root_sec_path = dir.join("root.key");
+            let root_pub_path = dir.join("root.pub.hex");
+            let sign_sec_path = dir.join("signing.key");
+            let sign_pub_path = dir.join("signing.pub.hex");
+
+            if !force && (root_sec_path.exists() || sign_sec_path.exists()) {
+                anyhow::bail!(
+                    "PQC keys already exist in {} (pass --force to overwrite).",
+                    dir.display()
+                );
+            }
+
+            println!(
+                "Generating Suite 4 PQC root key (Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s)..."
+            );
+            let (root_pub, root_sec) =
+                kraut_core::generate_pqc_root_keypair().map_err(|e| anyhow::anyhow!(e))?;
+            let root_sec_hex = kraut_core::hex_encode_bytes(&root_sec.to_bytes());
+            let root_pub_hex = kraut_core::hex_encode_bytes(&root_pub.to_bytes());
+
+            kraut_core::write_secret_file(&root_sec_path, &root_sec_hex)?;
+            std::fs::write(&root_pub_path, &root_pub_hex)?;
+            match kraut_config::keyring_store::store_named_secret(
+                kraut_core::KEYRING_ROOT_ACCOUNT,
+                &root_sec_hex,
+            ) {
+                Ok(()) => println!(
+                    "Stored Suite 4 root key in OS Keychain (account: {}).",
+                    kraut_core::KEYRING_ROOT_ACCOUNT
+                ),
+                Err(e) => eprintln!(
+                    "Note: OS Keychain unavailable ({e}); kept key at {}",
+                    root_sec_path.display()
+                ),
+            }
+
+            println!("Generating Suite 3 PQC CI signing key (Ed25519 + ML-DSA-87)...");
+            let (sign_pub, sign_sec) =
+                kraut_core::generate_pqc_signing_keypair().map_err(|e| anyhow::anyhow!(e))?;
+            let sign_sec_hex = kraut_core::hex_encode_bytes(&sign_sec.to_bytes());
+            let sign_pub_hex = kraut_core::hex_encode_bytes(&sign_pub.to_bytes());
+            kraut_core::write_secret_file(&sign_sec_path, &sign_sec_hex)?;
+            std::fs::write(&sign_pub_path, &sign_pub_hex)?;
+
+            let expires = now.saturating_add(expires_days.saturating_mul(86_400));
+            let (stmt, stmt_sig) =
+                kraut_core::sign_pqc_key_statement(&root_sec, &sign_pub, expires, *generation, now)
+                    .map_err(|e| anyhow::anyhow!(e))?;
+            let stmt_path = dir.join("pqc-signing-key-statement.txt");
+            let stmt_sig_path = dir.join("pqc-signing-key-statement.pqc.sig");
+            std::fs::write(&stmt_path, &stmt)?;
+            std::fs::write(&stmt_sig_path, &stmt_sig)?;
+
+            println!("\nPQC setup complete in {}", dir.display());
+            println!(
+                "\n1. Pin this Suite 4 root public key in crates/kraut-core/src/pqc_signing.rs (PQC_ROOT_PUBLIC_KEYS):"
+            );
+            println!("   {root_pub_hex}");
+            println!("\n2. Upload the 5 CI secrets with GitHub CLI:");
+            println!(
+                "   gh secret set KRAUT_PQC_SIGNING_KEY_HEX       --repo fschutt/kraut-code < \"{}\"",
+                sign_sec_path.display()
+            );
+            println!(
+                "   gh secret set KRAUT_PQC_SIGNING_PUB_HEX       --repo fschutt/kraut-code < \"{}\"",
+                sign_pub_path.display()
+            );
+            println!(
+                "   gh secret set KRAUT_PQC_ROOT_PUB_HEX          --repo fschutt/kraut-code < \"{}\"",
+                root_pub_path.display()
+            );
+            println!(
+                "   gh secret set KRAUT_PQC_KEY_STATEMENT         --repo fschutt/kraut-code < \"{}\"",
+                stmt_path.display()
+            );
+            println!(
+                "   gh secret set KRAUT_PQC_KEY_STATEMENT_SIG_B64 --repo fschutt/kraut-code < \"{}\"",
+                stmt_sig_path.display()
+            );
+            println!(
+                "\n3. Back up {} offline (never upload root.key to GitHub Actions).",
+                root_sec_path.display()
+            );
+            Ok(())
+        }
+        SignCommands::Statement {
+            keys,
+            generation,
+            expires_days,
+        } => {
+            let dir = keys.clone().unwrap_or_else(default_pqc_keys_dir);
+            let root_sec_hex =
+                kraut_config::keyring_store::get_named_secret(kraut_core::KEYRING_ROOT_ACCOUNT)
+                    .or_else(|| std::fs::read_to_string(dir.join("root.key")).ok())
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "No Suite 4 root key found in OS Keychain or {}/root.key.",
+                            dir.display()
+                        )
+                    })?;
+            let root_sec_bytes =
+                kraut_core::hex_decode_bytes(&root_sec_hex).map_err(|e| anyhow::anyhow!(e))?;
+            let root_sec = SigningKeys::from_bytes(SUITE_ROOT_1024, &root_sec_bytes)
+                .map_err(|e| anyhow::anyhow!("invalid Suite 4 root key: {e:?}"))?;
+
+            let sign_pub_hex = std::fs::read_to_string(dir.join("signing.pub.hex"))?;
+            let sign_pub_bytes =
+                kraut_core::hex_decode_bytes(&sign_pub_hex).map_err(|e| anyhow::anyhow!(e))?;
+            let sign_pub = VerifyKeys::from_bytes(SUITE_STRONG_1024, &sign_pub_bytes)
+                .map_err(|e| anyhow::anyhow!("invalid Suite 3 signing pubkey: {e:?}"))?;
+
+            let expires = now.saturating_add(expires_days.saturating_mul(86_400));
+            let (stmt, stmt_sig) =
+                kraut_core::sign_pqc_key_statement(&root_sec, &sign_pub, expires, *generation, now)
+                    .map_err(|e| anyhow::anyhow!(e))?;
+            std::fs::write(dir.join("pqc-signing-key-statement.txt"), &stmt)?;
+            std::fs::write(dir.join("pqc-signing-key-statement.pqc.sig"), &stmt_sig)?;
+            println!(
+                "Signed generation {generation} statement (valid {expires_days} days) in {}",
+                dir.display()
+            );
+            Ok(())
+        }
+        SignCommands::Release {
+            keys,
+            artifact,
+            version,
+            url,
+            platform,
+            app,
+            min_generation,
+            sidecars,
+            out,
+        } => {
+            let dir = keys.clone().unwrap_or_else(default_pqc_keys_dir);
+            let sign_sec_hex = std::fs::read_to_string(dir.join("signing.key"))?;
+            let sign_sec_bytes =
+                kraut_core::hex_decode_bytes(&sign_sec_hex).map_err(|e| anyhow::anyhow!(e))?;
+            let sign_sec = SigningKeys::from_bytes(SUITE_STRONG_1024, &sign_sec_bytes)
+                .map_err(|e| anyhow::anyhow!("invalid Suite 3 signing key: {e:?}"))?;
+
+            let key_stmt = std::fs::read_to_string(dir.join("pqc-signing-key-statement.txt"))?;
+            let key_stmt_sig =
+                std::fs::read_to_string(dir.join("pqc-signing-key-statement.pqc.sig"))?;
+            let root_pub_hex = std::fs::read_to_string(dir.join("root.pub.hex"))?;
+
+            let info = kraut_core::sign_pqc_release_artifact(
+                &sign_sec,
+                key_stmt.trim(),
+                key_stmt_sig.trim(),
+                artifact,
+                app,
+                version,
+                platform,
+                url,
+                *min_generation,
+                now,
+            )
+            .map_err(|e| anyhow::anyhow!(e))?;
+
+            let mut state = kraut_core::UpdateState::default();
+            let sha = kraut_core::verify_pqc_release_chain(
+                artifact,
+                &info,
+                &[root_pub_hex.trim()],
+                &kraut_core::VerifyExpect {
+                    app: app.clone(),
+                    platform: platform.clone(),
+                },
+                &mut state,
+                now,
+            )
+            .map_err(|e| anyhow::anyhow!("self-check failed (refusing to publish): {e}"))?;
+
+            if let Some(sdir) = sidecars {
+                std::fs::create_dir_all(sdir)?;
+                let base = artifact
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "artifact".into());
+                std::fs::write(sdir.join(format!("{base}.pqc.sig")), &info.signature_b64)?;
+                std::fs::write(
+                    sdir.join("pqc-signing-key-statement.txt"),
+                    &info.signing_key_statement,
+                )?;
+                std::fs::write(
+                    sdir.join("pqc-signing-key-statement.pqc.sig"),
+                    &info.signing_key_statement_sig_b64,
+                )?;
+                std::fs::write(
+                    sdir.join(format!("{base}.pqc-release-statement.txt")),
+                    &info.release_statement,
+                )?;
+                std::fs::write(
+                    sdir.join(format!("{base}.pqc-release-statement.pqc.sig")),
+                    &info.release_statement_sig_b64,
+                )?;
+            }
+
+            let manifest_json =
+                serde_json::to_string_pretty(&kraut_core::PqcReleaseManifest { latest: info })?;
+            if let Some(out_path) = out {
+                std::fs::write(out_path, manifest_json)?;
+            } else {
+                println!("{manifest_json}");
+            }
+            println!(
+                "Signed & verified PQC Suite 4 -> Suite 3 release for {app} {version} ({platform}, sha256:{sha})."
+            );
+            Ok(())
+        }
+        SignCommands::Verify {
+            manifest,
+            artifact,
+            root_pub,
+            app,
+            platform,
+        } => {
+            let root_hex = if Path::new(root_pub).is_file() {
+                std::fs::read_to_string(root_pub)?
+            } else {
+                root_pub.clone()
+            };
+            let plat = platform
+                .as_deref()
+                .unwrap_or(kraut_core::current_platform());
+            let sha = kraut_core::verify_pqc_manifest_file(
+                manifest,
+                artifact,
+                root_hex.trim(),
+                app,
+                plat,
+                now,
+            )
+            .map_err(|e| anyhow::anyhow!("PQC verification failed: {e}"))?;
+            println!(
+                "OK: verified PQC Suite 4 -> Suite 3 manifest (Ed25519 + ML-DSA-87 + SLH-DSA, sha256:{sha})"
+            );
+            Ok(())
+        }
+    }
 }
