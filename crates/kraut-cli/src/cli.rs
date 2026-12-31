@@ -757,7 +757,7 @@ pub enum Commands {
         command: Option<McpCommands>,
     },
     /// Manage plugins
-    #[command(alias = "plugins")]
+    #[command(visible_alias = "plugins")]
     Plugin {
         #[command(subcommand)]
         command: PluginCommands,
@@ -885,7 +885,7 @@ pub enum Commands {
     /// Set up a long-lived authentication token
     SetupToken,
     /// Stop a background session (its conversation is kept)
-    #[command(alias = "kill")]
+    #[command(visible_alias = "kill")]
     Stop {
         /// Session ID
         id: String,
@@ -911,7 +911,7 @@ pub enum Commands {
         trust_workspace: bool,
     },
     /// Check for updates and install if available
-    #[command(alias = "upgrade")]
+    #[command(visible_alias = "upgrade")]
     Update {
         /// Check for a newer version without downloading or installing
         #[arg(long = "check")]

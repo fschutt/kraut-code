@@ -27,13 +27,13 @@ use kraut_core::hooks::run_hooks;
 use kraut_core::mcp_runtime::McpRuntime;
 use kraut_core::modes::{OutputStyle, ProactivityMode, ThinkingDisplay, ThinkingMode};
 use kraut_core::output::{
-    compile_and_validate_json_schema, parse_autocompact_window, parse_file_specs,
-    parse_stream_json_user_line,
+    build_json_result_envelope, compile_and_validate_json_schema, format_stream_json_event,
+    parse_autocompact_window, parse_file_specs, parse_stream_json_user_line,
 };
 use kraut_core::plugins::{fetch_plugin_urls, load_plugins};
 use kraut_core::providers::{AnyProvider, ProviderRegistry};
 use kraut_core::session::SessionStore;
-use kraut_core::slash::{all_commands, find_command};
+use kraut_core::slash::{all_commands, find_command, skill_prompt_for};
 use kraut_core::subagents::{load_custom_agents, resolve_active_agent};
 use kraut_core::tools::resolve_enabled_tools;
 use kraut_core::worktree::{create_worktree, detect_pr_session_hint, launch_in_tmux};
@@ -49,9 +49,10 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tui_v2::{
     ActiveModal, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine,
-    EffortLevelView, ItemStatus, KeyValueItem, PermissionChoice, PermissionModeView,
-    PermissionPromptState, PermissionRules, ProviderModelItem, SessionItem, SlashItem,
-    ToolRunStatus, TranscriptEntry, TuiCommand, TuiEvent, TuiExit, TuiState, UsageStats,
+    EffortLevelView, HelpTab, ItemStatus, KeyValueItem, OutputStyle as ViewOutputStyle,
+    PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
+    ProviderModelItem, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry, TuiCommand,
+    TuiEvent, TuiExit, TuiState, UsageStats,
 };
 
 #[tokio::main]
@@ -745,22 +746,41 @@ async fn run_headless(
     let mut checkpoints = CheckpointManager::new(&session.session_id);
     let _ = checkpoints.load();
 
+    let started_at = std::time::Instant::now();
     let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
     let _ = tx.send(AgentEvent::SessionStarted {
         session_id: session.session_id.clone(),
         model: format!("{}/{}", cfg.provider_id, cfg.model),
     });
 
+    let stream_sid = session.session_id.clone();
+    let stream_model = cfg.model.clone();
     let collector = tokio::spawn(async move {
         let mut full_text = String::new();
         let mut cost = 0.0_f64;
+        let mut stop_reason: Option<String> = None;
         while let Some(ev) = rx.recv().await {
+            if let AgentEvent::TextDelta { ref text } = ev {
+                full_text.push_str(text);
+            }
+            if let AgentEvent::TurnComplete {
+                stop_reason: ref sr,
+                cost_usd,
+            } = ev
+            {
+                stop_reason = sr.clone();
+                cost = cost_usd;
+            }
             match output_format {
                 OutputFormat::StreamJson => {
-                    if !forward_subagent_text && matches!(ev, AgentEvent::ThinkingDelta { .. }) {
-                        continue;
-                    }
-                    if let Ok(line) = serde_json::to_string(&ev) {
+                    if let Some(obj) = format_stream_json_event(
+                        &ev,
+                        &stream_sid,
+                        &stream_model,
+                        &full_text,
+                        forward_subagent_text,
+                    ) && let Ok(line) = serde_json::to_string(&obj)
+                    {
                         println!("{line}");
                     }
                 }
@@ -773,17 +793,13 @@ async fn run_headless(
                     }
                     _ => {}
                 },
-                OutputFormat::Json => match ev {
-                    AgentEvent::TextDelta { text } => full_text.push_str(&text),
-                    AgentEvent::TurnComplete { cost_usd, .. } => cost = cost_usd,
-                    _ => {}
-                },
+                OutputFormat::Json => {}
             }
         }
         if output_format == OutputFormat::Text && !full_text.is_empty() {
             println!();
         }
-        (full_text, cost)
+        (full_text, cost, stop_reason)
     });
 
     let usage = run_agent_turn(
@@ -800,7 +816,8 @@ async fn run_headless(
     )
     .await?;
 
-    let (full_text, cost) = collector.await?;
+    let (full_text, cost, stop_reason) = collector.await?;
+    let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     if emit_prompt_suggestions
         && output_format == OutputFormat::StreamJson
         && let Some(suggestion) = kraut_core::suggest_next_prompt(&provider, &cfg, &full_text).await
@@ -820,19 +837,20 @@ async fn run_headless(
     };
 
     if output_format == OutputFormat::Json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "type": "result",
-                "session_id": session.session_id,
-                "provider": cfg.provider_id,
-                "model": cfg.model,
-                "result": full_text,
-                "structured_output": validated,
-                "usage": usage,
-                "total_cost_usd": cost,
-            }))?
+        let envelope = build_json_result_envelope(
+            &session.session_id,
+            &cfg.provider_id,
+            &cfg.model,
+            &full_text,
+            validated,
+            &usage,
+            cost,
+            duration_ms,
+            1,
+            stop_reason.as_deref(),
+            false,
         );
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
     }
     Ok(())
 }
@@ -877,10 +895,14 @@ async fn run_headless_stream_json_stdin(
             turn_cfg.effort = decision.effort;
         }
         let provider = registry.build_provider(&turn_cfg.provider_id, betas.clone())?;
+        let turn_started = std::time::Instant::now();
         let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
+        let stream_sid = session.session_id.clone();
+        let stream_model = turn_cfg.model.clone();
         let printer = tokio::spawn(async move {
             let mut text_buf = String::new();
             let mut cost = 0.0_f64;
+            let mut stop_reason: Option<String> = None;
             while let Some(ev) = rx.recv().await {
                 match &ev {
                     AgentEvent::TextDelta { text } => {
@@ -892,14 +914,22 @@ async fn run_headless_stream_json_stdin(
                             continue;
                         }
                     }
-                    AgentEvent::TurnComplete { cost_usd, .. } => cost = *cost_usd,
+                    AgentEvent::TurnComplete {
+                        stop_reason: sr,
+                        cost_usd,
+                    } => {
+                        stop_reason = sr.clone();
+                        cost = *cost_usd;
+                    }
                     AgentEvent::Error { message } if output_format != OutputFormat::StreamJson => {
                         eprintln!("error: {message}");
                     }
                     _ => {}
                 }
                 if output_format == OutputFormat::StreamJson
-                    && let Ok(j) = serde_json::to_string(&ev)
+                    && let Some(obj) =
+                        format_stream_json_event(&ev, &stream_sid, &stream_model, &text_buf, false)
+                    && let Ok(j) = serde_json::to_string(&obj)
                 {
                     println!("{j}");
                 }
@@ -907,7 +937,7 @@ async fn run_headless_stream_json_stdin(
             if output_format == OutputFormat::Text && !text_buf.is_empty() {
                 println!();
             }
-            (text_buf, cost)
+            (text_buf, cost, stop_reason)
         });
         let usage = run_agent_turn(
             &provider,
@@ -922,26 +952,28 @@ async fn run_headless_stream_json_stdin(
             None::<fn(_) -> oneshot::Receiver<_>>,
         )
         .await?;
-        let (text, cost) = printer.await?;
+        let (text, cost, stop_reason) = printer.await?;
+        let duration_ms = u64::try_from(turn_started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let validated = if let Some(schema) = json_schema {
             Some(compile_and_validate_json_schema(schema, &text).map_err(anyhow::Error::msg)?)
         } else {
             None
         };
         if output_format == OutputFormat::Json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "type": "result",
-                    "session_id": session.session_id,
-                    "provider": turn_cfg.provider_id,
-                    "model": turn_cfg.model,
-                    "result": text,
-                    "structured_output": validated,
-                    "usage": usage,
-                    "total_cost_usd": cost,
-                }))?
+            let envelope = build_json_result_envelope(
+                &session.session_id,
+                &turn_cfg.provider_id,
+                &turn_cfg.model,
+                &text,
+                validated,
+                &usage,
+                cost,
+                duration_ms,
+                1,
+                stop_reason.as_deref(),
+                false,
             );
+            println!("{}", serde_json::to_string_pretty(&envelope)?);
         }
     }
     Ok(())
@@ -1446,6 +1478,7 @@ async fn run_interactive_tui(
                         &session,
                         &checkpoints,
                         &usage_total,
+                        &initial_cmd_tx,
                         &ev_tx,
                     )
                     .await;
@@ -1696,6 +1729,7 @@ async fn handle_tui_slash(
     session: &Arc<Mutex<Arc<SessionStore>>>,
     checkpoints: &Arc<Mutex<CheckpointManager>>,
     usage_total: &Arc<Mutex<Usage>>,
+    cmd_tx: &mpsc::UnboundedSender<TuiCommand>,
     ev_tx: &mpsc::UnboundedSender<TuiEvent>,
 ) {
     let name = command.trim_start_matches('/').to_ascii_lowercase();
@@ -2416,15 +2450,723 @@ async fn handle_tui_slash(
         "fast" => {
             let mut c = cfg.lock().await;
             c.fast_mode = !c.fast_mode;
+            let enabled = c.fast_mode;
+            drop(c);
+            let _ = ev_tx.send(TuiEvent::SetFastMode(enabled));
             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
                 "Fast mode {}",
-                if c.fast_mode { "enabled" } else { "disabled" }
+                if enabled { "enabled" } else { "disabled" }
+            ))));
+        }
+        "desktop" | "app" => {
+            if cfg!(feature = "gui") {
+                match std::env::current_exe().and_then(|exe| {
+                    std::process::Command::new(exe)
+                        .arg("gui")
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                }) {
+                    Ok(_) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            "Launched Kraut Code GUI (`kraut gui`).".into(),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Failed to launch GUI: {e}"
+                        ))));
+                    }
+                }
+            } else {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "This CLI build does not include the static Azul GUI. Install `kraut-with-gui-*` from https://krautcode.app or run `kraut update`."
+                        .into(),
+                )));
+            }
+        }
+        "voice" => {
+            let gui_status = if cfg!(feature = "gui") {
+                (
+                    "Azul Speech engine",
+                    "available via static azul-dll (NativeFirst / Builtin Whisper)",
+                    ItemStatus::Ok,
+                )
+            } else {
+                (
+                    "Azul Speech engine",
+                    "install kraut-with-gui-* to enable built-in speech/dictation",
+                    ItemStatus::Warning,
+                )
+            };
+            let items = vec![
+                KeyValueItem::new(gui_status.0, gui_status.1).with_status(gui_status.2),
+                KeyValueItem::new(
+                    "Backend",
+                    "azul::unified::speech::{Speech, SpeechSession, SpeechPreference::NativeFirst}",
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Platform recognizers",
+                    "Apple Speech on macOS/iOS, Builtin Whisper fallback on Linux/Windows/Android",
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "GUI dictation",
+                    "Launch `/desktop` (`kraut gui`) for native mic permission + SpeechStream hook",
+                )
+                .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Voice & Dictation".into(),
+                subtitle: Some("Powered by Azul unified Speech API".into()),
+                items,
+            });
+        }
+        "remote-control" | "rc" | "mobile" | "ios" | "android" => {
+            let items = vec![
+                KeyValueItem::new(
+                    "Protocol",
+                    "Azlin Companion LAN + iroh pairing (azul/libs/review-link)",
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Transport",
+                    "IrohLink::bind local-network discovery (no relay binding by default)",
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Pairing state",
+                    "QR offer + OsEntropy identity key in ~/.azcompanion/companion.txt",
+                )
+                .with_status(ItemStatus::Warning),
+                KeyValueItem::new(
+                    "CLI subcommand",
+                    "Run `kraut remote-control` or see `docs/guide/` for planned Android APK pairing",
+                )
+                .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Remote Control / Mobile".into(),
+                subtitle: Some("Azlin Companion (iroh LAN) integration".into()),
+                items,
+            });
+        }
+        "plan" => {
+            permissions.lock().await.set_mode(PermissionMode::Plan);
+            let _ = ev_tx.send(TuiEvent::SetMode(PermissionModeView::Plan));
+            if args.trim().is_empty() {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "Switched to Plan mode (read-only planning; press Shift+Tab to cycle).".into(),
+                )));
+            } else {
+                let _ = cmd_tx.send(TuiCommand::SubmitPrompt(format!(
+                    "Create a clear, minimal implementation plan before editing files:\n\n{}",
+                    args.trim()
+                )));
+            }
+        }
+        "autocompact" => {
+            if args.trim().is_empty() {
+                let cur = cfg.lock().await.autocompact_tokens;
+                let desc = cur
+                    .map(|n| format!("{n} tokens"))
+                    .unwrap_or_else(|| "disabled".into());
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "Autocompact: {desc} — usage: /autocompact <auto|off|tokens>=100000>"
+                ))));
+            } else {
+                match parse_autocompact_window(args, 180_000) {
+                    Ok(window) => {
+                        cfg.lock().await.autocompact_tokens = window;
+                        let desc = window
+                            .map(|n| format!("{n} tokens"))
+                            .unwrap_or_else(|| "disabled".into());
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Autocompact set to {desc}."),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(e)));
+                    }
+                }
+            }
+        }
+        "focus" => {
+            let _ = ev_tx.send(TuiEvent::SetFocusMode(true));
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                "Focus mode enabled (toggle off inside /config).".into(),
+            )));
+        }
+        "tui" => {
+            let enabled = !args.trim().eq_ignore_ascii_case("compact")
+                && args.trim().eq_ignore_ascii_case("focus");
+            let _ = ev_tx.send(TuiEvent::SetFocusMode(enabled));
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                "TUI layout updated. Use /config or /focus to toggle compact header density."
+                    .into(),
+            )));
+        }
+        "scroll-speed" => {
+            if let Ok(speed) = args.trim().parse::<u16>() {
+                let clamped = speed.clamp(1, 10);
+                let _ = ev_tx.send(TuiEvent::SetScrollSpeed(clamped));
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "Scroll speed set to {clamped} line(s)/tick."
+                ))));
+            } else {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "Usage: /scroll-speed <1..10>".into(),
+                )));
+            }
+        }
+        "output-style" => {
+            let mut c = cfg.lock().await;
+            let next = match args.trim().to_ascii_lowercase().as_str() {
+                "default" => OutputStyle::Default,
+                "concise" => OutputStyle::Concise,
+                "explanatory" => OutputStyle::Explanatory,
+                "learning" => OutputStyle::Learning,
+                "" => match c.output_style {
+                    OutputStyle::Default => OutputStyle::Concise,
+                    OutputStyle::Concise => OutputStyle::Explanatory,
+                    OutputStyle::Explanatory => OutputStyle::Learning,
+                    OutputStyle::Learning => OutputStyle::Default,
+                },
+                other => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Unknown output style '{other}' (expected: default, concise, explanatory, learning)"
+                    ))));
+                    return;
+                }
+            };
+            c.output_style = next;
+            drop(c);
+            let view_style = match next {
+                OutputStyle::Default => ViewOutputStyle::Default,
+                OutputStyle::Concise => ViewOutputStyle::Concise,
+                OutputStyle::Explanatory => ViewOutputStyle::Explanatory,
+                OutputStyle::Learning => ViewOutputStyle::Learning,
+            };
+            let _ = ev_tx.send(TuiEvent::SetOutputStyle(view_style));
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Output style set to {next}."
+            ))));
+        }
+        "statusline" => {
+            let c = cfg.lock().await.clone();
+            let items = vec![
+                KeyValueItem::new("Model", format!("{}/{}", c.provider_id, c.model))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Effort", c.effort.to_string()).with_status(ItemStatus::Ok),
+                KeyValueItem::new("Output Style", c.output_style.to_string())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new("Fast Mode", c.fast_mode.to_string())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new("Brief Mode", c.brief.to_string()).with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Status Line".into(),
+                subtitle: Some("Customize via statusLine in settings.json".into()),
+                items,
+            });
+        }
+        "keybindings" => {
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::HelpModal {
+                tab: HelpTab::Keybindings,
+                scroll: 0,
+            }));
+        }
+        "auto-mode-setup" => {
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::PermissionsModal {
+                tab: 0,
+                selected: 0,
+                scroll: 0,
+            }));
+        }
+        "setup-bedrock" | "setup-vertex" => {
+            let is_bedrock = name == "setup-bedrock";
+            let items = if is_bedrock {
+                vec![
+                    KeyValueItem::new("Provider prefix", "bedrock:<model-id>")
+                        .with_status(ItemStatus::Info),
+                    KeyValueItem::new("Region env", "AWS_REGION / AWS_DEFAULT_REGION")
+                        .with_status(ItemStatus::Info),
+                    KeyValueItem::new("Auth env", "AWS_ACCESS_KEY_ID / AWS_PROFILE")
+                        .with_status(ItemStatus::Info),
+                    KeyValueItem::new("Inspect", "Run `kraut providers show bedrock`")
+                        .with_status(ItemStatus::Ok),
+                ]
+            } else {
+                vec![
+                    KeyValueItem::new("Provider prefix", "vertex:<model-id>")
+                        .with_status(ItemStatus::Info),
+                    KeyValueItem::new(
+                        "Project env",
+                        "CLOUD_ML_REGION / ANTHROPIC_VERTEX_PROJECT_ID",
+                    )
+                    .with_status(ItemStatus::Info),
+                    KeyValueItem::new("Auth", "Application Default Credentials (gcloud auth)")
+                        .with_status(ItemStatus::Info),
+                    KeyValueItem::new("Inspect", "Run `kraut providers show vertex`")
+                        .with_status(ItemStatus::Ok),
+                ]
+            };
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: if is_bedrock {
+                    "Amazon Bedrock Setup".into()
+                } else {
+                    "Google Vertex Setup".into()
+                },
+                subtitle: Some("Use /model to switch once credentials are configured".into()),
+                items,
+            });
+        }
+        "status" => {
+            let c = cfg.lock().await.clone();
+            let cur = session.lock().await.clone();
+            let total = usage_total.lock().await.clone();
+            let cost = total.estimated_cost_usd(&c.model);
+            let sha = kraut_core::program_sha384()
+                .map(|s| s.chars().take(16).collect::<String>())
+                .unwrap_or_else(|| "unavailable".into());
+            let items = vec![
+                KeyValueItem::new("Version", format!("v{}", env!("CARGO_PKG_VERSION")))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Binary SHA-384", format!("{sha}…")).with_status(ItemStatus::Ok),
+                KeyValueItem::new("Session ID", cur.session_id.clone())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new("Model", format!("{}/{}", c.provider_id, c.model))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Effort", c.effort.to_string()).with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Permission Mode",
+                    permissions.lock().await.mode().to_string(),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Working Dir", c.cwd.display().to_string())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Session Cost",
+                    format!(
+                        "${cost:.4} ({} in / {} out)",
+                        total.input_tokens, total.output_tokens
+                    ),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Keyring Keys", {
+                    let mut provs: Vec<String> = kraut_config::list_all_key_meta()
+                        .into_iter()
+                        .map(|k| k.provider)
+                        .collect();
+                    provs.sort();
+                    provs.dedup();
+                    if provs.is_empty() {
+                        "(none)".into()
+                    } else {
+                        provs.join(", ")
+                    }
+                })
+                .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Session Status".into(),
+                subtitle: Some("Live runtime & integrity snapshot".into()),
+                items,
+            });
+        }
+        "logout" => {
+            let target = args.trim();
+            if target.is_empty() {
+                let mut stored: Vec<String> = kraut_config::list_all_key_meta()
+                    .into_iter()
+                    .map(|k| k.provider)
+                    .collect();
+                stored.sort();
+                stored.dedup();
+                let msg = if stored.is_empty() {
+                    "No API keys are currently stored in the OS keyring.".to_string()
+                } else {
+                    format!(
+                        "Stored keyring providers: {} — usage: /logout <provider>",
+                        stored.join(", ")
+                    )
+                };
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(msg)));
+            } else {
+                match kraut_config::delete_api_key(target) {
+                    Ok(()) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Removed '{target}' API key from the OS keyring."),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Failed to remove '{target}' key: {e}"
+                        ))));
+                    }
+                }
+            }
+        }
+        "skills" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let mut items: Vec<KeyValueItem> = all_commands()
+                .iter()
+                .filter(|c| c.action == kraut_core::SlashAction::RunSkillPrompt)
+                .map(|c| {
+                    KeyValueItem::new(format!("/{}", c.name), c.description)
+                        .with_status(ItemStatus::Ok)
+                })
+                .collect();
+            for s in kraut_core::discover_external_skills(&cwd) {
+                items.push(
+                    KeyValueItem::new(format!("/{} (ext)", s.name), s.description)
+                        .with_status(ItemStatus::Info),
+                );
+            }
+            for p in loaded_plugins {
+                for s in &p.skills {
+                    items.push(
+                        KeyValueItem::new(format!("/{}:{}", p.name, s.name), s.description.clone())
+                            .with_status(ItemStatus::Info),
+                    );
+                }
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Skills".into(),
+                subtitle: Some("Built-in + OMP/Pi + plugin SKILL.md commands".into()),
+                items,
+            });
+        }
+        "reload-plugins" | "reload-skills" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let mut dirs = Vec::new();
+            let local_plugins = cwd.join(".claude").join("plugins");
+            if local_plugins.is_dir() {
+                dirs.push(local_plugins);
+            }
+            let (reloaded, warnings) = load_plugins(&dirs, strict_mcp);
+            let count = reloaded
+                .iter()
+                .map(|p| p.skills.len() + p.commands.len())
+                .sum::<usize>();
+            let items = build_slash_items(&reloaded, &cwd);
+            let _ = ev_tx.send(TuiEvent::SetSlashCommands(items));
+            let suffix = if warnings.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} warning(s))", warnings.len())
+            };
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Reloaded slash palette: {} plugin(s), {count} plugin skill/command item(s){suffix}.",
+                reloaded.len()
+            ))));
+        }
+        "tasks" | "bashes" => {
+            let records = BgManager::new().list();
+            let items: Vec<KeyValueItem> = if records.is_empty() {
+                vec![
+                    KeyValueItem::new(
+                        "No background agents",
+                        "Start one with `kraut --bg <prompt>`",
+                    )
+                    .with_status(ItemStatus::Info),
+                ]
+            } else {
+                records
+                    .into_iter()
+                    .map(|r| {
+                        let label = r.name.unwrap_or_else(|| r.id.chars().take(8).collect());
+                        let status = match r.status {
+                            kraut_core::bg::BgStatus::Running => ItemStatus::Ok,
+                            kraut_core::bg::BgStatus::Stopped => ItemStatus::Warning,
+                            kraut_core::bg::BgStatus::Exited => ItemStatus::Info,
+                        };
+                        KeyValueItem::new(
+                            label,
+                            format!("pid={} · {} · {}", r.pid, r.session_id, r.prompt),
+                        )
+                        .with_status(status)
+                    })
+                    .collect()
+            };
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Background Tasks".into(),
+                subtitle: Some("Manage with `kraut agents` / `kraut logs` / `kraut stop`".into()),
+                items,
+            });
+        }
+        "workflows" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let wf_dir = cwd.join(".github").join("workflows");
+            let mut items = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(&wf_dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e == "yml" || e == "yaml")
+                    {
+                        items.push(
+                            KeyValueItem::new(
+                                entry.file_name().to_string_lossy().to_string(),
+                                p.display().to_string(),
+                            )
+                            .with_status(ItemStatus::Ok),
+                        );
+                    }
+                }
+            }
+            if items.is_empty() {
+                items.push(
+                    KeyValueItem::new("No workflows found", "Looked in .github/workflows/")
+                        .with_status(ItemStatus::Info),
+                );
+            }
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Workflows".into(),
+                subtitle: Some("Repository workflow definitions".into()),
+                items,
+            });
+        }
+        "changelog" | "release-notes" => {
+            let items = vec![
+                KeyValueItem::new(
+                    format!("v{} (current)", env!("CARGO_PKG_VERSION")),
+                    "PQC azlin-crypto signing, SHA-384 verification, /about pixel art, /help Docs tab, Claude JSON/stream-json parity",
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Releases",
+                    "https://github.com/fschutt/kraut-code/releases",
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new("Check updates", "Run `/upgrade` or `kraut update --check`")
+                    .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Changelog".into(),
+                subtitle: Some("Kraut Code release highlights".into()),
+                items,
+            });
+        }
+        "insights" => {
+            let summary = kraut_core::UsageLog::new().summarize();
+            let top_provider = summary
+                .by_provider
+                .first()
+                .map(|p| format!("{} (${:.4})", p.provider, p.cost_usd))
+                .unwrap_or_else(|| "none".into());
+            let top_model = summary
+                .by_model
+                .first()
+                .map(|m| format!("{} (${:.4})", m.model, m.cost_usd))
+                .unwrap_or_else(|| "none".into());
+            let items = vec![
+                KeyValueItem::new("Total turns", summary.total_turns.to_string())
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Sessions tracked", summary.unique_sessions.to_string())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new("Today spend", format!("${:.4}", summary.today_cost_usd))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("7d spend", format!("${:.4}", summary.last_7d_cost_usd))
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Month spend",
+                    format!("${:.4}", summary.this_month_cost_usd),
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Top provider", top_provider).with_status(ItemStatus::Info),
+                KeyValueItem::new("Top model", top_model).with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Retro analysis",
+                    "Run `kraut usage --retro` for downgrade savings",
+                )
+                .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Insights".into(),
+                subtitle: Some("Local usage analytics from ~/.kraut/usage.jsonl".into()),
+                items,
+            });
+        }
+        "privacy-settings" => {
+            let sb = kraut_core::sandbox_status();
+            let items = vec![
+                KeyValueItem::new("Telemetry", "Disabled (100% local CLI)")
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Key storage", "OS keyring / Keychain (never logged)")
+                    .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Sandbox backend", sb.backend.label())
+                    .with_status(ItemStatus::Info),
+                KeyValueItem::new("Sandbox mode", sb.mode.as_str()).with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Session storage",
+                    "Local JSONL (~/.kraut/sessions & ~/.claude/projects)",
+                )
+                .with_status(ItemStatus::Info),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Privacy Settings".into(),
+                subtitle: Some("Local-first security & data posture".into()),
+                items,
+            });
+        }
+        "terminal-setup" => {
+            let term = std::env::var("TERM_PROGRAM")
+                .or_else(|_| std::env::var("TERM"))
+                .unwrap_or_else(|_| "unknown".into());
+            let items = vec![
+                KeyValueItem::new("Detected terminal", term).with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Text selection",
+                    "Mouse capture is disabled by default so native click-drag select works",
+                )
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new(
+                    "Truecolor",
+                    std::env::var("COLORTERM").unwrap_or_else(|_| "not set".into()),
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "Drag & drop",
+                    "Supported (paths are automatically unescaped)",
+                )
+                .with_status(ItemStatus::Ok),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "Terminal Setup".into(),
+                subtitle: Some("Selection, colors, and drag-and-drop diagnostics".into()),
+                items,
+            });
+        }
+        "chrome" => {
+            let cdp_url =
+                std::env::var("KRAUT_CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
+                provider: kraut_core::tools::current_search_provider(),
+                brave_key_status: "check /search".into(),
+                x402_enabled: false,
+                cdp_url,
+                selected: 2,
+            }));
+        }
+        "ide" => {
+            let items = vec![
+                KeyValueItem::new(
+                    "TERM_PROGRAM",
+                    std::env::var("TERM_PROGRAM").unwrap_or_else(|_| "unset".into()),
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new(
+                    "VSCODE_IPC_HOOK",
+                    if std::env::var_os("VSCODE_IPC_HOOK_CLI").is_some() {
+                        "detected"
+                    } else {
+                        "not detected"
+                    },
+                )
+                .with_status(ItemStatus::Info),
+                KeyValueItem::new("Desktop GUI", "Run `/desktop` (`kraut gui`) anytime")
+                    .with_status(ItemStatus::Ok),
+            ];
+            let _ = ev_tx.send(TuiEvent::OpenInspector {
+                title: "IDE Integration".into(),
+                subtitle: Some("Detected editor environment".into()),
+                items,
+            });
+        }
+        "upgrade" => {
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                "Checking GitHub Releases for updates…".into(),
+            )));
+            match kraut_core::check_latest_release(
+                kraut_core::UPDATE_DEFAULT_REPO,
+                env!("CARGO_PKG_VERSION"),
+                None,
+            )
+            .await
+            {
+                Ok(res) if !res.update_available => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Kraut Code is up to date (v{}).",
+                        res.current_version
+                    ))));
+                }
+                Ok(res) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Update available: v{} -> {}. Run `kraut update` to install & verify SHA-384.",
+                        res.current_version, res.latest_version
+                    ))));
+                }
+                Err(e) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Update check failed: {e}"
+                    ))));
+                }
+            }
+        }
+        "debug" => {
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Debug filter: {} (restart with `--debug [filter]` or `--debug-file <path>` for full trace logs).",
+                if args.trim().is_empty() {
+                    "default"
+                } else {
+                    args.trim()
+                }
+            ))));
+        }
+        "goal" => {
+            if args.trim().is_empty() {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "Usage: /goal <objective> — pins a goal prompt for the next turn.".into(),
+                )));
+            } else {
+                let _ = cmd_tx.send(TuiCommand::SubmitPrompt(format!(
+                    "Goal for this session — work steadily until complete and verified:\n\n{}",
+                    args.trim()
+                )));
+            }
+        }
+        "loop" | "proactive" => {
+            let mut c = cfg.lock().await;
+            c.proactivity = match c.proactivity {
+                ProactivityMode::Proactive => ProactivityMode::Default,
+                _ => ProactivityMode::Proactive,
+            };
+            let next = c.proactivity;
+            drop(c);
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Proactivity mode set to {next:?}."
+            ))));
+        }
+        "subtask" | "background" | "bg" => {
+            if args.trim().is_empty() {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    "Usage: /background <prompt> (or launch detached via `kraut --bg <prompt>`)."
+                        .into(),
+                )));
+            } else {
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                    "Tip: run `kraut --bg \"{}\"` for a detached worktree agent; running inline now.",
+                    args.trim()
+                ))));
+                let _ = cmd_tx.send(TuiCommand::SubmitPrompt(args.trim().to_string()));
+            }
+        }
+        "bug" | "share" | "feedback" => {
+            let sid = session.lock().await.session_id.clone();
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Report bugs or feedback at https://github.com/fschutt/kraut-code/issues (session: {sid})."
             ))));
         }
         _ => {
-            if let Some(def) = find_command(&name) {
+            if let Some(skill_prompt) = skill_prompt_for(&name, args) {
+                let _ = cmd_tx.send(TuiCommand::SubmitPrompt(skill_prompt));
+            } else if let Some(def) = find_command(&name) {
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                    "/{} ({}) — {}",
+                    "/{} ({}) — {} (not applicable in local CLI mode)",
                     def.name,
                     def.category.label(),
                     def.description

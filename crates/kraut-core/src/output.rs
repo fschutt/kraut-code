@@ -1,5 +1,186 @@
-use serde_json::{Deserializer, Value};
+use crate::types::{AgentEvent, Usage};
+use serde_json::{Deserializer, Value, json};
 use std::path::PathBuf;
+use uuid::Uuid;
+
+/// Builds a Claude Code 2.1.358-compatible JSON result envelope for `-p --output-format json`.
+///
+/// When `structured_output` is `Some(value)` (from `--json-schema`), `result` is normalized
+/// to the compact JSON string rather than raw markdown code fences.
+#[allow(clippy::too_many_arguments)]
+pub fn build_json_result_envelope(
+    session_id: &str,
+    provider: &str,
+    model: &str,
+    raw_result: &str,
+    structured_output: Option<Value>,
+    usage: &Usage,
+    total_cost_usd: f64,
+    duration_ms: u64,
+    num_turns: u64,
+    stop_reason: Option<&str>,
+    is_error: bool,
+) -> Value {
+    let result_text = match &structured_output {
+        Some(val) => serde_json::to_string(val).unwrap_or_else(|_| raw_result.to_string()),
+        None => raw_result.to_string(),
+    };
+    let subtype = if is_error { "error" } else { "success" };
+    let stop = stop_reason.unwrap_or(if is_error { "error" } else { "end_turn" });
+    let terminal_reason = if is_error { "error" } else { "completed" };
+    let model_usage = json!({
+        model: {
+            "inputTokens": usage.input_tokens,
+            "outputTokens": usage.output_tokens,
+            "cacheReadInputTokens": usage.cache_read_input_tokens,
+            "cacheCreationInputTokens": usage.cache_creation_input_tokens,
+            "costUSD": total_cost_usd,
+        }
+    });
+    json!({
+        "type": "result",
+        "subtype": subtype,
+        "is_error": is_error,
+        "duration_ms": duration_ms,
+        "duration_api_ms": duration_ms,
+        "num_turns": num_turns,
+        "result": result_text,
+        "structured_output": structured_output,
+        "stop_reason": stop,
+        "terminal_reason": terminal_reason,
+        "session_id": session_id,
+        "total_cost_usd": total_cost_usd,
+        "usage": {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cache_read_input_tokens": usage.cache_read_input_tokens,
+            "cache_creation_input_tokens": usage.cache_creation_input_tokens,
+        },
+        "modelUsage": model_usage,
+        "permission_denials": Vec::<Value>::new(),
+        "uuid": Uuid::new_v4().to_string(),
+        "provider": provider,
+        "model": model,
+    })
+}
+
+/// Maps an internal [`AgentEvent`] to a Claude Code 2.1.358-compatible NDJSON event object
+/// for `-p --output-format stream-json`.
+pub fn format_stream_json_event(
+    event: &AgentEvent,
+    session_id: &str,
+    model: &str,
+    accumulated_result: &str,
+    forward_thinking: bool,
+) -> Option<Value> {
+    match event {
+        AgentEvent::SessionStarted {
+            session_id: sid,
+            model: m,
+        } => Some(json!({
+            "type": "system",
+            "subtype": "init",
+            "session_id": sid,
+            "model": m,
+        })),
+        AgentEvent::TextDelta { text } => Some(json!({
+            "type": "assistant",
+            "session_id": session_id,
+            "message": {
+                "role": "assistant",
+                "model": model,
+                "content": [{ "type": "text", "text": text }],
+            },
+            "delta": text,
+        })),
+        AgentEvent::ThinkingDelta { text } => {
+            if !forward_thinking {
+                return None;
+            }
+            Some(json!({
+                "type": "assistant",
+                "session_id": session_id,
+                "message": {
+                    "role": "assistant",
+                    "model": model,
+                    "content": [{ "type": "thinking", "thinking": text }],
+                },
+                "delta": text,
+            }))
+        }
+        AgentEvent::ToolStarted { id, name, input } => Some(json!({
+            "type": "assistant",
+            "session_id": session_id,
+            "message": {
+                "role": "assistant",
+                "model": model,
+                "content": [{
+                    "type": "tool_use",
+                    "id": id,
+                    "name": name,
+                    "input": input,
+                }],
+            },
+        })),
+        AgentEvent::ToolFinished {
+            id,
+            name: _,
+            output,
+            is_error,
+            diff: _,
+        } => Some(json!({
+            "type": "user",
+            "session_id": session_id,
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": id,
+                    "content": output,
+                    "is_error": is_error,
+                }],
+            },
+        })),
+        AgentEvent::PermissionNeeded {
+            tool_use_id,
+            tool_name,
+            summary,
+        } => Some(json!({
+            "type": "system",
+            "subtype": "permission_needed",
+            "session_id": session_id,
+            "tool_use_id": tool_use_id,
+            "tool_name": tool_name,
+            "summary": summary,
+        })),
+        AgentEvent::UsageUpdated { .. } => None,
+        AgentEvent::TurnComplete {
+            stop_reason,
+            cost_usd,
+        } => Some(json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "session_id": session_id,
+            "stop_reason": stop_reason.as_deref().unwrap_or("end_turn"),
+            "total_cost_usd": cost_usd,
+            "result": accumulated_result,
+        })),
+        AgentEvent::Info { message } => Some(json!({
+            "type": "system",
+            "subtype": "status",
+            "session_id": session_id,
+            "message": message,
+        })),
+        AgentEvent::Error { message } => Some(json!({
+            "type": "result",
+            "subtype": "error",
+            "is_error": true,
+            "session_id": session_id,
+            "result": message,
+        })),
+    }
+}
 
 /// Compiles `schema_str` as a JSON Schema, extracts a JSON value from
 /// `candidate_text` (plain JSON, fenced ```json code block, or embedded JSON
@@ -318,5 +499,111 @@ mod tests {
         );
         assert_eq!(parse_stream_json_user_line("   "), None);
         assert_eq!(parse_stream_json_user_line("{bad json"), None);
+    }
+
+    #[test]
+    fn json_result_envelope_matches_claude_sdk_fields_and_strips_fences() {
+        let usage = Usage {
+            input_tokens: 10,
+            output_tokens: 5,
+            cache_read_input_tokens: 2,
+            cache_creation_input_tokens: 1,
+        };
+        let env = build_json_result_envelope(
+            "sess-1",
+            "anthropic",
+            "claude-haiku-4-5-20251001",
+            "```json\n{\"answer\": 4}\n```",
+            Some(json!({"answer": 4})),
+            &usage,
+            0.001,
+            420,
+            1,
+            Some("end_turn"),
+            false,
+        );
+        assert_eq!(env["type"], "result");
+        assert_eq!(env["subtype"], "success");
+        assert_eq!(env["is_error"], false);
+        assert_eq!(env["duration_ms"], 420);
+        assert_eq!(env["num_turns"], 1);
+        assert_eq!(env["result"], r#"{"answer":4}"#);
+        assert_eq!(env["structured_output"]["answer"], 4);
+        assert_eq!(env["stop_reason"], "end_turn");
+        assert_eq!(env["terminal_reason"], "completed");
+        assert_eq!(env["permission_denials"], json!([]));
+        assert!(env["uuid"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(
+            env["modelUsage"]["claude-haiku-4-5-20251001"]["inputTokens"],
+            10
+        );
+        assert_eq!(env["usage"]["cache_read_input_tokens"], 2);
+    }
+
+    #[test]
+    fn stream_json_event_maps_to_claude_ndjson_types() {
+        let init = format_stream_json_event(
+            &AgentEvent::SessionStarted {
+                session_id: "s1".into(),
+                model: "anthropic/claude-haiku-4-5-20251001".into(),
+            },
+            "s1",
+            "claude-haiku-4-5-20251001",
+            "",
+            false,
+        )
+        .expect("init event");
+        assert_eq!(init["type"], "system");
+        assert_eq!(init["subtype"], "init");
+
+        let delta = format_stream_json_event(
+            &AgentEvent::TextDelta { text: "hi".into() },
+            "s1",
+            "claude-haiku-4-5-20251001",
+            "hi",
+            false,
+        )
+        .expect("text delta");
+        assert_eq!(delta["type"], "assistant");
+        assert_eq!(delta["message"]["content"][0]["text"], "hi");
+
+        assert!(
+            format_stream_json_event(
+                &AgentEvent::ThinkingDelta { text: "hmm".into() },
+                "s1",
+                "claude-haiku-4-5-20251001",
+                "",
+                false,
+            )
+            .is_none()
+        );
+        assert!(
+            format_stream_json_event(
+                &AgentEvent::UsageUpdated {
+                    usage: Usage::default(),
+                    cost_usd: 0.0,
+                },
+                "s1",
+                "claude-haiku-4-5-20251001",
+                "",
+                false,
+            )
+            .is_none()
+        );
+
+        let done = format_stream_json_event(
+            &AgentEvent::TurnComplete {
+                stop_reason: Some("end_turn".into()),
+                cost_usd: 0.01,
+            },
+            "s1",
+            "claude-haiku-4-5-20251001",
+            "hi",
+            false,
+        )
+        .expect("turn complete");
+        assert_eq!(done["type"], "result");
+        assert_eq!(done["subtype"], "success");
+        assert_eq!(done["result"], "hi");
     }
 }

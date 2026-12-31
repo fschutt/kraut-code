@@ -1325,6 +1325,97 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     true
 }
 
+/// Returns the expanded prompt for built-in skill slash commands (matching Claude Code's
+/// skill-backed `/` commands such as `/code-review`, `/init`, `/security-review`, etc.).
+pub fn skill_prompt_for(command: &str, args: &str) -> Option<String> {
+    let name = command.trim_start_matches('/').to_ascii_lowercase();
+    let canonical = find_command(&name).map_or(name.as_str(), |d| d.name);
+    let base = match canonical {
+        "init" => {
+            "Inspect this repository and create or update CLAUDE.md (or AGENTS.md if already used) with concise build, test, lint, architecture, and convention instructions."
+        }
+        "code-review" => {
+            "Perform a thorough code review of the current git diff (or requested target). Focus on correctness bugs, edge cases, regressions, security issues, panics/unwraps, and unnecessary complexity. Cite exact files and line numbers."
+        }
+        "security-review" => {
+            "Perform a security review of the current changes or repository. Check auth/authorization, input validation, injection, secret exposure, unsafe code, supply-chain dependencies, and sandbox boundaries. Report concrete findings ranked by severity."
+        }
+        "simplify" => {
+            "Review the recently changed code for opportunities to simplify, remove duplication, tighten error handling, and improve clarity without changing behavior or scope."
+        }
+        "verify" => {
+            "Run the repository's formatting, lint, and test checks (or inspect CI status if local build is constrained), diagnose any failures, and report verified pass/fail results."
+        }
+        "run" => {
+            "Build, run, and verify the requested target or workflow in this repository, reporting exact commands and observed output."
+        }
+        "run-skill-generator" => {
+            "Design and scaffold a reusable SKILL.md skill file for the requested workflow under .kraut/skills/ (or .claude/skills/), following Claude Code / Kraut Code conventions."
+        }
+        "batch" => {
+            "Plan and execute the requested batch change across matching files in parallel where safe, verifying consistency and summarizing every changed file."
+        }
+        "deep-research" => {
+            "Conduct thorough multi-source research on the topic using repository files and web tools, cross-check key claims, and write a concise structured report with citations."
+        }
+        "claude-api" => {
+            "Help implement, debug, or review code using the Anthropic Claude API / Messages API (models, prompt caching, tool use, structured outputs, streaming, and error handling)."
+        }
+        "plugin-authoring" => {
+            "Scaffold or review a Kraut Code / Claude Code plugin (manifest, slash commands, SKILL.md skills, hooks, and MCP server configuration)."
+        }
+        "workflow-authoring" => {
+            "Author or review a multi-step workflow (GitHub Actions CI/release YAML or agent workflow definition), checking permissions, caching, secrets handling, and failure paths."
+        }
+        "dataviz" => {
+            "Analyze the provided data and produce a clear, accurate visualization (SVG/HTML chart, Mermaid diagram, or terminal-friendly summary) with labeled axes and key takeaways."
+        }
+        "design" => {
+            "Design a clean, cohesive UI/UX layout or visual specification for the requested feature, considering typography, hierarchy, contrast, keyboard navigation, and responsive sizes."
+        }
+        "design-sync" => {
+            "Audit UI implementation against the design spec/tokens (colors, spacing, typography, states) and propose or apply minimal fixes to eliminate drift."
+        }
+        "slides" => {
+            "Create a concise, well-structured slide deck outline (or HTML/Markdown presentation) tailored to the audience with clear narrative flow and speaker notes."
+        }
+        "whiteboard" => {
+            "Create a clear architectural diagram or whiteboard sketch using Mermaid or ASCII art showing components, data flow, boundaries, and open questions."
+        }
+        "artifacts" => {
+            "Create or update a clean standalone Markdown/HTML artifact summarizing the requested output with diagrams, tables, and actionable details."
+        }
+        "artifact-capabilities" => {
+            "Explain supported artifact formats (Markdown, Mermaid, HTML/SVG, interactive widgets) and recommend the best format for the user's goal."
+        }
+        "artifact-diagramming" => {
+            "Produce accurate, syntax-checked Mermaid diagrams (flowchart, sequence, state, class, ER, or XY chart) illustrating the requested system or flow."
+        }
+        "android-widget-builder" => {
+            "Design and implement an Android home-screen widget (Kotlin/AppWidgetProvider or Jetpack Glance) with responsive layout, states, and update scheduling."
+        }
+        "iphone-widget-builder" => {
+            "Design and implement an iOS home-screen widget (SwiftUI WidgetKit) with TimelineProvider, supported families, deep links, and placeholder states."
+        }
+        "team-onboarding" => {
+            "Generate a concise team onboarding guide for this repository covering setup, key directories, run/test commands, deployment workflow, and common gotchas."
+        }
+        "update-config" => {
+            "Inspect the current Kraut Code / Claude Code settings and propose or apply the requested configuration update cleanly without overwriting unrelated fields."
+        }
+        "fewer-permission-prompts" => {
+            "Analyze recent tool approvals/denials and suggest safe, tightly scoped allow-list permission rules for .claude/settings.local.json (avoiding overly broad wildcards)."
+        }
+        _ => return None,
+    };
+    let trimmed = args.trim();
+    if trimmed.is_empty() {
+        Some(base.to_string())
+    } else {
+        Some(format!("{base}\n\nTarget / instructions: {trimmed}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1430,5 +1521,23 @@ mod tests {
         // Fuzzy subsequence match works
         let fuzzy = complete_commands("crv", false);
         assert!(fuzzy.iter().any(|c| c.name == "code-review"));
+    }
+
+    #[test]
+    fn every_skill_prompt_command_has_expanded_prompt() {
+        for def in all_commands() {
+            if def.action == SlashAction::RunSkillPrompt {
+                let prompt = skill_prompt_for(def.name, "src/main.rs");
+                assert!(
+                    prompt
+                        .as_deref()
+                        .is_some_and(|p| p.contains("src/main.rs") && p.len() > 20),
+                    "missing skill prompt for /{}",
+                    def.name
+                );
+            }
+        }
+        assert!(skill_prompt_for("review", "HEAD~1").is_some());
+        assert!(skill_prompt_for("help", "").is_none());
     }
 }

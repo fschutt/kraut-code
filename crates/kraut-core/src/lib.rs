@@ -86,8 +86,8 @@ pub use modes::{
     permission_mode_glyph, permission_mode_label,
 };
 pub use output::{
-    compile_and_validate_json_schema, parse_autocompact_window, parse_file_specs,
-    parse_stream_json_user_line,
+    build_json_result_envelope, compile_and_validate_json_schema, format_stream_json_event,
+    parse_autocompact_window, parse_file_specs, parse_stream_json_user_line,
 };
 pub use permissions::{PermissionDecision, PermissionEngine};
 pub use plugins::{
@@ -123,7 +123,7 @@ pub use sessions_hub::{
 };
 pub use slash::{
     ModalKind, SlashAction, SlashCategory, SlashCommandDef, all_commands, complete_commands,
-    find_command, parse_slash_input,
+    find_command, parse_slash_input, skill_prompt_for,
 };
 pub use subagents::{CustomAgentDef, load_custom_agents, resolve_active_agent};
 pub use tag_parser::{
