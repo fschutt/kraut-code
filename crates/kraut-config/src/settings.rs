@@ -330,6 +330,8 @@ pub struct Settings {
     #[serde(default)]
     pub verbose: Option<bool>,
     #[serde(default)]
+    pub show_mascot: Option<bool>,
+    #[serde(default)]
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<SandboxSettings>,
@@ -797,5 +799,15 @@ mod tests {
         assert_eq!(merged.secrets_store.as_deref(), Some("azlin"));
         assert_eq!(merged.secrets_read_only, Some(true));
         assert_eq!(merged.cache_url.as_deref(), Some("https://cache.azlin.io"));
+    }
+
+    #[test]
+    fn show_mascot_defaults_to_none_and_deserializes_camel_case() {
+        let empty: Settings = serde_json::from_str("{}").expect("empty settings");
+        assert_eq!(empty.show_mascot, None);
+
+        let enabled: Settings =
+            serde_json::from_str(r#"{"showMascot": true}"#).expect("showMascot settings");
+        assert_eq!(enabled.show_mascot, Some(true));
     }
 }

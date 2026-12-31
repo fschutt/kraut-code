@@ -1066,6 +1066,7 @@ async fn run_interactive_tui(
     initial_state.mode = to_mode_view(mode);
     initial_state.session_id = session.session_id.clone();
     initial_state.config.fast_mode = agent_cfg.fast_mode;
+    initial_state.show_mascot = settings.show_mascot.unwrap_or(false);
     if show_sandbox_config {
         let mut policy = kraut_core::effective_policy(&agent_cfg.cwd);
         if let Some(ref sb) = settings.sandbox {
@@ -1158,6 +1159,9 @@ async fn run_interactive_tui(
     let turn_count = Arc::new(Mutex::new(0_u64));
     let last_overlay_files: Arc<std::sync::Mutex<Vec<String>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
+    let show_mascot = Arc::new(std::sync::atomic::AtomicBool::new(
+        initial_state.show_mascot,
+    ));
 
     let initial_cmd_tx = cmd_tx.clone();
     {
@@ -1586,15 +1590,27 @@ async fn run_interactive_tui(
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
                                 );
-                            } else {
+                            } else if !retry_target.trim().is_empty() {
                                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                     format!(
                                         "Cannot execute CI event '{retry_target}' directly as a local shell command. Run `/run <cmd>` to execute locally in the sandbox."
                                     ),
                                 )));
+                            } else {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    "Run `/run <cmd>` to execute locally or re-run `/ci <subcommand>` to retry."
+                                        .to_string(),
+                                )));
                             }
                         }
                         (kraut_core::AzciActionKind::NoRunners, 1) => {
+                            if retry_target.trim().is_empty() {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    "Configure a network via `/ci network create <name>` or `/run ci`, then re-run your `/ci` command."
+                                        .to_string(),
+                                )));
+                                continue;
+                            }
                             let mut probe_policy = policy.clone();
                             probe_policy.azci_network = None;
                             let mut options = match kraut_core::azci_bridge::detect_azci_network(
@@ -1790,6 +1806,7 @@ async fn run_interactive_tui(
                         &checkpoints,
                         &usage_total,
                         &last_overlay_files,
+                        &show_mascot,
                         &initial_cmd_tx,
                         &ev_tx,
                     )
@@ -1842,6 +1859,7 @@ async fn run_interactive_tui(
                     let pending_arc = Arc::clone(&pending_perms);
                     let usage_arc = Arc::clone(&usage_total);
                     let tc_arc = Arc::clone(&turn_count);
+                    let overlay_for_bridge = Arc::clone(&last_overlay_files);
                     let tx = ev_tx.clone();
                     let settings_clone = settings.clone();
 
@@ -1852,7 +1870,6 @@ async fn run_interactive_tui(
                         let provider_for_err = c.provider_id.clone();
                         let settings_for_err = settings_clone.clone();
                         let cwd_for_bridge = c.cwd.clone();
-                        let overlay_for_bridge = Arc::clone(&last_overlay_files);
                         let u_arc = Arc::clone(&usage_arc);
                         let t_arc = Arc::clone(&tc_arc);
                         let bridge = tokio::spawn(async move {
@@ -2153,16 +2170,41 @@ fn spawn_azci_run(
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
-    const MAX_CAPTURED_BYTES: usize = 64 * 1024;
     let args: Vec<String> = if network == "local (here)" {
         vec!["run".into(), "--node".into(), "here".into(), event.clone()]
     } else {
         vec!["run".into(), "-n".into(), network.clone(), event.clone()]
     };
-    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-        "[run] azci {} (network: {network})",
-        args.join(" ")
-    ))));
+    let label = format!("[run] azci {} (network: {network})", args.join(" "));
+    spawn_azci_args(
+        "run",
+        args,
+        label,
+        event,
+        true,
+        Some(network),
+        cwd,
+        policy,
+        last_overlay_files,
+        ev_tx,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_azci_args(
+    tag: &'static str,
+    args: Vec<String>,
+    label: String,
+    retry_target: String,
+    is_ci: bool,
+    network: Option<String>,
+    cwd: PathBuf,
+    policy: kraut_core::SandboxPolicy,
+    last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
+    ev_tx: mpsc::UnboundedSender<TuiEvent>,
+) {
+    const MAX_CAPTURED_BYTES: usize = 64 * 1024;
+    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(label)));
     let _ = ev_tx.send(TuiEvent::SetBusy(true));
     std::thread::spawn(move || {
         let mut captured = String::new();
@@ -2179,7 +2221,7 @@ fn spawn_azci_run(
                     action_prompt = kraut_core::classify_azci_error(&captured, &policy);
                 }
                 let mut summary = format!(
-                    "[run] engine=azci · exit={} · detected_needs={}",
+                    "[{tag}] engine=azci · exit={} · detected_needs={}",
                     outcome.exit_code,
                     outcome.detected_needs.len()
                 );
@@ -2192,7 +2234,7 @@ fn spawn_azci_run(
                 append_tail_bounded(&mut captured, &e, MAX_CAPTURED_BYTES);
                 action_prompt = kraut_core::classify_azci_error(&captured, &policy);
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
-                    "[run] azci failed: {e}"
+                    "[{tag}] azci failed: {e}"
                 ))));
             }
         }
@@ -2204,14 +2246,95 @@ fn spawn_azci_run(
                 url: prompt.url,
                 options: prompt.options,
                 selected: 0,
-                retry_target: event,
-                is_ci: true,
-                network: Some(network),
+                retry_target,
+                is_ci,
+                network,
             }));
         }
         send_access_needs_sync(&ev_tx, &cwd, &last_overlay_files, !has_action);
         let _ = ev_tx.send(TuiEvent::SetBusy(false));
     });
+}
+
+/// Tokenize a shell-like argument string respecting single quotes, double quotes,
+/// and POSIX backslash escapes without spawning a shell.
+fn split_shell_args(input: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut token_started = false;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = input.chars();
+
+    while let Some(ch) = chars.next() {
+        if in_single {
+            if ch == '\'' {
+                in_single = false;
+            } else {
+                current.push(ch);
+            }
+        } else if in_double {
+            match ch {
+                '"' => in_double = false,
+                '\\' => match chars.next() {
+                    Some(next) if matches!(next, '"' | '\\' | '$' | '`' | '\n') => {
+                        current.push(next);
+                    }
+                    Some(next) => {
+                        current.push('\\');
+                        current.push(next);
+                    }
+                    None => {
+                        return Err(
+                            "unterminated backslash escape inside double quotes".to_string()
+                        );
+                    }
+                },
+                other => current.push(other),
+            }
+        } else {
+            match ch {
+                c if c.is_whitespace() => {
+                    if token_started {
+                        args.push(std::mem::take(&mut current));
+                        token_started = false;
+                    }
+                }
+                '\'' => {
+                    in_single = true;
+                    token_started = true;
+                }
+                '"' => {
+                    in_double = true;
+                    token_started = true;
+                }
+                '\\' => match chars.next() {
+                    Some(next) => {
+                        current.push(next);
+                        token_started = true;
+                    }
+                    None => {
+                        return Err("trailing backslash escape in arguments".to_string());
+                    }
+                },
+                other => {
+                    current.push(other);
+                    token_started = true;
+                }
+            }
+        }
+    }
+
+    if in_single {
+        return Err("unterminated single quote in arguments".to_string());
+    }
+    if in_double {
+        return Err("unterminated double quote in arguments".to_string());
+    }
+    if token_started {
+        args.push(current);
+    }
+    Ok(args)
 }
 
 fn spawn_local_sandbox_run(
@@ -2336,6 +2459,7 @@ async fn handle_tui_slash(
     checkpoints: &Arc<Mutex<CheckpointManager>>,
     usage_total: &Arc<Mutex<Usage>>,
     last_overlay_files: &Arc<std::sync::Mutex<Vec<String>>>,
+    show_mascot: &Arc<std::sync::atomic::AtomicBool>,
     cmd_tx: &mpsc::UnboundedSender<TuiCommand>,
     ev_tx: &mpsc::UnboundedSender<TuiEvent>,
 ) {
@@ -2894,6 +3018,72 @@ async fn handle_tui_slash(
                     );
                 }
             }
+        }
+        "ci" => {
+            let trimmed = args.trim();
+            if trimmed.is_empty() {
+                let help_msg = concat!(
+                    "Usage: /ci <subcommand> [args...]  (built-in azci library; /ci help <cmd> for details)\n",
+                    "Setup:     install (--ssh|--lan|claude), help, gui, --version\n",
+                    "Run work:  run, status, wait, logs, artifacts, cancel, files, get, split\n",
+                    "CI files:  check, job, plan, inventory, advise, context-pack, export, explain, report, stats, metrics\n",
+                    "Machines:  network, join, leave, node (add|ls|update|discover|announce|requests|accept|refuse|ask), list, remove, uninstall, set, mesh, update, alert, forge\n",
+                    "Agents:    mcp, skill, watch, watch-github, hooks\n",
+                    "Storage:   cache, tool (tools), config, secret, credits, bench\n",
+                    "Advanced:  trace, regress, workaround (workarounds), native, kvm\n",
+                    "Tip: use `/run ci` or `/run <cmd>` for quick job runs with the network picker."
+                );
+                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                    help_msg.to_string(),
+                )));
+            } else {
+                match split_shell_args(trimmed) {
+                    Ok(parsed_args) if !parsed_args.is_empty() => {
+                        let cwd = cfg.lock().await.cwd.clone();
+                        let policy = kraut_core::effective_policy(&cwd);
+                        spawn_azci_args(
+                            "ci",
+                            parsed_args,
+                            format!("[ci] azci {trimmed}"),
+                            String::new(),
+                            false,
+                            None,
+                            cwd,
+                            policy,
+                            Arc::clone(last_overlay_files),
+                            ev_tx.clone(),
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "/ci: {err}"
+                        ))));
+                    }
+                }
+            }
+        }
+        "mascot" => {
+            let next = match args.trim().to_ascii_lowercase().as_str() {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                "" => !show_mascot.load(std::sync::atomic::Ordering::Relaxed),
+                other => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Usage: /mascot [on|off] (got '{other}')"
+                    ))));
+                    return;
+                }
+            };
+            show_mascot.store(next, std::sync::atomic::Ordering::Relaxed);
+            let _ = kraut_config::save_user_patch(&serde_json::json!({
+                "showMascot": next
+            }));
+            let _ = ev_tx.send(TuiEvent::SetShowMascot(next));
+            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                "Header mascot turned {} (saved).",
+                if next { "on" } else { "off" }
+            ))));
         }
         "login" => {
             let provider = cfg.lock().await.provider_id.clone();
@@ -4142,5 +4332,31 @@ fn parse_setting_sources(
             .split(',')
             .filter_map(|p| p.parse::<SettingSource>().ok())
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_shell_args;
+
+    #[test]
+    fn split_shell_args_handles_quotes_and_escapes() {
+        assert_eq!(
+            split_shell_args("run -- 'cargo test'").unwrap(),
+            vec!["run", "--", "cargo test"]
+        );
+        assert_eq!(
+            split_shell_args(r#"node add "me@host" --name my\ box "" ''"#).unwrap(),
+            vec!["node", "add", "me@host", "--name", "my box", "", ""]
+        );
+        assert_eq!(
+            split_shell_args(r#"run -- "say \"hi\" \\ \$x \n""#).unwrap(),
+            vec!["run", "--", r#"say "hi" \ $x \n"#]
+        );
+        assert_eq!(split_shell_args(r"'a\b'").unwrap(), vec![r"a\b"]);
+        assert!(split_shell_args("run 'unterminated").is_err());
+        assert!(split_shell_args(r#"run "unterminated"#).is_err());
+        assert!(split_shell_args(r"run trailing\").is_err());
+        assert!(split_shell_args(r#"run "trailing\"#).is_err());
     }
 }

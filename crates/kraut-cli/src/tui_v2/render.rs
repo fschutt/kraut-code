@@ -1,4 +1,4 @@
-use crate::tui_v2::modals::render_modal;
+use crate::tui_v2::modals::{render_modal, render_pixel_grid_rows};
 use crate::tui_v2::theme::Theme;
 use crate::tui_v2::view_model::{
     DiffLine, DiffLineKind, EffortLevelView, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT,
@@ -12,6 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
 const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const HEADER_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-12.grid");
 
 /// Top-level render entry point for the Kraut Code v2 TUI.
 pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
@@ -426,9 +427,8 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
 
 fn welcome_header_lines(state: &TuiState, theme: &Theme) -> Vec<Line<'static>> {
     let pcolor = theme.provider_color(&state.provider_name);
-    vec![
-        Line::from(vec![
-            Span::raw("  "),
+    let info_rows: Vec<Vec<Span<'static>>> = vec![
+        vec![
             Span::styled(
                 state.app_name.clone(),
                 Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
@@ -437,9 +437,8 @@ fn welcome_header_lines(state: &TuiState, theme: &Theme) -> Vec<Line<'static>> {
                 format!(" v{}", state.app_version),
                 Style::default().fg(theme.fg_muted),
             ),
-        ]),
-        Line::from(vec![
-            Span::raw("  "),
+        ],
+        vec![
             Span::styled(
                 state.model_name.clone(),
                 Style::default().fg(theme.fg_muted),
@@ -451,13 +450,48 @@ fn welcome_header_lines(state: &TuiState, theme: &Theme) -> Vec<Line<'static>> {
             ),
             Span::styled(" · ", Style::default().fg(theme.fg_dim)),
             Span::styled(state.provider_name.clone(), Style::default().fg(pcolor)),
-        ]),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled(state.cwd_display.clone(), Style::default().fg(theme.fg_dim)),
-        ]),
-        Line::from(""),
-    ]
+        ],
+        vec![Span::styled(
+            state.cwd_display.clone(),
+            Style::default().fg(theme.fg_dim),
+        )],
+    ];
+
+    if !state.show_mascot {
+        let mut lines: Vec<Line<'static>> = info_rows
+            .into_iter()
+            .map(|row| {
+                let mut spans = vec![Span::raw("  ")];
+                spans.extend(row);
+                Line::from(spans)
+            })
+            .collect();
+        lines.push(Line::from(""));
+        return lines;
+    }
+
+    let art_rows = render_pixel_grid_rows(HEADER_OURLADY_GRID, theme);
+    let art_width = art_rows.first().map(Vec::len).unwrap_or(0);
+    let info_offset = art_rows.len().saturating_sub(info_rows.len()) / 2;
+    let total_rows = art_rows.len().max(info_rows.len());
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(total_rows + 1);
+    for i in 0..total_rows {
+        let mut spans = vec![Span::raw("  ")];
+        if let Some(ar) = art_rows.get(i) {
+            spans.extend(ar.iter().cloned());
+        } else {
+            spans.push(Span::raw(" ".repeat(art_width)));
+        }
+        if let Some(info_idx) = i.checked_sub(info_offset)
+            && let Some(info) = info_rows.get(info_idx)
+        {
+            spans.push(Span::raw("  "));
+            spans.extend(info.iter().cloned());
+        }
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::from(""));
+    lines
 }
 
 fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {

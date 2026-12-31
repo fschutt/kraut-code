@@ -1326,6 +1326,7 @@ pub enum TuiEvent {
     SetMode(PermissionModeView),
     SetTheme(ThemeId),
     SetFocusMode(bool),
+    SetShowMascot(bool),
     SetFastMode(bool),
     SetScrollSpeed(u16),
     SetOutputStyle(OutputStyle),
@@ -1418,6 +1419,7 @@ pub struct TuiState {
     pub effort: EffortLevelView,
     pub mode: PermissionModeView,
     pub config: UiConfig,
+    pub show_mascot: bool,
 
     // Transcript & scroll
     pub entries: Vec<TranscriptEntry>,
@@ -1505,6 +1507,7 @@ impl TuiState {
                 },
                 ..UiConfig::default()
             },
+            show_mascot: false,
             entries: Vec::new(),
             scroll: 0,
             auto_scroll: true,
@@ -1767,6 +1770,7 @@ impl TuiState {
             TuiEvent::SetMode(mode) => self.mode = mode,
             TuiEvent::SetTheme(theme) => self.config.theme = theme,
             TuiEvent::SetFocusMode(enabled) => self.config.focus_mode = enabled,
+            TuiEvent::SetShowMascot(enabled) => self.show_mascot = enabled,
             TuiEvent::SetFastMode(enabled) => self.config.fast_mode = enabled,
             TuiEvent::SetScrollSpeed(speed) => self.config.scroll_speed = speed.clamp(1, 10),
             TuiEvent::SetOutputStyle(style) => self.config.output_style = style,

@@ -806,15 +806,18 @@ def page_shell(
     </div>
   </main>
 
-  <footer>
+  <footer role="contentinfo" class="docs-footer">
     <div class="container">
-      <span>Kraut Code · MIT License · Set in Calmet UI</span>
-      <span>
-        <a href="/docs/">Docs</a> ·
-        <a href="/features.html">Features</a> ·
-        <a href="/releases.html">Releases</a> ·
-        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
-      </span>
+      <nav class="footer-links" aria-label="Pages of the site">
+        <ul>
+          <li><a href="/">Overview</a></li>
+          <li><a href="/features.html">Features</a></li>
+          <li><a href="/docs/">Docs</a></li>
+          <li><a href="/releases.html">Releases</a></li>
+          <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
+          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
+        </ul>
+      </nav>
     </div>
   </footer>
   <script>{SPY_JS}{COPY_JS}</script>

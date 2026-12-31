@@ -337,6 +337,39 @@ fn header_is_clean_without_braille_mascot() {
 }
 
 #[test]
+fn mascot_header_is_opt_in_and_renders_side_by_side_when_enabled() {
+    let mut s = sample_state(false);
+    assert!(!s.show_mascot);
+    let default_screen = render_to_string(&mut s, 88, 28);
+    assert!(
+        !default_screen.chars().any(|c| matches!(c, '▀' | '▄' | '█')),
+        "expected no half-block mascot when show_mascot is false"
+    );
+
+    s.apply_event(TuiEvent::SetShowMascot(true));
+    assert!(s.show_mascot);
+    let backend = TestBackend::new(88, 28);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| render_app(f, &mut s)).unwrap();
+    let screen = buffer_to_string(&terminal);
+    assert!(screen.contains("Kraut Code v"));
+    assert!(screen.contains("Sonnet 4.6 with xhigh effort · Anthropic"));
+    assert!(screen.contains("~/Development/kraut-code"));
+    assert!(
+        screen.lines().any(|line| line.contains("Kraut Code v")
+            && line.chars().any(|c| matches!(c, '▀' | '▄' | '█'))),
+        "expected Our Lady half-block mascot side-by-side with Kraut Code header"
+    );
+
+    s.apply_event(TuiEvent::SetShowMascot(false));
+    let off_screen = render_to_string(&mut s, 88, 28);
+    assert!(
+        !off_screen.chars().any(|c| matches!(c, '▀' | '▄' | '█')),
+        "expected mascot removed after toggling off"
+    );
+}
+
+#[test]
 fn welcome_header_scrolls_away_during_active_coding() {
     let mut s = sample_state(false);
     for i in 0..30 {

@@ -1647,7 +1647,7 @@ fn marian_tone_color(level: u8, theme: &Theme) -> Option<ratatui::style::Color> 
 
 /// Renders a 4-shade editable pixel grid (`.`, `1`, `2`, `3`) as crisp truecolor
 /// Unicode half-blocks (`▀`, `▄`, `█`) — 2 vertical pixels per terminal row.
-fn render_pixel_grid_rows(grid: &str, theme: &Theme) -> Vec<Vec<Span<'static>>> {
+pub(crate) fn render_pixel_grid_rows(grid: &str, theme: &Theme) -> Vec<Vec<Span<'static>>> {
     let px_rows: Vec<Vec<u8>> = grid
         .lines()
         .map(|l| {

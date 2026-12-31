@@ -31,7 +31,7 @@ azlin-storage = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be074
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive", "env"] }
-crossterm = { version = "0.29", features = ["event-stream"] }
+crossterm = { version = "0.28", features = ["event-stream"] }
 dirs = "6.0"
 flate2 = "1"
 futures = "0.3"
@@ -56,7 +56,8 @@ uuid = { version = "1.16", features = ["v4", "serde"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
+panic = "abort"

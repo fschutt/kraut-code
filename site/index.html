@@ -34,7 +34,7 @@
             <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
           </div>
           <div class="install-box hero-cmd-secondary">
-            <code id="safe-cmd">kraut --safely-skip-permissions --model ant:opus</code>
+            <code id="safe-cmd">kraut --safely-skip-permissions --model hetzner:glm-5.3</code>
             <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('safe-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
           </div>
           <div class="hero-links">
@@ -101,15 +101,18 @@
     </section>
   </main>
 
-  <footer>
+  <footer role="contentinfo" class="docs-footer">
     <div class="container">
-      <span>Kraut Code · MIT License · Set in Calmet UI</span>
-      <span>
-        <a href="/features.html">Features</a> ·
-        <a href="/releases.html">Releases</a> ·
-        <a href="https://github.com/fschutt/kraut-code">GitHub</a> ·
-        <a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a>
-      </span>
+      <nav class="footer-links" aria-label="Pages of the site">
+        <ul>
+          <li><a href="/">Overview</a></li>
+          <li><a href="/features.html">Features</a></li>
+          <li><a href="/docs/">Docs</a></li>
+          <li><a href="/releases.html">Releases</a></li>
+          <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
+          <li><a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a></li>
+        </ul>
+      </nav>
     </div>
   </footer>
 </body>

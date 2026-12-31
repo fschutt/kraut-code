@@ -651,6 +651,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         false,
         SlashAction::LocalAction,
     ),
+    cmd(
+        "mascot",
+        &[],
+        SlashCategory::ConfigUi,
+        "Toggle the Our Lady pixel-art mascot next to the header (off by default)",
+        Some("[on|off]"),
+        false,
+        SlashAction::LocalAction,
+    ),
     // ── AccountInfo (19) ──────────────────────────────────────────────────────
     cmd(
         "login",
@@ -975,6 +984,17 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         SlashCategory::Skills,
         "Run a command in WASIX/OS sandbox overlay or dispatch an azci workflow",
         Some("<cmd> | ci | ci:push | <workflow.yml>"),
+        false,
+        SlashAction::LocalAction,
+    ),
+    cmd(
+        "ci",
+        &[],
+        SlashCategory::Skills,
+        "Run any azci CI/mesh command via the built-in azci library (add nodes, install azci, manage networks/secrets/caches, run jobs)",
+        Some(
+            "<subcommand> [args...] (run, status, check, node, network, install, stats, secret, cache, list, remove)",
+        ),
         false,
         SlashAction::LocalAction,
     ),
@@ -1423,17 +1443,17 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 6 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`) = 110 visible; 8 hidden; 118 total.
-        assert_eq!(visible, 110);
+        // 104 Claude Code visible + 8 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`, `mascot`, `ci`) = 112 visible; 8 hidden; 120 total.
+        assert_eq!(visible, 112);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 118);
+        assert_eq!(all.len(), 120);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
         assert_eq!(count_cat(SlashCategory::Session), 26);
-        assert_eq!(count_cat(SlashCategory::ConfigUi), 32);
+        assert_eq!(count_cat(SlashCategory::ConfigUi), 33);
         assert_eq!(count_cat(SlashCategory::AccountInfo), 21);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
-        assert_eq!(count_cat(SlashCategory::Skills), 22);
+        assert_eq!(count_cat(SlashCategory::Skills), 23);
         assert_eq!(count_cat(SlashCategory::Hidden), 8);
     }
 
@@ -1492,11 +1512,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 110);
+        assert_eq!(default_list.len(), 112);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 118);
+        assert_eq!(with_hidden.len(), 120);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);
