@@ -551,4 +551,157 @@ impl Theme {
             chart_free: Color::Rgb(7, 54, 66),
         }
     }
+
+    /// Returns a distinct, deterministic display color for a given provider ID/name,
+    /// adapted for light and 16-color ANSI themes.
+    pub fn provider_color(&self, provider: &str) -> Color {
+        let p = provider.trim().to_ascii_lowercase();
+        let is_ansi = self.id == ThemeId::Ansi;
+        let is_light = self.id == ThemeId::Light;
+
+        if p.contains("anthropic") || p == "ant" || p.contains("claude") {
+            if is_ansi {
+                Color::Yellow
+            } else if is_light {
+                Color::Rgb(190, 82, 34)
+            } else {
+                Color::Rgb(235, 130, 82)
+            }
+        } else if p.contains("openai") || p == "oai" || p.contains("codex") {
+            if is_ansi {
+                Color::Green
+            } else if is_light {
+                Color::Rgb(22, 134, 78)
+            } else {
+                Color::Rgb(92, 204, 146)
+            }
+        } else if p.contains("google")
+            || p.contains("gemini")
+            || p.contains("vertex")
+            || p.contains("antigravity")
+        {
+            if is_ansi {
+                Color::Blue
+            } else if is_light {
+                Color::Rgb(32, 98, 204)
+            } else {
+                Color::Rgb(96, 168, 252)
+            }
+        } else if p.contains("openrouter") || p == "or" {
+            if is_ansi {
+                Color::Magenta
+            } else if is_light {
+                Color::Rgb(108, 66, 194)
+            } else {
+                Color::Rgb(170, 142, 250)
+            }
+        } else if p.contains("groq") {
+            if is_ansi {
+                Color::LightRed
+            } else if is_light {
+                Color::Rgb(186, 102, 8)
+            } else {
+                Color::Rgb(245, 162, 36)
+            }
+        } else if p.contains("deepseek") {
+            if is_ansi {
+                Color::Cyan
+            } else if is_light {
+                Color::Rgb(12, 122, 168)
+            } else {
+                Color::Rgb(58, 192, 248)
+            }
+        } else if p.contains("venice") {
+            if is_ansi {
+                Color::LightMagenta
+            } else if is_light {
+                Color::Rgb(176, 46, 112)
+            } else {
+                Color::Rgb(244, 116, 182)
+            }
+        } else if p.contains("zai") || p.contains("glm") || p.contains("zhipu") {
+            if is_ansi {
+                Color::LightGreen
+            } else if is_light {
+                Color::Rgb(84, 138, 12)
+            } else {
+                Color::Rgb(164, 228, 62)
+            }
+        } else if p.contains("opencode") {
+            if is_ansi {
+                Color::Cyan
+            } else if is_light {
+                Color::Rgb(16, 128, 116)
+            } else {
+                Color::Rgb(46, 212, 192)
+            }
+        } else if p.contains("nvidia") {
+            if is_ansi {
+                Color::Green
+            } else if is_light {
+                Color::Rgb(74, 122, 0)
+            } else {
+                Color::Rgb(126, 198, 28)
+            }
+        } else if p.contains("github") || p.contains("copilot") {
+            if is_ansi {
+                Color::White
+            } else if is_light {
+                Color::Rgb(72, 88, 112)
+            } else {
+                Color::Rgb(176, 188, 210)
+            }
+        } else if p.contains("ollama")
+            || p.contains("hf")
+            || p.contains("local")
+            || p.contains("unsloth")
+            || p.contains("hetzner")
+        {
+            if is_ansi {
+                Color::Gray
+            } else if is_light {
+                Color::Rgb(132, 96, 56)
+            } else {
+                Color::Rgb(214, 182, 140)
+            }
+        } else {
+            // Deterministic hash fallback so any custom provider keeps a stable color.
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in p.bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+            if is_ansi {
+                const PALETTE: [Color; 6] = [
+                    Color::Cyan,
+                    Color::Yellow,
+                    Color::Green,
+                    Color::Magenta,
+                    Color::Blue,
+                    Color::LightRed,
+                ];
+                PALETTE[(h as usize) % PALETTE.len()]
+            } else if is_light {
+                const PALETTE: [Color; 6] = [
+                    Color::Rgb(24, 118, 148),
+                    Color::Rgb(166, 88, 32),
+                    Color::Rgb(42, 132, 74),
+                    Color::Rgb(124, 62, 168),
+                    Color::Rgb(36, 92, 186),
+                    Color::Rgb(176, 52, 78),
+                ];
+                PALETTE[(h as usize) % PALETTE.len()]
+            } else {
+                const PALETTE: [Color; 6] = [
+                    Color::Rgb(90, 200, 224),
+                    Color::Rgb(236, 152, 86),
+                    Color::Rgb(118, 210, 140),
+                    Color::Rgb(192, 138, 240),
+                    Color::Rgb(110, 168, 248),
+                    Color::Rgb(242, 118, 136),
+                ];
+                PALETTE[(h as usize) % PALETTE.len()]
+            }
+        }
+    }
 }

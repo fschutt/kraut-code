@@ -1013,11 +1013,25 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
             _ => {}
         },
-        ActiveModal::UsageModal => {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+        ActiveModal::UsageModal => match key.code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                state.usage_scroll = 0;
                 close = true;
             }
-        }
+            KeyCode::Up | KeyCode::Char('k') => {
+                state.usage_scroll = state.usage_scroll.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                state.usage_scroll = state.usage_scroll.saturating_add(1);
+            }
+            KeyCode::PageUp => {
+                state.usage_scroll = state.usage_scroll.saturating_sub(8);
+            }
+            KeyCode::PageDown => {
+                state.usage_scroll = state.usage_scroll.saturating_add(8);
+            }
+            _ => {}
+        },
         ActiveModal::ListInspectorModal {
             items,
             filter,

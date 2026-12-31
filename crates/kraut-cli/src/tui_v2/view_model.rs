@@ -801,6 +801,7 @@ pub enum TuiEvent {
     SetMode(PermissionModeView),
     SetTheme(ThemeId),
     SetUsage(UsageStats),
+    SetUsageSummary(kraut_core::UsageSummary),
     SetContextStats(Vec<ContextStatItem>),
     SetDiff {
         title: String,
@@ -891,6 +892,8 @@ pub struct TuiState {
     pub latest_diff_title: String,
     pub latest_diff: Vec<DiffLine>,
     pub usage: UsageStats,
+    pub usage_summary: kraut_core::UsageSummary,
+    pub usage_scroll: usize,
     pub cli_flags_help: Vec<KeyValueItem>,
     pub providers_help: Vec<KeyValueItem>,
 
@@ -951,6 +954,8 @@ impl TuiState {
             latest_diff_title: "Working Tree Diff".to_string(),
             latest_diff: Vec::new(),
             usage: UsageStats::default(),
+            usage_summary: kraut_core::UsageSummary::default(),
+            usage_scroll: 0,
             cli_flags_help: default_cli_flags_help(),
             providers_help: default_providers_help(),
             active_modal: None,
@@ -1178,6 +1183,7 @@ impl TuiState {
             TuiEvent::SetMode(mode) => self.mode = mode,
             TuiEvent::SetTheme(theme) => self.config.theme = theme,
             TuiEvent::SetUsage(usage) => self.usage = usage,
+            TuiEvent::SetUsageSummary(summary) => self.usage_summary = summary,
             TuiEvent::SetContextStats(stats) => self.context_stats = stats,
             TuiEvent::SetDiff { title, lines } => {
                 self.latest_diff_title = title;

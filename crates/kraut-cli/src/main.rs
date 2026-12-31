@@ -2232,63 +2232,8 @@ async fn handle_tui_slash(
         "usage" | "cost" | "stats" => {
             let log = kraut_core::UsageLog::new();
             let sum = log.summarize();
-            let mut items = vec![
-                KeyValueItem::new(
-                    "All-Time",
-                    format!(
-                        "{} turn(s), {} session(s), ${:.4}",
-                        sum.total_turns, sum.unique_sessions, sum.total_cost_usd
-                    ),
-                )
-                .with_status(ItemStatus::Ok),
-                KeyValueItem::new(
-                    "Today",
-                    format!("{} tokens, ${:.4}", sum.today_tokens, sum.today_cost_usd),
-                )
-                .with_status(ItemStatus::Ok),
-                KeyValueItem::new(
-                    "Last 7 Days",
-                    format!(
-                        "{} tokens, ${:.4}",
-                        sum.last_7d_tokens, sum.last_7d_cost_usd
-                    ),
-                )
-                .with_status(ItemStatus::Ok),
-                KeyValueItem::new(
-                    "This Month",
-                    format!(
-                        "{} tokens, ${:.4}",
-                        sum.this_month_tokens, sum.this_month_cost_usd
-                    ),
-                )
-                .with_status(ItemStatus::Ok),
-            ];
-            for p in &sum.by_provider {
-                items.push(
-                    KeyValueItem::new(
-                        format!("Provider: {}", p.provider),
-                        format!("{} turns · ${:.4}", p.turns, p.cost_usd),
-                    )
-                    .with_status(ItemStatus::Ok),
-                );
-            }
-            for m in &sum.by_model {
-                items.push(
-                    KeyValueItem::new(
-                        format!("Model: {}:{}", m.provider, m.model),
-                        format!(
-                            "in:{} out:{} · ${:.4}",
-                            m.input_tokens, m.output_tokens, m.cost_usd
-                        ),
-                    )
-                    .with_status(ItemStatus::Inactive),
-                );
-            }
-            let _ = ev_tx.send(TuiEvent::OpenInspector {
-                title: "Usage & Cost (Local Journal)".into(),
-                subtitle: Some(log.path().display().to_string()),
-                items,
-            });
+            let _ = ev_tx.send(TuiEvent::SetUsageSummary(sum));
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::UsageModal));
         }
         "doctor" | "checkup" => {
             let c = cfg.lock().await.clone();

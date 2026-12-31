@@ -685,3 +685,130 @@ fn btw_overlay_renders_markdown_without_raw_heading_hashes() {
     assert!(screen.contains("Seatbelt hides"));
     assert!(!screen.contains("## Summary"));
 }
+
+#[test]
+fn provider_colors_are_distinct_across_themes() {
+    use std::collections::HashSet;
+    for id in [ThemeId::Kraut, ThemeId::Light, ThemeId::Ansi] {
+        let t = id.palette();
+        let colors: HashSet<_> = [
+            "anthropic",
+            "openai",
+            "google",
+            "openrouter",
+            "groq",
+            "deepseek",
+        ]
+        .into_iter()
+        .map(|p| format!("{:?}", t.provider_color(p)))
+        .collect();
+        assert_eq!(
+            colors.len(),
+            6,
+            "expected distinct provider colors for {id}"
+        );
+    }
+    // Custom unknown providers remain deterministic.
+    let t = ThemeId::Kraut.palette();
+    assert_eq!(
+        t.provider_color("my-custom-vllm"),
+        t.provider_color("my-custom-vllm")
+    );
+}
+
+#[test]
+fn usage_modal_renders_provider_colors_bar_and_model_breakdown() {
+    use kraut_core::{ModelUsageTotals, UsageSummary};
+    let mut s = sample_state(false);
+    s.usage_summary = UsageSummary {
+        total_turns: 4,
+        unique_sessions: 2,
+        total_input_tokens: 1_000,
+        total_output_tokens: 500,
+        total_cost_usd: 1.00,
+        today_cost_usd: 1.00,
+        today_tokens: 1_500,
+        last_7d_cost_usd: 1.00,
+        last_7d_tokens: 1_500,
+        this_month_cost_usd: 1.00,
+        this_month_tokens: 1_500,
+        by_provider: vec![
+            ModelUsageTotals {
+                provider: "anthropic".into(),
+                turns: 3,
+                input_tokens: 750,
+                output_tokens: 350,
+                cost_usd: 0.75,
+                ..Default::default()
+            },
+            ModelUsageTotals {
+                provider: "openai".into(),
+                turns: 1,
+                input_tokens: 250,
+                output_tokens: 150,
+                cost_usd: 0.25,
+                ..Default::default()
+            },
+        ],
+        by_model: vec![
+            ModelUsageTotals {
+                provider: "anthropic".into(),
+                model: "claude-sonnet-4-6".into(),
+                turns: 3,
+                input_tokens: 750,
+                output_tokens: 350,
+                cost_usd: 0.75,
+                ..Default::default()
+            },
+            ModelUsageTotals {
+                provider: "openai".into(),
+                model: "gpt-5.4".into(),
+                turns: 1,
+                input_tokens: 250,
+                output_tokens: 150,
+                cost_usd: 0.25,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    s.active_modal = Some(ActiveModal::UsageModal);
+
+    let backend = TestBackend::new(100, 32);
+    let mut term = Terminal::new(backend).unwrap();
+    term.draw(|f| render_app(f, &mut s)).unwrap();
+    let buf = term.backend().buffer();
+
+    let theme = s.theme();
+    let ant_color = theme.provider_color("anthropic");
+    let oai_color = theme.provider_color("openai");
+    let mut saw_ant_bar = false;
+    let mut saw_oai_bar = false;
+    let mut text = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            if let Some(cell) = buf.cell((x, y)) {
+                let sym = cell.symbol();
+                if sym == "█" {
+                    if cell.fg == ant_color {
+                        saw_ant_bar = true;
+                    }
+                    if cell.fg == oai_color {
+                        saw_oai_bar = true;
+                    }
+                }
+                text.push_str(sym);
+            }
+        }
+        text.push('\n');
+    }
+
+    assert!(saw_ant_bar, "expected anthropic-colored bar segment");
+    assert!(saw_oai_bar, "expected openai-colored bar segment");
+    assert!(text.contains("By Provider"));
+    assert!(text.contains("By Model"));
+    assert!(text.contains("anthropic:claude-sonnet-4-6"));
+    assert!(text.contains("openai:gpt-5.4"));
+    assert!(text.contains("75.0%"));
+    assert!(text.contains("25.0%"));
+}

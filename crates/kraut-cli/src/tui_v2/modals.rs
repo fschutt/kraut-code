@@ -1205,83 +1205,306 @@ fn render_help_modal(
     frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
 }
 
-/// 11. UsageModal showing tokens, cache read/write, cost USD, turns, and session ID.
+/// 11. UsageModal showing current session usage, multi-period spend, color-coded
+///     provider cost share bar, and breakdowns by provider and model.
 fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
-    let rect = centered_modal_rect(area, 64, 68, 60, 17);
+    let rect = centered_modal_rect(area, 82, 92, 76, 26);
     frame.render_widget(Clear, rect);
-    let block = modal_block("Usage & Cost", "esc close", theme);
+    let block = modal_block("Usage & Cost", "↑↓ scroll · esc close", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
     let u = &state.usage;
+    let sum = &state.usage_summary;
     let w = inner.width as usize;
-    let lines = vec![
-        Line::from(""),
-        kv_line("Session ID", &state.session_id, 22, w, theme),
-        kv_line(
-            "Model",
-            &format!("{} ({})", state.model_name, state.provider_name),
-            22,
-            w,
-            theme,
-        ),
-        kv_line("Effort", state.effort.as_str(), 22, w, theme),
+    let active_pcolor = theme.provider_color(&state.provider_name);
+    let rule_line = || {
         Line::from(Span::styled(
             format!("  {}", "─".repeat(w.saturating_sub(4))),
             Style::default().fg(theme.rule),
-        )),
-        kv_line("Turns", &u.turn_count.to_string(), 22, w, theme),
-        kv_line("Input tokens", &format_tokens(u.input_tokens), 22, w, theme),
+        ))
+    };
+
+    let mut lines = vec![
+        Line::from(""),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                "Current Session",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  ·  {}", state.session_id),
+                Style::default().fg(theme.fg_dim),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                format!("  {:<20}", "Model"),
+                Style::default().fg(theme.fg_muted),
+            ),
+            Span::styled("● ", Style::default().fg(active_pcolor)),
+            Span::styled(
+                state.provider_name.as_str(),
+                Style::default()
+                    .fg(active_pcolor)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(":{}  ({})", state.model_name, state.effort.as_str()),
+                Style::default().fg(theme.fg),
+            ),
+        ]),
         kv_line(
-            "Output tokens",
-            &format_tokens(u.output_tokens),
-            22,
-            w,
-            theme,
-        ),
-        kv_line(
-            "Cache read tokens",
-            &format_tokens(u.cache_read_tokens),
-            22,
-            w,
-            theme,
-        ),
-        kv_line(
-            "Cache write tokens",
-            &format_tokens(u.cache_write_tokens),
-            22,
-            w,
-            theme,
-        ),
-        kv_line(
-            "Total tokens",
-            &format_tokens(u.total_tokens()),
-            22,
-            w,
-            theme,
-        ),
-        kv_line(
-            "Estimated cost",
-            &format!("${:.4} USD", u.cost_usd),
-            22,
-            w,
-            theme,
-        ),
-        kv_line(
-            "Context window",
+            "Turns / Tokens",
             &format!(
-                "{} / {} ({}%)",
+                "{} turn(s)  ·  {} (in {} · out {} · cache r/w {}/{})",
+                u.turn_count,
+                format_tokens(u.total_tokens()),
+                format_tokens(u.input_tokens),
+                format_tokens(u.output_tokens),
+                format_tokens(u.cache_read_tokens),
+                format_tokens(u.cache_write_tokens),
+            ),
+            20,
+            w,
+            theme,
+        ),
+        kv_line(
+            "Session Cost / Ctx",
+            &format!(
+                "${:.4} USD  ·  ctx {}/{} ({}%)",
+                u.cost_usd,
                 format_tokens(u.context_used),
                 format_tokens(u.context_limit),
                 u.context_percent()
             ),
-            22,
+            20,
             w,
             theme,
         ),
+        Line::from(""),
+        rule_line(),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                "Local Spend (All Providers)",
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
     ];
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    if sum.total_turns == 0 {
+        lines.push(Line::from(Span::styled(
+            "  No historical usage recorded in ~/.kraut/usage.jsonl yet.",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        let all_tokens = sum
+            .total_input_tokens
+            .saturating_add(sum.total_output_tokens)
+            .saturating_add(sum.total_cache_read_tokens)
+            .saturating_add(sum.total_cache_write_tokens);
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled("Today ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                format!("${:.4}", sum.today_cost_usd),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" ({})  ·  ", format_tokens(sum.today_tokens)),
+                Style::default().fg(theme.fg_dim),
+            ),
+            Span::styled("7d ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                format!("${:.4}", sum.last_7d_cost_usd),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" ({})  ·  ", format_tokens(sum.last_7d_tokens)),
+                Style::default().fg(theme.fg_dim),
+            ),
+            Span::styled("Month ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                format!("${:.4}", sum.this_month_cost_usd),
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled("All-time ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                format!("${:.4} USD", sum.total_cost_usd),
+                Style::default()
+                    .fg(theme.success)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(
+                    "  ·  {} tokens  ·  {} turns  ·  {} session(s)",
+                    format_tokens(all_tokens),
+                    sum.total_turns,
+                    sum.unique_sessions
+                ),
+                Style::default().fg(theme.fg_muted),
+            ),
+        ]));
+
+        // Proportional color-coded stacked provider share bar.
+        let bar_w = inner.width.saturating_sub(4).min(68) as usize;
+        if bar_w > 6 && !sum.by_provider.is_empty() {
+            lines.push(Line::from(""));
+            let mut bar_spans = vec![Span::raw("  ")];
+            let mut filled = 0usize;
+            for row in &sum.by_provider {
+                let ratio = if sum.total_cost_usd > 0.0 {
+                    row.cost_usd / sum.total_cost_usd
+                } else {
+                    row.turns as f64 / sum.total_turns.max(1) as f64
+                };
+                let seg =
+                    ((ratio * bar_w as f64).round() as usize).min(bar_w.saturating_sub(filled));
+                if seg > 0 {
+                    bar_spans.push(Span::styled(
+                        "█".repeat(seg),
+                        Style::default().fg(theme.provider_color(&row.provider)),
+                    ));
+                    filled += seg;
+                }
+            }
+            if filled < bar_w {
+                bar_spans.push(Span::styled(
+                    "░".repeat(bar_w - filled),
+                    Style::default().fg(theme.chart_free),
+                ));
+            }
+            lines.push(Line::from(bar_spans));
+        }
+
+        // By Provider table with distinct provider colors.
+        if !sum.by_provider.is_empty() {
+            lines.push(Line::from(""));
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    "By Provider",
+                    Style::default()
+                        .fg(theme.accent_secondary)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+            let pw = sum
+                .by_provider
+                .iter()
+                .map(|r| r.provider.len())
+                .max()
+                .unwrap_or(0)
+                .clamp(8, 18);
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "    {:<pw$}  {:>5}  {:>7}  {:>7}  {:>9}  {:>5}",
+                    "Provider", "Turns", "In", "Out", "Cost", "Share"
+                ),
+                Style::default().fg(theme.fg_dim),
+            )));
+            for row in &sum.by_provider {
+                let pcolor = theme.provider_color(&row.provider);
+                let pct = if sum.total_cost_usd > 0.0 {
+                    (row.cost_usd / sum.total_cost_usd) * 100.0
+                } else {
+                    (row.turns as f64 / sum.total_turns.max(1) as f64) * 100.0
+                };
+                let name: String = row.provider.chars().take(pw).collect();
+                lines.push(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("● ", Style::default().fg(pcolor)),
+                    Span::styled(
+                        format!("{name:<pw$}"),
+                        Style::default().fg(pcolor).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        format!(
+                            "  {:>5}  {:>7}  {:>7}  {:>9}  {:>4.1}%",
+                            row.turns,
+                            format_tokens(row.input_tokens),
+                            format_tokens(row.output_tokens),
+                            format!("${:.4}", row.cost_usd),
+                            pct
+                        ),
+                        Style::default().fg(theme.fg),
+                    ),
+                ]));
+            }
+        }
+
+        // By Model table tinted by each model's owning provider color.
+        if !sum.by_model.is_empty() {
+            lines.push(Line::from(""));
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    "By Model",
+                    Style::default()
+                        .fg(theme.accent_secondary)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+            let mw = w.saturating_sub(38).clamp(14, 30);
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "    {:<mw$}  {:>5}  {:>7}  {:>9}  {:>5}",
+                    "Model", "Turns", "Tokens", "Cost", "Share"
+                ),
+                Style::default().fg(theme.fg_dim),
+            )));
+            for row in &sum.by_model {
+                let pcolor = theme.provider_color(&row.provider);
+                let pct = if sum.total_cost_usd > 0.0 {
+                    (row.cost_usd / sum.total_cost_usd) * 100.0
+                } else {
+                    (row.turns as f64 / sum.total_turns.max(1) as f64) * 100.0
+                };
+                let full = format!("{}:{}", row.provider, row.model);
+                let label: String = if full.chars().count() > mw {
+                    let keep = mw.saturating_sub(1);
+                    format!("{}…", full.chars().take(keep).collect::<String>())
+                } else {
+                    full
+                };
+                let tokens = row
+                    .input_tokens
+                    .saturating_add(row.output_tokens)
+                    .saturating_add(row.cache_read_tokens)
+                    .saturating_add(row.cache_write_tokens);
+                lines.push(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("● ", Style::default().fg(pcolor)),
+                    Span::styled(format!("{label:<mw$}"), Style::default().fg(pcolor)),
+                    Span::styled(
+                        format!(
+                            "  {:>5}  {:>7}  {:>9}  {:>4.1}%",
+                            row.turns,
+                            format_tokens(tokens),
+                            format!("${:.4}", row.cost_usd),
+                            pct
+                        ),
+                        Style::default().fg(theme.fg),
+                    ),
+                ]));
+            }
+        }
+    }
+
+    let max_scroll = lines.len().saturating_sub(inner.height as usize);
+    let scroll = state.usage_scroll.min(max_scroll);
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
 }
 
 /// 12. Reusable ListInspectorModal for `/mcp`, `/hooks`, `/memory`, `/skills`,

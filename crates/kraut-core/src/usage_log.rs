@@ -182,7 +182,13 @@ impl UsageLog {
     /// Formats a clean plain-text usage summary suitable for CLI, slash commands, or inspectors.
     pub fn format_table(&self) -> String {
         let summary = self.summarize();
-        format_summary_table(&summary, self.path())
+        format_summary_table(&summary, self.path(), false)
+    }
+
+    /// Formats a usage summary with optional ANSI truecolor per-provider dots, labels, and share bar.
+    pub fn format_table_colored(&self, use_color: bool) -> String {
+        let summary = self.summarize();
+        format_summary_table(&summary, self.path(), use_color)
     }
 }
 
@@ -271,7 +277,78 @@ fn sort_totals_desc(rows: &mut [ModelUsageTotals]) {
     });
 }
 
-fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
+fn provider_ansi_rgb(provider: &str) -> (u8, u8, u8) {
+    let p = provider.trim().to_ascii_lowercase();
+    if p.contains("anthropic") || p == "ant" || p.contains("claude") {
+        (235, 130, 82)
+    } else if p.contains("openai") || p == "oai" || p.contains("codex") {
+        (92, 204, 146)
+    } else if p.contains("google")
+        || p.contains("gemini")
+        || p.contains("vertex")
+        || p.contains("antigravity")
+    {
+        (96, 168, 252)
+    } else if p.contains("openrouter") || p == "or" {
+        (170, 142, 250)
+    } else if p.contains("groq") {
+        (245, 162, 36)
+    } else if p.contains("deepseek") {
+        (58, 192, 248)
+    } else if p.contains("venice") {
+        (244, 116, 182)
+    } else if p.contains("zai") || p.contains("glm") || p.contains("zhipu") {
+        (164, 228, 62)
+    } else if p.contains("opencode") {
+        (46, 212, 192)
+    } else if p.contains("nvidia") {
+        (126, 198, 28)
+    } else if p.contains("github") || p.contains("copilot") {
+        (176, 188, 210)
+    } else if p.contains("ollama")
+        || p.contains("hf")
+        || p.contains("local")
+        || p.contains("unsloth")
+        || p.contains("hetzner")
+    {
+        (214, 182, 140)
+    } else {
+        const PALETTE: [(u8, u8, u8); 6] = [
+            (90, 200, 224),
+            (236, 152, 86),
+            (118, 210, 140),
+            (192, 138, 240),
+            (110, 168, 248),
+            (242, 118, 136),
+        ];
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in p.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        PALETTE[(h as usize) % PALETTE.len()]
+    }
+}
+
+fn ansi_fg(text: &str, rgb: (u8, u8, u8), use_color: bool) -> String {
+    if use_color {
+        format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+    } else {
+        text.to_string()
+    }
+}
+
+fn share_pct(row_cost: f64, row_turns: u64, total_cost: f64, total_turns: u64) -> f64 {
+    if total_cost > 0.0 {
+        (row_cost / total_cost) * 100.0
+    } else if total_turns > 0 {
+        (row_turns as f64 / total_turns as f64) * 100.0
+    } else {
+        0.0
+    }
+}
+
+fn format_summary_table(summary: &UsageSummary, path: &Path, use_color: bool) -> String {
     if summary.total_turns == 0 {
         return format!("No usage recorded yet.\nLog: {}\n", path.display());
     }
@@ -316,6 +393,32 @@ fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
     ));
 
     if !summary.by_provider.is_empty() {
+        let bar_w = 48usize;
+        let mut bar = String::new();
+        let mut filled = 0usize;
+        for row in &summary.by_provider {
+            let pct = share_pct(
+                row.cost_usd,
+                row.turns,
+                summary.total_cost_usd,
+                summary.total_turns,
+            );
+            let seg = ((pct / 100.0) * bar_w as f64)
+                .round()
+                .min((bar_w.saturating_sub(filled)) as f64) as usize;
+            if seg > 0 {
+                bar.push_str(&ansi_fg(
+                    &"█".repeat(seg),
+                    provider_ansi_rgb(&row.provider),
+                    use_color,
+                ));
+                filled += seg;
+            }
+        }
+        if filled < bar_w {
+            bar.push_str(&"░".repeat(bar_w - filled));
+        }
+
         let provider_w = summary
             .by_provider
             .iter()
@@ -323,22 +426,45 @@ fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
             .max()
             .unwrap_or(0)
             .max("Provider".len());
-        let width = provider_w + 2 + 7 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 11;
+        let prefix_w = if use_color { 2 } else { 0 };
+        let width = prefix_w + provider_w + 2 + 7 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 6;
         out.push_str("\nBy Provider\n");
+        out.push_str(&format!("  {bar}\n"));
         out.push_str(&format!(
-            "  {:<provider_w$}  {:>7} {:>11} {:>11} {:>11} {:>11}\n",
-            "Provider", "Turns", "Input", "Output", "Cache", "Cost"
+            "  {}{:<provider_w$}  {:>7} {:>11} {:>11} {:>11} {:>11} {:>6}\n",
+            " ".repeat(prefix_w),
+            "Provider",
+            "Turns",
+            "Input",
+            "Output",
+            "Cache",
+            "Cost",
+            "Share"
         ));
         out.push_str(&format!("  {}\n", "-".repeat(width)));
         for row in &summary.by_provider {
+            let rgb = provider_ansi_rgb(&row.provider);
+            let dot = if use_color {
+                format!("{} ", ansi_fg("●", rgb, true))
+            } else {
+                String::new()
+            };
+            let padded_name = format!("{:<provider_w$}", row.provider);
+            let pct = share_pct(
+                row.cost_usd,
+                row.turns,
+                summary.total_cost_usd,
+                summary.total_turns,
+            );
             out.push_str(&format!(
-                "  {:<provider_w$}  {:>7} {:>11} {:>11} {:>11} {:>11}\n",
-                row.provider,
+                "  {dot}{}  {:>7} {:>11} {:>11} {:>11} {:>11} {:>5.1}%\n",
+                ansi_fg(&padded_name, rgb, use_color),
                 format_count(row.turns),
                 format_count(row.input_tokens),
                 format_count(row.output_tokens),
                 format_count(row.cache_tokens()),
-                format!("${:.4}", row.cost_usd)
+                format!("${:.4}", row.cost_usd),
+                pct
             ));
         }
     }
@@ -358,23 +484,47 @@ fn format_summary_table(summary: &UsageSummary, path: &Path) -> String {
             .max()
             .unwrap_or(0)
             .max("Model".len());
-        let width = provider_w + 2 + model_w + 2 + 7 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 11;
+        let prefix_w = if use_color { 2 } else { 0 };
+        let width =
+            prefix_w + provider_w + 2 + model_w + 2 + 7 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 11 + 1 + 6;
         out.push_str("\nBy Model\n");
         out.push_str(&format!(
-            "  {:<provider_w$}  {:<model_w$}  {:>7} {:>11} {:>11} {:>11} {:>11}\n",
-            "Provider", "Model", "Turns", "Input", "Output", "Cache", "Cost"
+            "  {}{:<provider_w$}  {:<model_w$}  {:>7} {:>11} {:>11} {:>11} {:>11} {:>6}\n",
+            " ".repeat(prefix_w),
+            "Provider",
+            "Model",
+            "Turns",
+            "Input",
+            "Output",
+            "Cache",
+            "Cost",
+            "Share"
         ));
         out.push_str(&format!("  {}\n", "-".repeat(width)));
         for row in &summary.by_model {
+            let rgb = provider_ansi_rgb(&row.provider);
+            let dot = if use_color {
+                format!("{} ", ansi_fg("●", rgb, true))
+            } else {
+                String::new()
+            };
+            let padded_provider = format!("{:<provider_w$}", row.provider);
+            let pct = share_pct(
+                row.cost_usd,
+                row.turns,
+                summary.total_cost_usd,
+                summary.total_turns,
+            );
             out.push_str(&format!(
-                "  {:<provider_w$}  {:<model_w$}  {:>7} {:>11} {:>11} {:>11} {:>11}\n",
-                row.provider,
+                "  {dot}{}  {:<model_w$}  {:>7} {:>11} {:>11} {:>11} {:>11} {:>5.1}%\n",
+                ansi_fg(&padded_provider, rgb, use_color),
                 row.model,
                 format_count(row.turns),
                 format_count(row.input_tokens),
                 format_count(row.output_tokens),
                 format_count(row.cache_tokens()),
-                format!("${:.4}", row.cost_usd)
+                format!("${:.4}", row.cost_usd),
+                pct
             ));
         }
     }
@@ -998,5 +1148,39 @@ mod tests {
         let f = simple_finding.expect("expected cheaper model recommendation");
         assert!(f.savings_usd > 0.0);
         assert!(f.suggested_model.contains("haiku"));
+    }
+
+    #[test]
+    fn colored_usage_table_adds_ansi_bars_and_share_column() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 30, 12, 0, 0).unwrap();
+        let records = vec![
+            make_record(
+                now,
+                "s1",
+                "anthropic",
+                "claude-sonnet-4-6",
+                100,
+                50,
+                0,
+                0,
+                0.75,
+            ),
+            make_record(now, "s2", "openai", "gpt-5.4", 80, 40, 0, 0, 0.25),
+        ];
+        let summary = summarize_records(&records, now);
+        let path = Path::new("/tmp/usage.jsonl");
+
+        let plain = format_summary_table(&summary, path, false);
+        assert!(!plain.contains("\x1b["));
+        assert!(plain.contains("Share"));
+        assert!(plain.contains("75.0%"));
+        assert!(plain.contains("25.0%"));
+        assert!(plain.contains("By Model"));
+
+        let colored = format_summary_table(&summary, path, true);
+        assert!(colored.contains("\x1b[38;2;235;130;82m")); // anthropic terracotta
+        assert!(colored.contains("\x1b[38;2;92;204;146m")); // openai emerald
+        assert!(colored.contains('█'));
+        assert!(colored.contains('●'));
     }
 }

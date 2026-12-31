@@ -71,6 +71,9 @@ pub async fn handle_subcommand(
             max_sessions,
             json,
         } => {
+            use std::io::IsTerminal;
+            let use_color =
+                std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
             let log = kraut_core::UsageLog::new();
             if *retro {
                 let report = kraut_core::analyze_retro_sessions(*max_sessions);
@@ -85,13 +88,13 @@ pub async fn handle_subcommand(
                         }))?
                     );
                 } else {
-                    println!("{}", log.format_table());
+                    println!("{}", log.format_table_colored(use_color));
                     print!("{}", kraut_core::format_retro_report(&report));
                 }
             } else if *json {
                 println!("{}", serde_json::to_string_pretty(&log.summarize())?);
             } else {
-                print!("{}", log.format_table());
+                print!("{}", log.format_table_colored(use_color));
             }
             Ok(())
         }
