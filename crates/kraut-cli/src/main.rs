@@ -2544,7 +2544,7 @@ async fn handle_tui_slash(
                 .with_status(ItemStatus::Ok),
                 KeyValueItem::new(
                     "Transport",
-                    "Azlin Companion LAN + iroh pairing (no relay binding by default)",
+                    "azlin-review-link IrohLink::bind (azul iroh feature, relay off by default)",
                 )
                 .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Pairing state", offer_status).with_status(ItemStatus::Info),

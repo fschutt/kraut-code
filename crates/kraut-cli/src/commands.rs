@@ -418,28 +418,32 @@ pub async fn handle_subcommand(
                 .clone()
                 .or_else(|| std::env::var("HOSTNAME").ok())
                 .unwrap_or_else(|| "Kraut Desktop".to_string());
-            let host_id = uuid::Uuid::new_v4().simple().to_string();
-            let offer = kraut_core::PairingOffer::generate(&host_name, &host_id)
+            let placeholder_ticket = uuid::Uuid::new_v4().simple().to_string();
+            let offer = kraut_core::generate_pairing_offer(&placeholder_ticket)
                 .map_err(anyhow::Error::msg)?;
             let state_path = kraut_core::companion_state_path();
             kraut_core::save_pairing_offer(&offer, &state_path).map_err(anyhow::Error::msg)?;
-            let sas = offer
-                .confirmation_code("pending-phone")
-                .map_err(anyhow::Error::msg)?;
-            println!("Kraut Remote Control (Azlin Companion / iroh LAN protocol)");
+            let sas = kraut_core::format_code(kraut_core::confirmation_code(
+                &offer.secret,
+                &placeholder_ticket,
+                "pending-phone",
+            ));
+            println!("Kraut Remote Control (reusing azlin-review-link / iroh LAN)");
             println!("  ALPN:       {}", kraut_core::COMPANION_ALPN);
-            println!("  Host name:  {}", offer.host_name);
-            println!("  Host ID:    {}", offer.host_id);
+            println!("  Host name:  {host_name}");
             println!("  SAS code:   {sas}");
-            println!("  Pair URI:   {}", offer.to_uri());
+            println!("  Offer:      {}", offer.to_text());
             println!("  Saved to:   {}", state_path.display());
             println!();
             println!(
-                "Protocol matches azul/libs/review-link (magic 0x{:02X}, v{}, extension tags 27..=34).",
+                "Reuses azlin-review-link pairing ({}, magic 0x{:02X}, v{}, extension tags 27..=34).",
+                kraut_core::OFFER_PREFIX,
                 kraut_core::COMPANION_MAGIC,
                 kraut_core::COMPANION_WIRE_VERSION
             );
-            println!("No relay is bound by default (local-network desk pairing only).");
+            println!(
+                "For a live dialing iroh ticket, open `kraut gui` and click Pair Mobile (LAN)."
+            );
             Ok(())
         }
         Commands::Daemon { command, .. } => {

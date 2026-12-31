@@ -17,8 +17,10 @@ path = "src/main.rs"
 
 [dependencies]
 # Static link to fschutt/azul pinned to origin/master (87d202ab54).
-# Minimal features: no GPU extras, no audio/video/pdf/db/http/svg/xml/icu/fluent/a11y/logging.
-azul = { git = "https://github.com/fschutt/azul", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", package = "azul-dll", default-features = false, features = ["link-static"] }
+# Enables link-static (CPU rendering + native Speech API) and iroh (local-LAN companion pairing).
+azul = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", package = "azul-dll", default-features = false, features = ["link-static", "iroh"] }
+# Reuse azlin-review-link directly (wire header, pairing, OsEntropy, IrohLink) instead of copying it.
+azlin-review-link = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false, features = ["azul"] }
 chrono = { version = "0.4", features = ["serde"] }
 kraut-config = { path = "../kraut-config" }
 kraut-core = { path = "../kraut-core" }

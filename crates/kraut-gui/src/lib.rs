@@ -21,11 +21,14 @@ use azul::{
     task::{Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender, ThreadWriteBackMsg},
     window::HwAcceleration,
 };
+use azul_review_link::iroh_link::{IrohLink, IrohOptions};
+use azul_review_link::link::Link;
 use chrono::Utc;
 use kraut_core::{
     DetectedGitHost, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
-    backup_sessions_to_git, compute_disk_overview, default_archive_dir, detect_git_hosts,
-    format_bytes, read_session_preview, scan_all_sessions,
+    backup_sessions_to_git, companion_state_path, compute_disk_overview, default_archive_dir,
+    detect_git_hosts, format_bytes, generate_pairing_offer, read_session_preview,
+    save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -74,6 +77,8 @@ struct AppState {
     popup_url: Option<String>,
     voice_listening: bool,
     voice_transcript: String,
+    iroh_link: Option<IrohLink>,
+    pairing_offer_text: Option<String>,
 }
 
 impl AppState {
@@ -109,6 +114,8 @@ impl AppState {
             popup_url: None,
             voice_listening: false,
             voice_transcript: String::new(),
+            iroh_link: None,
+            pairing_offer_text: None,
         }
     }
 
@@ -256,6 +263,44 @@ extern "C" fn on_start_voice_dictation(mut data: RefAny, mut info: CallbackInfo)
         Thread::create(RefAny::new(request), data, voice_listen_worker),
     );
     Update::RefreshDom
+}
+
+extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        if d.iroh_link.is_none() {
+            match IrohLink::bind(&IrohOptions::default()) {
+                Ok(link) => {
+                    let ticket = link.ticket();
+                    let local_id = link.local_id();
+                    match generate_pairing_offer(ticket) {
+                        Ok(offer) => {
+                            let text = offer.to_text();
+                            let _ = save_pairing_offer(&offer, &companion_state_path());
+                            let short_id: String = local_id.chars().take(12).collect();
+                            d.status_message = format!(
+                                "iRoh LAN bound ({short_id}…) · pairing offer saved ({})",
+                                companion_state_path().display()
+                            );
+                            d.pairing_offer_text = Some(text);
+                            d.iroh_link = Some(link);
+                        }
+                        Err(e) => {
+                            d.status_message = format!("Pairing offer failed: {e}");
+                            d.iroh_link = Some(link);
+                        }
+                    }
+                }
+                Err(e) => {
+                    d.status_message = format!("iRoh LAN bind failed: {e}");
+                }
+            }
+        } else if let Some(ref link) = d.iroh_link {
+            let short_id: String = link.local_id().chars().take(12).collect();
+            d.status_message = format!("iRoh LAN already active ({short_id}…, relay off).");
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
 }
 
 extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -637,6 +682,25 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         on_start_voice_dictation,
     ));
     actions.add_child(action_btn(
+        if state.iroh_link.is_some() {
+            "LAN Active"
+        } else {
+            "Pair Mobile (LAN)"
+        },
+        if state.iroh_link.is_some() {
+            "#1f4d35"
+        } else {
+            "#223447"
+        },
+        if state.iroh_link.is_some() {
+            "#b9ffd7"
+        } else {
+            "#c5e1ff"
+        },
+        data_handle.clone(),
+        on_pair_mobile_lan,
+    ));
+    actions.add_child(action_btn(
         "Web Search",
         "#1f3e4a",
         "#c8f0ff",
@@ -743,6 +807,12 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             Dom::create_p_with_text(format!("🎙 Dictated: {}", state.voice_transcript).as_str());
         vt.set_css("font-size: 11px; color: #f0d39e; margin: 4px 0 0 0;");
         overview_bar.add_child(vt);
+    }
+    if let Some(ref offer) = state.pairing_offer_text {
+        let preview: String = offer.chars().take(72).collect();
+        let mut po = Dom::create_p_with_text(format!("📡 LAN Offer (azrv2): {preview}…").as_str());
+        po.set_css("font-size: 11px; color: #9ad1ff; margin: 4px 0 0 0; font-family: monospace;");
+        overview_bar.add_child(po);
     }
     main_pane.add_child(overview_bar);
 

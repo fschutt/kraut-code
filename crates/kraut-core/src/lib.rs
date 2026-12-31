@@ -112,9 +112,11 @@ pub use providers::{
     StreamResponse,
 };
 pub use remote_control::{
-    ALPN as COMPANION_ALPN, CompanionFrame, FrameError, MAGIC as COMPANION_MAGIC, PairingOffer,
-    RemoteSessionSummary, WIRE_VERSION as COMPANION_WIRE_VERSION, companion_state_path,
-    decode_frame, encode_frame, save_pairing_offer, tag as companion_tag,
+    ALPN as COMPANION_ALPN, CompanionFrame, DecodeError, MAGIC as COMPANION_MAGIC, OFFER_PREFIX,
+    OsEntropy, PairingOffer, RemoteSessionSummary, WIRE_VERSION as COMPANION_WIRE_VERSION,
+    companion_state_path, confirmation_code, decode_frame, encode_frame, format_code,
+    generate_pairing_offer, proof as pairing_proof, save_pairing_offer, tag as companion_tag,
+    verify_proof as verify_pairing_proof,
 };
 pub use sandbox::{
     SandboxBackend, SandboxMode, SandboxStatus, build_sandboxed_shell, build_seatbelt_profile,

@@ -1,12 +1,12 @@
-# Android Companion APK (Azlin Companion / `iroh` LAN)
+# Android Companion APK (reusing `azlin-review-link` + `iroh`)
 
-Kraut Code's remote-control protocol (`crates/kraut-core/src/remote_control.rs`) shares the exact binary wire header, caps, and local-network-only posture of `../azul/libs/review-link` and `../azul/apps/companion`.
+Kraut Code directly depends on `azlin-review-link` (`../azul/libs/review-link`) and enables the `iroh` + `link-static` Cargo features on `azul-dll` inside `crates/kraut-gui/Cargo.toml`:
+- `azlin-review-link` (`default-features = false` in `kraut-core`, `features = ["azul"]` in `kraut-gui`)
+- `azul-dll` (`features = ["link-static", "iroh"]` in `kraut-gui`)
 
-## Wire Protocol Compatibility
-- Magic byte: `0xA7`, Wire version: `1`
-- ALPN: `kraut/companion/1` (local LAN discovery via `IrohLink::bind`, **no relay binding by default**)
-- Reserved tags `1..=26`: `azlin-review-link` (AzReview viewport, pen, files, quick buttons)
-- Kraut extension tags `27..=34`:
+## Shared Wire & Pairing (Zero Copied Code)
+- Frame constants, pairing offers (`azrv2:...`), OS entropy (`OsEntropy`), HMAC-SHA256 proofs (`proof` / `verify_proof`), 6-digit SAS codes (`confirmation_code` / `format_code`), and `FileStore` come directly from `azlin-review-link`.
+- Kraut Code adds only its session/prompt/approval extension frames on reserved tags `27..=34` in `crates/kraut-core/src/remote_control.rs`:
   - `27`: `LIST_SESSIONS` (phone → desktop)
   - `28`: `SESSION_LIST` (desktop → phone)
   - `29`: `SUBMIT_PROMPT` (phone → desktop)
@@ -17,10 +17,8 @@ Kraut Code's remote-control protocol (`crates/kraut-core/src/remote_control.rs`)
   - `34`: `VOICE_TEXT` (phone → desktop, fed by Azul `Speech::listen_blocking`)
 
 ## Pairing from Desktop
-```sh
-kraut remote-control --name "Work Laptop"
-```
-This generates a fresh 256-bit OS-CSPRNG pairing offer (`kraut-pair://v1/...`), saves it to `~/.kraut/companion.json`, and prints the 6-digit SAS verification code (`HMAC-SHA256`) used during phone handshake.
+- **GUI (live iroh ticket)**: launch `kraut gui` and click **Pair Mobile (LAN)** — calls `IrohLink::bind(&IrohOptions::default())` (relay OFF, local-network mDNS/Bonjour discovery ON) and saves the `azrv2:...` offer to `~/.kraut/companion-offer.txt`.
+- **CLI**: `kraut remote-control --name "Work Laptop"` generates and saves an `azrv2:...` pairing offer and prints the formatted `XXX XXX` SAS code.
 
 ## Reusing `../azul/apps/companion` for an Android APK
 Mirror the `azlin-companion` crate layout (`../azul/apps/companion/Cargo.toml` + `src/lib.rs`):
