@@ -202,8 +202,14 @@ pub(crate) fn normalize_dropped_path(raw: &str) -> Option<String> {
         trimmed
     };
     let candidate = if let Some(rest) = unquoted.strip_prefix("file://") {
-        rest.replace("%20", " ")
-    } else {
+        let decoded = rest.replace("%20", " ");
+        // Handle Windows file:///C:/... URIs by stripping the leading slash before drive letter.
+        if cfg!(windows) && decoded.starts_with('/') && decoded.as_bytes().get(2) == Some(&b':') {
+            decoded[1..].to_string()
+        } else {
+            decoded
+        }
+    } else if cfg!(unix) {
         // Unescape shell-escaped spaces/specials emitted by macOS Terminal / iTerm2 / GNOME Terminal.
         let mut buf = String::with_capacity(unquoted.len());
         let mut chars = unquoted.chars();
@@ -217,6 +223,9 @@ pub(crate) fn normalize_dropped_path(raw: &str) -> Option<String> {
             }
         }
         buf
+    } else {
+        // On Windows, backslashes are path separators — do not unescape them.
+        unquoted.to_string()
     };
     let p = std::path::Path::new(&candidate);
     (p.is_absolute() && p.exists()).then_some(candidate)

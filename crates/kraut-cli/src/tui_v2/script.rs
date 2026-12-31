@@ -22,6 +22,7 @@ use std::path::Path;
 pub struct ScriptOutput {
     pub snapshots_written: Vec<String>,
     pub last_text: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub last_svg: String,
 }
 

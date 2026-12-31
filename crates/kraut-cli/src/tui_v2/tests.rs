@@ -634,25 +634,38 @@ fn drag_and_drop_file_paths_unescape_and_attach_cleanly() {
     let file = dir.join("my notes.md");
     std::fs::write(&file, "# Hello\n").unwrap();
 
-    let escaped = file.display().to_string().replace(' ', "\\ ");
-    assert_eq!(
-        crate::tui_v2::normalize_dropped_path(&escaped).as_deref(),
-        Some(file.to_string_lossy().as_ref())
-    );
     let quoted = format!("'{}'", file.display());
     assert_eq!(
         crate::tui_v2::normalize_dropped_path(&quoted).as_deref(),
         Some(file.to_string_lossy().as_ref())
     );
-    let uri = format!("file://{}", file.display().to_string().replace(' ', "%20"));
-    assert_eq!(
-        crate::tui_v2::normalize_dropped_path(&uri).as_deref(),
-        Some(file.to_string_lossy().as_ref())
-    );
+    let uri = if cfg!(windows) {
+        format!(
+            "file:///{}",
+            file.display()
+                .to_string()
+                .replace('\\', "/")
+                .replace(' ', "%20")
+        )
+    } else {
+        format!("file://{}", file.display().to_string().replace(' ', "%20"))
+    };
+    let uri_out = crate::tui_v2::normalize_dropped_path(&uri).expect("file:// URI should resolve");
+    assert!(uri_out.ends_with("my notes.md"));
     assert!(crate::tui_v2::normalize_dropped_path("just normal text").is_none());
 
+    let drop_payload = if cfg!(unix) {
+        let escaped = file.display().to_string().replace(' ', "\\ ");
+        assert_eq!(
+            crate::tui_v2::normalize_dropped_path(&escaped).as_deref(),
+            Some(file.to_string_lossy().as_ref())
+        );
+        escaped
+    } else {
+        quoted
+    };
     let mut s = sample_state(false);
-    handle_paste_event(&mut s, &escaped);
+    handle_paste_event(&mut s, &drop_payload);
     assert_eq!(s.input, format!("@{} ", file.display()));
 
     let _ = std::fs::remove_dir_all(&dir);
