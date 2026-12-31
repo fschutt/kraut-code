@@ -28,7 +28,7 @@
     <section class="page-hero">
       <div class="container">
         <h1>Releases &amp; Downloads</h1>
-        <p class="tagline">Prebuilt single binaries for Linux, macOS, and Windows with SHA-256 checksums published via GitHub Actions.</p>
+        <p class="tagline">Prebuilt single binaries for Linux, macOS, and Windows with SHA-384 + SHA-256 checksums published via GitHub Actions.</p>
         <div class="install-box">
           <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
           <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
@@ -40,7 +40,7 @@
       <div class="release-list">
         <article class="release-entry">
           <h2>v0.1.2 (on <code>main</code> — next tag)</h2>
-          <p class="release-meta">CLI + Static Azul CPU GUI (fix verified) · Strict zero-unsafe / zero-panic lints</p>
+          <p class="release-meta">CLI + Static Azul CPU GUI · Strict zero-unsafe / zero-panic lints</p>
           <ul>
             <li>Added <code>/search</code> &amp; agentic payments modal, x402 auto-signing (<code>purl</code> / <code>KRAUT_X402_SIGNER</code>), 6-decimal <code>Micros</code> spend-cap ledger, and local Chrome CDP WebSocket search.</li>
             <li>Added <code>/archive</code> interactive TUI modal, <code>/rename</code>, <code>/fork</code>, <code>/branch</code>, <code>/export</code>, <code>/recap</code>, double-<code>Ctrl+C</code> draft-clear guard, and exit resume hints.</li>

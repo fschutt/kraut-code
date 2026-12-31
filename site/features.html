@@ -37,8 +37,8 @@
         <div class="ui-example-grid">
           <div class="feature-intro">
             <h2>Search &amp; Agentic Payments (<code>/search</code>)</h2>
-            <p>Brave Search API is the default (key in OS keyring or <code>BRAVE_API_KEY</code>). Without a key, Kraut supports <strong>Brave x402</strong> (\$0.005/query USDC on Base, auto-signed via <code>purl</code> or <code>KRAUT_X402_SIGNER</code>), direct <strong>Chrome CDP WebSocket</strong> browsing on <code>127.0.0.1:9222</code>, or DuckDuckGo HTML fallback.</p>
-            <p>A 6-decimal integer <code>Micros</code> spend-cap ledger (default \$5/month, \$0.05/query) holds and settles every paid query so runaway loops cannot drain a wallet.</p>
+            <p>Brave Search API is the default (key in OS keyring or <code>BRAVE_API_KEY</code>). Without a key, Kraut supports <strong>Brave x402</strong> ($0.005/query USDC on Base, auto-signed via <code>purl</code> or <code>KRAUT_X402_SIGNER</code>), direct <strong>Chrome CDP WebSocket</strong> browsing on <code>127.0.0.1:9222</code>, or DuckDuckGo HTML fallback.</p>
+            <p>A 6-decimal integer <code>Micros</code> spend-cap ledger (default $5/month, $0.05/query) holds and settles every paid query so runaway loops cannot drain a wallet.</p>
             <pre class="snippet">kraut auth x402-budget --monthly-usd 5 --max-query-usd 0.05</pre>
           </div>
           <div>
@@ -58,7 +58,7 @@
             <pre class="snippet">kraut archive --list --min-size 10</pre>
           </div>
           <div>
-            <img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive modal" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list" loading="lazy" />
           </div>
         </div>
       </div>
@@ -107,7 +107,23 @@ kraut usage --retro</pre>
 kraut auth web3-login --provider venice --address 0xYourWallet</pre>
           </div>
           <div>
-            <img class="shot-frame" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /sandbox and /keys inspector modal" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div>
+            <img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" />
+          </div>
+          <div class="feature-intro">
+            <h2>Local Spend &amp; Cost Tracking</h2>
+            <p>Every turn logs token counts, cache reads/writes, and estimated USD cost into <code>~/.kraut/usage.jsonl</code> — with distinct colors per provider in both CLI and TUI <code>/usage</code>.</p>
+            <pre class="snippet">kraut usage
+kraut usage --retro</pre>
           </div>
         </div>
       </div>

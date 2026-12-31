@@ -53,7 +53,7 @@ end tell
 EOF
 fi
 
-sleep 1.5
+sleep "${CAPTURE_SLEEP:-2.0}"
 
 # Find the CGWindowID of the frontmost terminal window via Swift/CoreGraphics or Quartz.
 WID=""
