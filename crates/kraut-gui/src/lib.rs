@@ -26,9 +26,10 @@ use azul::{
         ThreadReceiver, ThreadSendMsg, ThreadSender, ThreadWriteBackMsg, Timer, TimerId,
     },
     widgets::{
-        DatePickerState, DateRangePicker, DateRangePickerEvent, DateRangePickerView,
-        OptionDateRange, ProgressBar, Sidebar, SidebarEvent, SidebarEventKind, SidebarRow,
-        SidebarSection, SplitDirection, SplitPane, Titlebar,
+        Alert, AlertKind, Button, ButtonType, Card, DatePickerState, DateRangePicker,
+        DateRangePickerEvent, DateRangePickerView, OptionDateRange, ProgressBar, Sidebar,
+        SidebarEvent, SidebarEventKind, SidebarRow, SidebarSection, SplitDirection, SplitPane,
+        Titlebar,
     },
     window::{HwAcceleration, WindowDecorations},
 };
@@ -62,12 +63,12 @@ const ALLOWED_POPUP_HOSTS: &[&str] = &[
 
 fn source_color(source: SessionSource) -> &'static str {
     match source {
-        SessionSource::ClaudeCode => "#eb8252",
-        SessionSource::Antigravity => "#aa8efa",
-        SessionSource::GeminiCli => "#60a8fc",
-        SessionSource::Codex => "#5ccc92",
-        SessionSource::OpenCode => "#2ed4c0",
-        SessionSource::Kimi => "#f87180",
+        SessionSource::ClaudeCode => "#b85020",
+        SessionSource::Antigravity => "#6c42c2",
+        SessionSource::GeminiCli => "#2062cc",
+        SessionSource::Codex => "#1c7c48",
+        SessionSource::OpenCode => "#0e7c72",
+        SessionSource::Kimi => "#b8303e",
     }
 }
 
@@ -1337,19 +1338,17 @@ extern "C" fn on_cancel_pending(mut data: RefAny, _: CallbackInfo) -> Update {
     Update::DoNothing
 }
 
-fn action_btn(label: &str, bg: &str, fg: &str, data: RefAny, cb: CallbackType) -> Dom {
-    let mut b = Dom::create_div();
-    b.set_css(
-        format!(
-            "background-color: {bg}; color: {fg}; padding: 6px 10px; border-radius: 6px; \
-             font-size: 12px; font-weight: bold; margin-right: 6px; margin-bottom: 6px; \
-             cursor: pointer;"
-        )
-        .as_str(),
-    );
-    b.add_child(Dom::create_p_with_text(label));
-    b.add_callback(EventFilter::Hover(HoverEventFilter::MouseUp), data, cb);
-    b
+fn std_btn(label: &str, kind: ButtonType, data: RefAny, cb: CallbackType) -> Dom {
+    Button::with_type(azul::str::String::from(label), kind)
+        .with_on_click(data, cb)
+        .dom()
+}
+
+fn wrap_card(content: Dom) -> Dom {
+    let mut wrap = Dom::create_div();
+    wrap.set_css("margin: 10px 14px 0 14px;");
+    wrap.add_child(Card::create(content).dom());
+    wrap
 }
 
 const TAG_FILTER_ALL: usize = 1;
@@ -1590,11 +1589,11 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     // ---- 2. Secondary Sidebar Column (Scrollable Oldest-First Session List) ----
     let mut session_list_pane = Dom::create_div();
     session_list_pane.set_css(
-        "min-width: 240px; height: 100%; background-color: #111813; \
-         color: #e8f1e9; display: flex; flex-direction: column;",
+        "min-width: 240px; height: 100%; background-color: #f4f1ea; \
+         color: #2b2924; display: flex; flex-direction: column;",
     );
     let mut list_hdr = Dom::create_div();
-    list_hdr.set_css("padding: 10px 12px; border-bottom: 1px solid #263529;");
+    list_hdr.set_css("padding: 10px 12px; border-bottom: 1px solid #dbd6ca;");
     let mut lh_title = Dom::create_p_with_text(
         format!(
             "Sessions ({}) · oldest first",
@@ -1602,7 +1601,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         )
         .as_str(),
     );
-    lh_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0 0 2px 0;");
+    lh_title.set_css("font-size: 12px; font-weight: bold; color: #2b2924; margin: 0 0 2px 0;");
     list_hdr.add_child(lh_title);
     let mut lh_sub = Dom::create_p_with_text(
         format!(
@@ -1612,7 +1611,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         )
         .as_str(),
     );
-    lh_sub.set_css("font-size: 10px; color: #9db49f; margin: 0;");
+    lh_sub.set_css("font-size: 10px; color: #666158; margin: 0;");
     list_hdr.add_child(lh_sub);
     session_list_pane.add_child(list_hdr);
 
@@ -1623,14 +1622,14 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     for idx in filtered {
         let s = &state.sessions[idx];
         let is_selected = state.selected_idx == Some(idx);
-        let bg = if is_selected { "#203324" } else { "#111813" };
+        let bg = if is_selected { "#e6e0d2" } else { "#f4f1ea" };
         let scolor = source_color(s.source);
         let mut row = Dom::create_div();
         row.set_css(
             format!(
                 "padding: 10px 12px; background-color: {bg}; \
                  border-left: 3px solid {scolor}; \
-                 border-bottom: 1px solid #1b261e; cursor: pointer;"
+                 border-bottom: 1px solid #e2ddd1; cursor: pointer;"
             )
             .as_str(),
         );
@@ -1644,7 +1643,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         row.add_child(top);
 
         let mut name = Dom::create_p_with_text(s.title.as_str());
-        name.set_css("font-size: 12px; color: #e8f1e9; margin: 0 0 2px 0;");
+        name.set_css("font-size: 12px; color: #262420; margin: 0 0 2px 0;");
         row.add_child(name);
 
         let mut meta = Dom::create_p_with_text(
@@ -1655,7 +1654,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        meta.set_css("font-size: 10px; color: #7e9682; margin: 0;");
+        meta.set_css("font-size: 10px; color: #6e695f; margin: 0;");
         row.add_child(meta);
 
         row.add_callback(
@@ -1673,17 +1672,17 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     // ---- Main Pane (Disk Breakdown + Archive Status + Conversation Preview) ----
     let mut main_pane = Dom::create_div();
     main_pane.set_css(
-        "flex-grow: 1; height: 100%; background-color: #0d120e; color: #e3eee4; \
+        "flex-grow: 1; height: 100%; background-color: #faf8f3; color: #262420; \
          display: flex; flex-direction: column;",
     );
 
     // Disk Overview bar (replaces account section)
     let mut overview_bar = Dom::create_div();
     overview_bar.set_css(
-        "padding: 12px 16px; background-color: #151e17; border-bottom: 1px solid #263529;",
+        "padding: 12px 16px; background-color: #f3efe6; border-bottom: 1px solid #dbd6ca;",
     );
     let mut ov_title = Dom::create_p_with_text("Storage Overview (Local Conversations)");
-    ov_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0 0 4px 0;");
+    ov_title.set_css("font-size: 12px; font-weight: bold; color: #2c2922; margin: 0 0 4px 0;");
     overview_bar.add_child(ov_title);
 
     let mut summary_parts: Vec<String> = state
@@ -1696,44 +1695,45 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         summary_parts.push("No local session stores found.".to_string());
     }
     let mut ov_text = Dom::create_p_with_text(summary_parts.join("   ·   ").as_str());
-    ov_text.set_css("font-size: 11px; color: #b5cbb7; margin: 0 0 4px 0;");
+    ov_text.set_css("font-size: 11px; color: #524e45; margin: 0 0 4px 0;");
     overview_bar.add_child(ov_text);
 
     let mut status = Dom::create_p_with_text(state.status_message.as_str());
-    status.set_css("font-size: 11px; color: #87b585; margin: 0;");
+    status.set_css("font-size: 11px; color: #3d6342; margin: 0;");
     overview_bar.add_child(status);
     if !state.voice_transcript.is_empty() {
         let mut vt =
-            Dom::create_p_with_text(format!("🎙 Dictated: {}", state.voice_transcript).as_str());
-        vt.set_css("font-size: 11px; color: #f0d39e; margin: 4px 0 0 0;");
+            Dom::create_p_with_text(format!("Dictated: {}", state.voice_transcript).as_str());
+        vt.set_css("font-size: 11px; color: #7a5418; margin: 4px 0 0 0;");
         overview_bar.add_child(vt);
     }
     if let Some(ref offer) = state.pairing_offer_text {
         let preview: String = offer.chars().take(72).collect();
-        let mut po = Dom::create_p_with_text(format!("📡 LAN Offer (azrv2): {preview}…").as_str());
-        po.set_css("font-size: 11px; color: #9ad1ff; margin: 4px 0 0 0; font-family: monospace;");
+        let mut po = Dom::create_p_with_text(format!("LAN Offer (azrv2): {preview}…").as_str());
+        po.set_css("font-size: 11px; color: #205295; margin: 4px 0 0 0; font-family: monospace;");
         overview_bar.add_child(po);
     }
     if !state.active_tasks.is_empty() {
         let mut task_bar = Dom::create_div();
         task_bar.set_css(
             "display: flex; flex-direction: row; justify-content: space-between; \
-             align-items: center; padding: 6px 12px; margin: 8px 16px 0 16px; \
-             background-color: #16201a; border: 1px solid #2e4735; border-radius: 6px;",
+             align-items: center; gap: 8px; padding: 6px 14px;",
         );
         let labels: Vec<String> = state
             .active_tasks
             .iter()
             .map(|(_, lbl, started)| format!("{lbl} ({:.1}s)", started.elapsed().as_secs_f32()))
             .collect();
-        let mut ttxt =
-            Dom::create_p_with_text(format!("Background: {}", labels.join("  ·  ")).as_str());
-        ttxt.set_css("font-size: 11px; color: #a7d6ab; margin: 0;");
-        task_bar.add_child(ttxt);
-        task_bar.add_child(action_btn(
+        task_bar.add_child(
+            Alert::with_kind(
+                azul::str::String::from(format!("Background: {}", labels.join("  ·  "))),
+                AlertKind::Info,
+            )
+            .dom(),
+        );
+        task_bar.add_child(std_btn(
             "Cancel",
-            "#4f2424",
-            "#ffd6d6",
+            ButtonType::Danger,
             data_handle.clone(),
             on_cancel_all_tasks,
         ));
@@ -1745,11 +1745,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     // Azul DateRangePicker widget (filters sessions by date, always ordered oldest first)
     if state.show_date_picker {
         let mut dp_card = Dom::create_div();
-        dp_card.set_css(
-            "display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; \
-             margin: 12px 16px 0 16px; background-color: #141f17; \
-             border: 1px solid #35543c; border-radius: 8px;",
-        );
+        dp_card.set_css("display: flex; flex-direction: column; gap: 6px; padding: 8px;");
         let mut dp_title = Dom::create_p_with_text(
             format!(
                 "Archive Date Range (oldest first)  ·  {}",
@@ -1757,7 +1753,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        dp_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0;");
+        dp_title.set_css("font-size: 12px; font-weight: bold; color: #2b2924; margin: 0;");
         dp_card.add_child(dp_title);
         let today_naive = Utc::now().date_naive();
         let today_state = DatePickerState {
@@ -1770,17 +1766,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
                 .with_on_event(data_handle.clone(), on_date_range_event)
                 .dom(),
         );
-        main_pane.add_child(dp_card);
+        main_pane.add_child(wrap_card(dp_card));
     }
 
-    // Live backup/cleanup progress card (reuses Azul's native ProgressBar widget)
+    // Live backup/cleanup progress card (reuses Azul's native ProgressBar + Card widgets)
     if state.job_running || !state.job_log.is_empty() {
         let mut job_card = Dom::create_div();
-        job_card.set_css(
-            "display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; \
-             margin: 12px 16px 0 16px; background-color: #121c16; \
-             border: 1px solid #396144; border-radius: 8px;",
-        );
+        job_card.set_css("display: flex; flex-direction: column; gap: 6px; padding: 8px;");
         let mut job_hdr = Dom::create_p_with_text(
             format!(
                 "{}  ·  {:.0}%  ·  {}",
@@ -1794,16 +1786,16 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        job_hdr.set_css("font-size: 12px; font-weight: bold; color: #9de8a0; margin: 0;");
+        job_hdr.set_css("font-size: 12px; font-weight: bold; color: #2b2924; margin: 0;");
         job_card.add_child(job_hdr);
         job_card.add_child(ProgressBar::create(state.job_progress_pct).dom());
         for line in state.job_log.iter().rev().take(8).rev() {
             let color = if line.contains("Deleting local") {
-                "#ff9e9e"
+                "#9e2a2b"
             } else if line.contains("FAILED") || line.contains("error") {
-                "#ffb38a"
+                "#b85020"
             } else {
-                "#cde3cf"
+                "#403d36"
             };
             let mut log_row = Dom::create_p_with_text(line.as_str());
             log_row.set_css(
@@ -1815,17 +1807,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             );
             job_card.add_child(log_row);
         }
-        main_pane.add_child(job_card);
+        main_pane.add_child(wrap_card(job_card));
     }
 
-    // Dry-run confirmation banner (never deletes or writes batch backups without explicit approval)
+    // Dry-run confirmation card (reuses Azul's native Card, Alert, and Button widgets)
     if let Some(ref pending) = state.pending_action {
         let mut card = Dom::create_div();
-        card.set_css(
-            "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; \
-             margin: 12px 16px 0 16px; background-color: #241914; \
-             border: 1px solid #d97a4a; border-radius: 8px;",
-        );
+        card.set_css("display: flex; flex-direction: column; gap: 6px; padding: 8px;");
         let (heading, target_line, sessions_ref, total_bytes, breakdown, is_git) = match pending {
             PendingAction::GitBackupAndClean {
                 repo_name,
@@ -1865,7 +1853,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             ),
         };
         let mut h = Dom::create_p_with_text(heading);
-        h.set_css("font-size: 13px; font-weight: bold; color: #ffb38a; margin: 0;");
+        h.set_css("font-size: 13px; font-weight: bold; color: #8c2f1b; margin: 0;");
         card.add_child(h);
 
         let mut tgt = Dom::create_p_with_text(
@@ -1875,7 +1863,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        tgt.set_css("font-size: 11px; color: #f4e6dc; margin: 0; font-family: monospace;");
+        tgt.set_css("font-size: 11px; color: #3a362e; margin: 0; font-family: monospace;");
         card.add_child(tgt);
 
         let bd_text = breakdown
@@ -1884,7 +1872,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             .collect::<Vec<_>>()
             .join("   ·   ");
         let mut bd = Dom::create_p_with_text(bd_text.as_str());
-        bd.set_css("font-size: 11px; color: #e2c5b5; margin: 0;");
+        bd.set_css("font-size: 11px; color: #5c564b; margin: 0;");
         card.add_child(bd);
 
         let mut ordered_preview: Vec<&UnifiedSession> = sessions_ref.iter().collect();
@@ -1900,7 +1888,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
                 )
                 .as_str(),
             );
-            row.set_css("font-size: 11px; color: #e8dcd4; margin: 0; line-height: 1.35;");
+            row.set_css("font-size: 11px; color: #38342d; margin: 0; line-height: 1.35;");
             card.add_child(row);
         }
         if ordered_preview.len() > 6 {
@@ -1911,7 +1899,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
                 )
                 .as_str(),
             );
-            more.set_css("font-size: 11px; color: #c7a999; margin: 0;");
+            more.set_css("font-size: 11px; color: #6e685d; margin: 0;");
             card.add_child(more);
         }
 
@@ -1923,45 +1911,41 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         } else {
             "Nothing has been written or deleted yet. Local originals stay untouched.".to_string()
         };
-        let mut warn = Dom::create_p_with_text(warn_text.as_str());
-        warn.set_css("font-size: 11px; color: #ffd9b3; margin: 2px 0 4px 0;");
-        card.add_child(warn);
+        card.add_child(
+            Alert::with_kind(azul::str::String::from(warn_text), AlertKind::Warning).dom(),
+        );
 
         let mut btns = Dom::create_div();
-        btns.set_css("display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px;");
+        btns.set_css("display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px;");
         if is_git {
-            btns.add_child(action_btn(
+            btns.add_child(std_btn(
                 "Confirm: Push & Delete Local",
-                "#8a2e2e",
-                "#ffe8e8",
+                ButtonType::Danger,
                 data_handle.clone(),
                 on_confirm_pending,
             ));
-            btns.add_child(action_btn(
+            btns.add_child(std_btn(
                 "Push Only (Keep Local)",
-                "#2f5c35",
-                "#e8f7e6",
+                ButtonType::Primary,
                 data_handle.clone(),
                 on_confirm_git_keep_local,
             ));
         } else {
-            btns.add_child(action_btn(
+            btns.add_child(std_btn(
                 "Confirm: Write .zip",
-                "#2f5c35",
-                "#e8f7e6",
+                ButtonType::Success,
                 data_handle.clone(),
                 on_confirm_pending,
             ));
         }
-        btns.add_child(action_btn(
+        btns.add_child(std_btn(
             "Cancel",
-            "#2a332c",
-            "#dceade",
+            ButtonType::Default,
             data_handle.clone(),
             on_cancel_pending,
         ));
         card.add_child(btns);
-        main_pane.add_child(card);
+        main_pane.add_child(wrap_card(card));
     }
 
     // Selected session header
@@ -1970,7 +1954,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         let mut hdr = Dom::create_div();
         hdr.set_css(
             format!(
-                "padding: 10px 16px; border-left: 3px solid {scolor}; border-bottom: 1px solid #1e2b21;"
+                "padding: 10px 16px; border-left: 3px solid {scolor}; border-bottom: 1px solid #e2ddd1;"
             )
             .as_str(),
         );
@@ -1991,7 +1975,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        h_meta.set_css("font-size: 11px; color: #839b87; margin: 0;");
+        h_meta.set_css("font-size: 11px; color: #666158; margin: 0;");
         hdr.add_child(h_meta);
         main_pane.add_child(hdr);
     }
@@ -2001,9 +1985,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     {
         let mut qr_card = Dom::create_div();
         qr_card.set_css(
-            "display: flex; flex-direction: row; gap: 16px; align-items: flex-start; \
-             padding: 14px 16px; margin: 12px 16px 0 16px; background-color: #141f17; \
-             border: 1px solid #35543c; border-radius: 8px;",
+            "display: flex; flex-direction: row; gap: 16px; align-items: flex-start; padding: 8px;",
         );
         if let Some(ref symbol) = state.pairing_qr {
             qr_card.add_child(render_qr_dom(symbol, 4));
@@ -2011,7 +1993,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         let mut info = Dom::create_div();
         info.set_css("display: flex; flex-direction: column; gap: 6px; flex-grow: 1;");
         let mut h = Dom::create_p_with_text("Pair Device — Direct iroh LAN (no relay)");
-        h.set_css("font-size: 13px; font-weight: bold; color: #d8f4db; margin: 0;");
+        h.set_css("font-size: 13px; font-weight: bold; color: #2b2924; margin: 0;");
         info.add_child(h);
         let mut meta = Dom::create_p_with_text(
             format!(
@@ -2020,31 +2002,34 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             )
             .as_str(),
         );
-        meta.set_css("font-size: 11px; color: #8ec797; margin: 0;");
+        meta.set_css("font-size: 11px; color: #525048; margin: 0;");
         info.add_child(meta);
         if state.pairing_qr.is_none() {
-            let mut note = Dom::create_p_with_text(
-                "Offer exceeds QR v10-M limit (213 bytes) — paste the text below on your phone.",
+            info.add_child(
+                Alert::with_kind(
+                    azul::str::String::from(
+                        "Offer exceeds QR v10-M limit (213 bytes) — paste the text below on your phone.",
+                    ),
+                    AlertKind::Warning,
+                )
+                .dom(),
             );
-            note.set_css("font-size: 11px; color: #f2c98a; margin: 0;");
-            info.add_child(note);
         }
         let mut txt = Dom::create_p_with_text(offer.as_str());
         txt.set_css(
-            "font-family: monospace; font-size: 10px; color: #cfe6d2; margin: 0; \
-             padding: 8px; background-color: #0e1610; border: 1px solid #263829; \
+            "font-family: monospace; font-size: 10px; color: #2b2924; margin: 0; \
+             padding: 8px; background-color: #f3efe6; border: 1px solid #dbd6ca; \
              border-radius: 4px; word-break: break-all;",
         );
         info.add_child(txt);
-        info.add_child(action_btn(
+        info.add_child(std_btn(
             "Close QR",
-            "#2a392e",
-            "#dceade",
+            ButtonType::Default,
             data_handle.clone(),
             on_close_qr_dialog,
         ));
         qr_card.add_child(info);
-        main_pane.add_child(qr_card);
+        main_pane.add_child(wrap_card(qr_card));
     }
 
     // Embedded ephemeral <webview> popup (reusing Azul's origin-checked navigation guard)
@@ -2052,16 +2037,15 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         let mut popup_bar = Dom::create_div();
         popup_bar.set_css(
             "display: flex; flex-direction: row; justify-content: space-between; \
-             align-items: center; padding: 6px 12px; background-color: #18221a; \
-             border-bottom: 1px solid #2d4232;",
+             align-items: center; padding: 6px 12px; background-color: #f3efe6; \
+             border-bottom: 1px solid #dbd6ca;",
         );
         let mut lbl = Dom::create_p_with_text(format!("Ephemeral Popup · {url}").as_str());
-        lbl.set_css("font-size: 11px; color: #b7d7ba; margin: 0;");
+        lbl.set_css("font-size: 11px; color: #403d36; margin: 0;");
         popup_bar.add_child(lbl);
-        popup_bar.add_child(action_btn(
+        popup_bar.add_child(std_btn(
             "Close Popup",
-            "#4f2424",
-            "#ffd6d6",
+            ButtonType::Danger,
             data_handle.clone(),
             on_close_popup,
         ));
@@ -2101,7 +2085,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     body.set_css(
         format!(
             "display: flex; flex-direction: column; height: 100%; width: 100%; margin: 0; \
-             background-color: #0d120e; font-family: {CALMET_STACK};"
+             background-color: #faf8f3; font-family: {CALMET_STACK}; color: #262420;"
         )
         .as_str(),
     );
@@ -2167,8 +2151,8 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
         match block {
             ParsedSessionBlock::Turn { role, markdown } => {
                 let is_user = role.eq_ignore_ascii_case("user");
-                let accent = if is_user { "#eb8252" } else { "#8de08b" };
-                let bg = if is_user { "#181412" } else { "#111914" };
+                let accent = if is_user { "#b85020" } else { "#2c6b3f" };
+                let bg = if is_user { "#f7efe6" } else { "#f4f2ec" };
                 let mut card = Dom::create_div();
                 card.set_css(
                     format!(
@@ -2193,7 +2177,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
             ParsedSessionBlock::Thinking(t) => {
                 let mut card = Dom::create_div();
                 card.set_css(
-                    "background-color: #14171a; border-left: 2px solid #6b7280; \
+                    "background-color: #f0ede6; border-left: 2px solid #9e978b; \
                      padding: 6px 12px; border-radius: 4px;",
                 );
                 let mut lbl = Dom::create_p_with_text(
@@ -2205,7 +2189,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
                     .as_str(),
                 );
                 lbl.set_css(
-                    "font-size: 11px; font-style: italic; color: #9aa3ad; margin: 0; line-height: 1.4;",
+                    "font-size: 11px; font-style: italic; color: #635e54; margin: 0; line-height: 1.4;",
                 );
                 card.add_child(lbl);
                 container.add_child(card);
@@ -2213,24 +2197,24 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
             ParsedSessionBlock::ToolCall { name, summary } => {
                 let mut row = Dom::create_div();
                 row.set_css(
-                    "background-color: #121c18; border: 1px solid #24382d; \
+                    "background-color: #eef2ea; border: 1px solid #cbd6c2; \
                      border-radius: 5px; padding: 6px 10px;",
                 );
                 let mut p = Dom::create_p_with_text(format!("● {name}({summary})").as_str());
                 p.set_css(
-                    "font-family: monospace; font-size: 11px; color: #9ee0a4; margin: 0; \
+                    "font-family: monospace; font-size: 11px; color: #265934; margin: 0; \
                      line-height: 1.35;",
                 );
                 row.add_child(p);
                 container.add_child(row);
             }
             ParsedSessionBlock::ToolResult { output, is_error } => {
-                let border = if *is_error { "#703030" } else { "#243529" };
-                let fg = if *is_error { "#ffb4b4" } else { "#b9cbbd" };
+                let border = if *is_error { "#c97a7a" } else { "#d4cec0" };
+                let fg = if *is_error { "#8c2323" } else { "#444038" };
                 let mut box_div = Dom::create_div();
                 box_div.set_css(
                     format!(
-                        "background-color: #0e1410; border: 1px solid {border}; \
+                        "background-color: #f3f0e8; border: 1px solid {border}; \
                          border-radius: 5px; padding: 6px 10px;"
                     )
                     .as_str(),
@@ -2253,7 +2237,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
             } => {
                 let mut img_card = Dom::create_div();
                 img_card.set_css(
-                    "background-color: #141a15; border: 1px solid #2c4030; \
+                    "background-color: #f4f1ea; border: 1px solid #d4cec0; \
                      border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 4px;",
                 );
                 let mut caption = Dom::create_p_with_text(
@@ -2263,7 +2247,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
                     )
                     .as_str(),
                 );
-                caption.set_css("font-size: 10px; color: #9ec5a2; margin: 0;");
+                caption.set_css("font-size: 10px; color: #5c574d; margin: 0;");
                 img_card.add_child(caption);
                 let decoded =
                     match RawImage::decode_image_bytes_any(U8VecRef::from(bytes.as_slice())) {
@@ -2297,15 +2281,15 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
                     .as_str(),
                 );
                 ph.set_css(
-                    "font-family: monospace; font-size: 11px; color: #9cb29f; \
-                     padding: 6px 10px; background-color: #131a15; border-radius: 4px; margin: 0;",
+                    "font-family: monospace; font-size: 11px; color: #5c574d; \
+                     padding: 6px 10px; background-color: #f0ede5; border-radius: 4px; margin: 0;",
                 );
                 container.add_child(ph);
             }
             ParsedSessionBlock::Note(n) => {
                 let mut p = Dom::create_p_with_text(n.as_str());
                 p.set_css(
-                    "font-size: 11px; color: #9ab29d; margin: 0; white-space: pre-wrap; line-height: 1.4;",
+                    "font-size: 11px; color: #5c574d; margin: 0; white-space: pre-wrap; line-height: 1.4;",
                 );
                 container.add_child(p);
             }
@@ -2320,7 +2304,7 @@ fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
             )
             .as_str(),
         );
-        note.set_css("font-size: 11px; font-style: italic; color: #8fa692; margin: 6px 0 0 0;");
+        note.set_css("font-size: 11px; font-style: italic; color: #6e685d; margin: 6px 0 0 0;");
         container.add_child(note);
     }
 
@@ -2338,12 +2322,12 @@ fn render_markdown_dom(text: &str) -> Dom {
         }
         let mut box_div = Dom::create_div();
         box_div.set_css(
-            "background-color: #0e1410; border: 1px solid #263529; border-radius: 6px; \
+            "background-color: #f0ede5; border: 1px solid #d4cec0; border-radius: 6px; \
              padding: 8px 10px; margin: 3px 0;",
         );
         let mut pre = Dom::create_p_with_text(buf.join("\n").as_str());
         pre.set_css(
-            "font-family: monospace; font-size: 11px; color: #cbe7cb; margin: 0; \
+            "font-family: monospace; font-size: 11px; color: #2b2924; margin: 0; \
              white-space: pre-wrap; line-height: 1.4;",
         );
         box_div.add_child(pre);
@@ -2366,7 +2350,7 @@ fn render_markdown_dom(text: &str) -> Dom {
         }
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
             let mut hr = Dom::create_div();
-            hr.set_css("height: 1px; background-color: #2a3c2d; margin: 6px 0;");
+            hr.set_css("height: 1px; background-color: #d4cec0; margin: 6px 0;");
             container.add_child(hr);
         } else if let Some(heading) = trimmed.strip_prefix('#') {
             let level = trimmed.bytes().take_while(|b| *b == b'#').count();
@@ -2379,7 +2363,7 @@ fn render_markdown_dom(text: &str) -> Dom {
             let mut h = Dom::create_p_with_text(level_stripped);
             h.set_css(
                 format!(
-                    "font-size: {size}; font-weight: bold; color: #9de8a0; \
+                    "font-size: {size}; font-weight: bold; color: #244b2c; \
                      margin: 6px 0 2px 0; line-height: 1.35;"
                 )
                 .as_str(),
@@ -2388,8 +2372,8 @@ fn render_markdown_dom(text: &str) -> Dom {
         } else if let Some(q) = trimmed.strip_prefix("> ") {
             let mut bq = Dom::create_p_with_text(q);
             bq.set_css(
-                "font-size: 12px; font-style: italic; color: #a9c0ac; \
-                 border-left: 2px solid #4d6b52; padding-left: 10px; margin: 2px 0; line-height: 1.45;",
+                "font-size: 12px; font-style: italic; color: #5c574d; \
+                 border-left: 2px solid #9e978b; padding-left: 10px; margin: 2px 0; line-height: 1.45;",
             );
             container.add_child(bq);
         } else if let Some(item) = trimmed
@@ -2400,14 +2384,14 @@ fn render_markdown_dom(text: &str) -> Dom {
             let li = render_inline_md_row(
                 "• ",
                 item,
-                "font-size: 12px; line-height: 1.5; color: #e2ede3; margin: 0 0 2px 12px;",
+                "font-size: 12px; line-height: 1.5; color: #262420; margin: 0 0 2px 12px;",
             );
             container.add_child(li);
         } else if !trimmed.is_empty() {
             let p = render_inline_md_row(
                 "",
                 raw,
-                "font-size: 12px; line-height: 1.5; color: #e2ede3; margin: 0 0 3px 0;",
+                "font-size: 12px; line-height: 1.5; color: #262420; margin: 0 0 3px 0;",
             );
             container.add_child(p);
         }
@@ -2423,7 +2407,7 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
     );
     if !prefix.is_empty() {
         let mut bullet = Dom::create_span_with_text(prefix);
-        bullet.set_css("color: #8de08b; font-weight: bold; margin-right: 4px;");
+        bullet.set_css("color: #2c6b3f; font-weight: bold; margin-right: 4px;");
         row.add_child(bullet);
     }
     let chars: Vec<char> = text.chars().collect();
@@ -2442,8 +2426,8 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
             let code: String = chars[i + 1..i + 1 + end].iter().collect();
             let mut span = Dom::create_code_with_text(code.as_str());
             span.set_css(
-                "font-family: monospace; font-size: 11px; color: #bae2b2; \
-                 background-color: #1c281e; padding: 0 3px; border-radius: 3px;",
+                "font-family: monospace; font-size: 11px; color: #244b2c; \
+                 background-color: #e9e4d8; padding: 0 3px; border-radius: 3px;",
             );
             row.add_child(span);
             i += 2 + end;
@@ -2457,7 +2441,7 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
             flush(&mut row, &mut buf);
             let bold: String = chars[i + 2..i + 2 + end].iter().collect();
             let mut span = Dom::create_strong_with_text(bold.as_str());
-            span.set_css("font-weight: bold; color: #f4f2ec;");
+            span.set_css("font-weight: bold; color: #1b1916;");
             row.add_child(span);
             i += 4 + end;
             continue;
@@ -2470,7 +2454,7 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
             flush(&mut row, &mut buf);
             let italic: String = chars[i + 1..i + 1 + end].iter().collect();
             let mut span = Dom::create_em_with_text(italic.as_str());
-            span.set_css("font-style: italic; color: #e2ede3;");
+            span.set_css("font-style: italic; color: #3a362e;");
             row.add_child(span);
             i += 2 + end;
             continue;
@@ -2483,7 +2467,7 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
 }
 
 pub fn run_gui() {
-    let mut config = AppConfig::create();
+    let mut config = AppConfig::create().with_theme("flora");
     config.add_font("Calmet UI", CALMET_REGULAR.to_vec());
     config.add_font("Calmet UI", CALMET_ITALIC.to_vec());
     config.set_theme_font(azul::str::String::from(CALMET_STACK));
