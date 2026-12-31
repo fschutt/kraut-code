@@ -49,7 +49,7 @@ impl Default for ImagePreviewCache {
 impl ImagePreviewCache {
     /// Creates a new preview cache without blocking on terminal stdio queries.
     pub fn new() -> Self {
-        let mut picker = Picker::from_fontsize((8, 16));
+        let mut picker = Picker::halfblocks();
         picker.set_protocol_type(detect_protocol_type_from_env());
         Self {
             picker,
