@@ -1081,6 +1081,8 @@ async fn run_interactive_tui(
             }
         });
     }
+    let session_for_exit = Arc::clone(&session);
+    let perms_for_exit = Arc::clone(&permissions);
     let backend = tokio::spawn(async move {
         if let Some(p) = initial_prompt
             && !p.trim().is_empty()
@@ -1631,8 +1633,6 @@ async fn run_interactive_tui(
         }
     });
 
-    let session_for_exit = Arc::clone(&session);
-    let perms_for_exit = Arc::clone(&permissions);
     let exit = tui_v2::run_tui_v2(initial_state, cmd_tx, ev_rx).await?;
     backend.abort();
     if matches!(exit, TuiExit::TrustDeclined) {
