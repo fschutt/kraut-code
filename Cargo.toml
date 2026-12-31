@@ -11,7 +11,7 @@ exclude = ["crates/kraut-gui"]
 #   cargo build --release --manifest-path crates/kraut-gui/Cargo.toml
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 license = "MIT"
 authors = ["Felix Schütt <felix.schuett@maps4print.com>"]

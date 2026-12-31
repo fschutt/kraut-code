@@ -19,24 +19,24 @@ use azul::{
     },
     component::ComponentEventFilter,
     dom::WebViewEvent,
-    gl::U8VecRef,
+    error::ResultRawImageDecodeImageError,
+    image::{ImageRef, RawImage},
     iroh::IrohRelayMode,
-    option::OptionWebViewEvent,
+    option::{OptionThreadSendMsg, OptionWebViewEvent},
     prelude::*,
-    resources::{ImageRef, RawImage, ResultRawImageDecodeImageError},
     speech::{HeardStatus, Speech},
     str::String as AzString,
     task::{
-        Duration, OptionThreadSendMsg, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg,
-        ThreadReceiver, ThreadSendMsg, ThreadSender, ThreadWriteBackMsg, Timer, TimerId,
+        Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSendMsg, ThreadSender,
+        ThreadWriteBackMsg, Timer, TimerId,
     },
-    vec::StringVec,
+    time::{Duration, SystemTimeDiff},
+    vec::{StringVec, U8VecRef},
     widgets::{
         Alert, AlertKind, Button, ButtonType, Card, ComboBox, ComboBoxState, DatePickerState,
-        DateRangePicker, DateRangePickerEvent, DateRangePickerView, OnTextInputReturn,
-        OptionDateRange, ProgressBar, Sidebar, SidebarEvent, SidebarEventKind, SidebarRow,
-        SidebarSection, SplitDirection, SplitPane, TextInput, TextInputState, TextInputValid,
-        Titlebar,
+        DateRangePicker, DateRangePickerEvent, DateRangePickerView, OnTextInputReturn, ProgressBar,
+        Sidebar, SidebarEvent, SidebarEventKind, SidebarRow, SidebarSection, SplitDirection,
+        SplitPane, TextInput, TextInputState, TextInputValid, Titlebar,
     },
     window::{HwAcceleration, WindowDecorations},
 };
@@ -56,7 +56,7 @@ use kraut_core::{
     format_bytes, generate_pairing_offer, parse_iso_date_utc, read_office_as_markdown,
     read_session_parsed, save_pairing_offer, scan_all_sessions,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -196,14 +196,13 @@ struct ModelCatalog {
     options: Vec<String>,
     configured_providers: BTreeSet<String>,
     default_provider: Option<String>,
-    custom_provider_ids: Vec<String>,
+    custom_provider_ids: HashSet<String>,
 }
 
 fn load_model_catalog(cwd: &std::path::Path) -> ModelCatalog {
     let registry = build_provider_registry(cwd);
     let default_provider = registry.default_provider().map(str::to_string);
-    let custom_provider_ids: Vec<String> =
-        registry.providers_file().custom_ids().into_iter().collect();
+    let custom_provider_ids = registry.providers_file().custom_ids();
     let providers = registry.list_providers();
     let mut configured = BTreeSet::new();
     let mut first: Vec<String> = Vec::new();
@@ -253,7 +252,11 @@ fn build_provider_registry(cwd: &std::path::Path) -> ProviderRegistry {
     ProviderRegistry::new(cwd, settings)
 }
 
-fn provider_for_spec(spec: &str, default_provider: Option<&str>, custom_ids: &[String]) -> String {
+fn provider_for_spec(
+    spec: &str,
+    default_provider: Option<&str>,
+    custom_ids: &HashSet<String>,
+) -> String {
     let (prov, _) = parse_model_spec_with_custom(spec, default_provider, custom_ids);
     canonical_provider_id(&prov)
 }
@@ -312,7 +315,7 @@ struct AppState {
     model_options: Vec<String>,
     configured_providers: BTreeSet<String>,
     default_provider: Option<String>,
-    custom_provider_ids: Vec<String>,
+    custom_provider_ids: HashSet<String>,
     model_user_picked: bool,
     chat_model: String,
     chat_input: String,
@@ -396,7 +399,7 @@ impl AppState {
             model_options: default_models,
             configured_providers: BTreeSet::new(),
             default_provider: None,
-            custom_provider_ids: Vec::new(),
+            custom_provider_ids: HashSet::new(),
             model_user_picked: false,
             chat_model: initial_model.clone(),
             chat_input: String::new(),
@@ -659,7 +662,7 @@ extern "C" fn scan_sessions_worker(
 }
 
 extern "C" fn on_scan_complete(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(res) = msg.downcast_ref::<ScanComplete>().map(Clone::clone) else {
+    let Some(res) = msg.downcast_ref::<ScanComplete>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -730,7 +733,7 @@ fn decode_preview_images(preview: &ParsedSessionPreview) -> Vec<Option<ImageRef>
 }
 
 extern "C" fn on_preview_loaded(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(res) = msg.downcast_ref::<PreviewLoaded>().map(Clone::clone) else {
+    let Some(res) = msg.downcast_ref::<PreviewLoaded>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -956,7 +959,7 @@ extern "C" fn chat_worker(mut init: RefAny, mut sender: ThreadSender, mut recv: 
 }
 
 extern "C" fn on_chat_delta(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(ev) = msg.downcast_ref::<ChatDeltaMsg>().map(Clone::clone) else {
+    let Some(ev) = msg.downcast_ref::<ChatDeltaMsg>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -975,7 +978,7 @@ extern "C" fn on_chat_delta(mut data: RefAny, mut msg: RefAny, _info: CallbackIn
 }
 
 extern "C" fn on_chat_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(fin) = msg.downcast_ref::<ChatDoneMsg>().map(Clone::clone) else {
+    let Some(fin) = msg.downcast_ref::<ChatDoneMsg>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -1160,7 +1163,7 @@ extern "C" fn subagent_worker(
 }
 
 extern "C" fn on_subagent_delta(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(ev) = msg.downcast_ref::<SubagentDeltaMsg>().map(Clone::clone) else {
+    let Some(ev) = msg.downcast_ref::<SubagentDeltaMsg>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>()
@@ -1176,7 +1179,7 @@ extern "C" fn on_subagent_delta(mut data: RefAny, mut msg: RefAny, _info: Callba
 }
 
 extern "C" fn on_subagent_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(fin) = msg.downcast_ref::<SubagentDoneMsg>().map(Clone::clone) else {
+    let Some(fin) = msg.downcast_ref::<SubagentDoneMsg>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -1317,9 +1320,10 @@ extern "C" fn on_send_chat(mut data: RefAny, mut info: CallbackInfo) -> Update {
         d.chat_thinking_buf.clear();
         d.chat_thread_id = Some(tid);
         d.chat_cancel = Some(Arc::clone(&cancel));
+        let task_label = format!("Chat ({})", d.chat_model);
         d.active_tasks.push(ActiveTask {
             id: tid,
-            label: format!("Chat ({})", d.chat_model),
+            label: task_label,
             started_at: std::time::Instant::now(),
             cancel: Some(Arc::clone(&cancel)),
         });
@@ -1623,7 +1627,7 @@ extern "C" fn voice_listen_worker(
 }
 
 extern "C" fn on_voice_heard(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(heard) = msg.downcast_ref::<VoiceHeard>().map(Clone::clone) else {
+    let Some(heard) = msg.downcast_ref::<VoiceHeard>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -1914,7 +1918,7 @@ extern "C" fn on_office_doc_loaded(
     mut msg: RefAny,
     _info: CallbackInfo,
 ) -> Update {
-    let Some(res) = msg.downcast_ref::<OfficeDocLoaded>().map(Clone::clone) else {
+    let Some(res) = msg.downcast_ref::<OfficeDocLoaded>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -2070,7 +2074,7 @@ extern "C" fn on_azlin_drive_checked(
     mut msg: RefAny,
     _info: CallbackInfo,
 ) -> Update {
-    let Some(res) = msg.downcast_ref::<AzlinCheckDone>().map(Clone::clone) else {
+    let Some(res) = msg.downcast_ref::<AzlinCheckDone>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -2331,7 +2335,7 @@ extern "C" fn on_date_range_event(
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.date_picker_view = ev.view;
         d.pending_action = None;
-        if let OptionDateRange::Some(r) = ev.view.range {
+        if let Some(r) = ev.view.range.into_option() {
             let mut from_s = picker_state_to_iso(r.start);
             let mut to_s = picker_state_to_iso(r.end);
             if from_s > to_s {
@@ -2422,7 +2426,10 @@ extern "C" fn git_backup_worker(
 }
 
 extern "C" fn on_backup_progress(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(ev) = msg.downcast_ref::<GitBackupProgress>().map(Clone::clone) else {
+    let Some(ev) = msg
+        .downcast_ref::<GitBackupProgress>()
+        .map(|r| (*r).clone())
+    else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -2438,7 +2445,7 @@ extern "C" fn on_backup_progress(mut data: RefAny, mut msg: RefAny, _info: Callb
 }
 
 extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, info: CallbackInfo) -> Update {
-    let Some(fin) = msg.downcast_ref::<GitJobFinished>().map(Clone::clone) else {
+    let Some(fin) = msg.downcast_ref::<GitJobFinished>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     let should_rescan = if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -2534,7 +2541,7 @@ extern "C" fn zip_backup_worker(
 }
 
 extern "C" fn on_zip_job_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
-    let Some(fin) = msg.downcast_ref::<ZipJobFinished>().map(Clone::clone) else {
+    let Some(fin) = msg.downcast_ref::<ZipJobFinished>().map(|r| (*r).clone()) else {
         return Update::DoNothing;
     };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
@@ -3159,18 +3166,18 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         main_pane.add_child(webview);
     } else {
         match state.active_view {
-            ActiveView::Chat => main_pane.add_child(render_chat_view(state, data_handle.clone())),
+            ActiveView::Chat => main_pane.add_child(render_chat_view(&state, data_handle.clone())),
             ActiveView::SessionPreview => {
-                main_pane.add_child(render_session_preview_view(state, data_handle.clone()));
+                main_pane.add_child(render_session_preview_view(&state, data_handle.clone()));
             }
             ActiveView::Subagents => {
-                main_pane.add_child(render_subagents_view(state, data_handle.clone()));
+                main_pane.add_child(render_subagents_view(&state, data_handle.clone()));
             }
             ActiveView::TasksWatchers => {
-                main_pane.add_child(render_tasks_watchers_view(state, data_handle.clone()));
+                main_pane.add_child(render_tasks_watchers_view(&state, data_handle.clone()));
             }
             ActiveView::StorageArchive => {
-                main_pane.add_child(render_storage_archive_view(state, data_handle.clone()));
+                main_pane.add_child(render_storage_archive_view(&state, data_handle.clone()));
             }
         }
     }
