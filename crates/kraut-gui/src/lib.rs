@@ -15,9 +15,11 @@ use azul::{
     callbacks::{CallbackType, TimerCallbackInfo, TimerCallbackReturn, WriteBackCallbackType},
     component::ComponentEventFilter,
     dom::WebViewEvent,
+    gl::U8VecRef,
     iroh::IrohRelayMode,
     option::OptionWebViewEvent,
     prelude::*,
+    resources::{ImageRef, RawImage, ResultRawImageDecodeImageError},
     speech::{HeardStatus, Speech},
     task::{
         Duration, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender,
@@ -25,22 +27,30 @@ use azul::{
     },
     widgets::{
         DatePickerState, DateRangePicker, DateRangePickerEvent, DateRangePickerView,
-        OptionDateRange, ProgressBar,
+        OptionDateRange, ProgressBar, Sidebar, SidebarEvent, SidebarEventKind, SidebarRow,
+        SidebarSection, SplitDirection, SplitPane, Titlebar,
     },
-    window::HwAcceleration,
+    window::{HwAcceleration, WindowDecorations},
 };
 use azul_review_link::iroh_link::{IrohLink, IrohOptions};
 use azul_review_link::link::Link;
 use chrono::{Datelike, Utc};
 use kraut_core::{
     CompanionHostEvent, CompanionHostState, DetectedGitHost, DiskOverview, GitBackupProgress,
-    GitHost, KRAUT_ALPN, QrCode, RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession,
-    archive_sessions_to_zip, archive_sessions_with_report, azlin_backup_status,
-    backup_sessions_to_git, backup_sessions_to_git_with_progress, companion_state_path,
-    compute_disk_overview, default_archive_dir, detect_git_hosts, filter_and_sort_oldest_first,
-    format_bytes, generate_pairing_offer, parse_iso_date_utc, read_office_as_markdown,
-    read_session_preview, save_pairing_offer, scan_all_sessions,
+    GitHost, KRAUT_ALPN, ParsedSessionBlock, ParsedSessionPreview, QrCode, RelaySpec,
+    RemoteSessionSummary, SessionSource, UnifiedSession, archive_sessions_to_zip,
+    archive_sessions_with_report, azlin_backup_status, backup_sessions_to_git,
+    backup_sessions_to_git_with_progress, companion_state_path, compute_disk_overview,
+    default_archive_dir, detect_git_hosts, filter_and_sort_oldest_first, format_bytes,
+    generate_pairing_offer, parse_iso_date_utc, read_office_as_markdown, read_session_parsed,
+    save_pairing_offer, scan_all_sessions,
 };
+
+const CALMET_REGULAR: &[u8] = include_bytes!("../../../site/fonts/CalmetUI-Regular.ttf");
+const CALMET_ITALIC: &[u8] = include_bytes!("../../../site/fonts/CalmetUI-Italic.ttf");
+const CALMET_STACK: &str = "\"Calmet UI\", \"EB Garamond\", \"Hoefler Text\", Georgia, serif";
+const MAX_PREVIEW_IMAGES: usize = 8;
+const MAX_IMAGE_THUMB_PX: u32 = 960;
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
     "ppq.ai",
@@ -115,7 +125,7 @@ struct AppState {
     git_hosts: Vec<DetectedGitHost>,
     filter: Option<SessionSource>,
     selected_idx: Option<usize>,
-    preview_text: String,
+    preview_parsed: ParsedSessionPreview,
     status_message: String,
     archive_dir: std::path::PathBuf,
     popup_url: Option<String>,
@@ -148,10 +158,15 @@ impl AppState {
         let overview = compute_disk_overview(&sessions);
         let git_hosts = detect_git_hosts();
         let selected_idx = if sessions.is_empty() { None } else { Some(0) };
-        let preview_text = selected_idx
+        let preview_parsed = selected_idx
             .and_then(|i| sessions.get(i))
-            .map(|s| read_session_preview(s, 16_000))
-            .unwrap_or_else(|| "No sessions found on this computer yet.".to_string());
+            .map(|s| read_session_parsed(s, 80, MAX_PREVIEW_IMAGES))
+            .unwrap_or_else(|| ParsedSessionPreview {
+                blocks: vec![ParsedSessionBlock::Note(
+                    "No sessions found on this computer yet.".to_string(),
+                )],
+                ..Default::default()
+            });
         let archive_dir = default_archive_dir();
         let today = Utc::now().date_naive();
         let date_picker_view = DateRangePickerView::create(today.year() as u32, today.month());
@@ -171,7 +186,7 @@ impl AppState {
             git_hosts,
             filter: None,
             selected_idx,
-            preview_text,
+            preview_parsed,
             status_message,
             archive_dir,
             popup_url: None,
@@ -241,11 +256,14 @@ impl AppState {
         } else {
             Some(0)
         };
-        self.preview_text = self
+        self.preview_parsed = self
             .selected_idx
             .and_then(|i| self.sessions.get(i))
-            .map(|s| read_session_preview(s, 16_000))
-            .unwrap_or_else(|| "No sessions found.".to_string());
+            .map(|s| read_session_parsed(s, 80, MAX_PREVIEW_IMAGES))
+            .unwrap_or_else(|| ParsedSessionPreview {
+                blocks: vec![ParsedSessionBlock::Note("No sessions found.".to_string())],
+                ..Default::default()
+            });
         let summaries = self
             .sessions
             .iter()
@@ -549,7 +567,13 @@ extern "C" fn on_open_office_doc(mut data: RefAny, _: CallbackInfo) -> Update {
         let p = std::path::PathBuf::from(path_str.trim());
         match read_office_as_markdown(&p) {
             Ok(md) => {
-                d.preview_text = md;
+                d.preview_parsed = ParsedSessionPreview {
+                    blocks: vec![ParsedSessionBlock::Turn {
+                        role: "document".to_string(),
+                        markdown: md,
+                    }],
+                    ..Default::default()
+                };
                 d.popup_url = None;
                 d.status_message = format!("Opened {} via azlin-office-core.", p.display());
             }
@@ -1097,57 +1121,66 @@ fn action_btn(label: &str, bg: &str, fg: &str, data: RefAny, cb: CallbackType) -
     b
 }
 
-extern "C" fn on_filter_all(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = None;
-        return Update::RefreshDom;
+const TAG_FILTER_ALL: usize = 1;
+const TAG_FILTER_CLAUDE: usize = 2;
+const TAG_FILTER_AGY: usize = 3;
+const TAG_FILTER_GEMINI: usize = 4;
+const TAG_FILTER_CODEX: usize = 5;
+const TAG_FILTER_OPENCODE: usize = 6;
+const TAG_FILTER_KIMI: usize = 7;
+
+const TAG_DATE_RANGE: usize = 10;
+const TAG_CLEAR_DATES: usize = 11;
+const TAG_ARCHIVE_SELECTED: usize = 12;
+const TAG_BACKUP_VISIBLE: usize = 13;
+const TAG_GIT_BACKUP: usize = 14;
+const TAG_AZLIN_DRIVE: usize = 15;
+const TAG_OPEN_DOC: usize = 16;
+const TAG_PAIR_LAN: usize = 17;
+const TAG_VOICE: usize = 18;
+const TAG_WEB_SEARCH: usize = 19;
+const TAG_PPQ: usize = 20;
+const TAG_VENICE: usize = 21;
+const TAG_REFRESH: usize = 22;
+
+extern "C" fn on_sidebar_event(data: RefAny, info: CallbackInfo, ev: SidebarEvent) -> Update {
+    if ev.kind != SidebarEventKind::RowClicked {
+        return Update::DoNothing;
     }
-    Update::DoNothing
+    match ev.tag {
+        TAG_FILTER_ALL => {
+            let mut d_ref = data;
+            if let Some(mut d) = d_ref.downcast_mut::<AppState>() {
+                d.filter = None;
+            }
+            Update::RefreshDom
+        }
+        TAG_FILTER_CLAUDE => set_source_filter(data, Some(SessionSource::ClaudeCode)),
+        TAG_FILTER_AGY => set_source_filter(data, Some(SessionSource::Antigravity)),
+        TAG_FILTER_GEMINI => set_source_filter(data, Some(SessionSource::GeminiCli)),
+        TAG_FILTER_CODEX => set_source_filter(data, Some(SessionSource::Codex)),
+        TAG_FILTER_OPENCODE => set_source_filter(data, Some(SessionSource::OpenCode)),
+        TAG_FILTER_KIMI => set_source_filter(data, Some(SessionSource::Kimi)),
+        TAG_DATE_RANGE => on_toggle_date_picker(data, info),
+        TAG_CLEAR_DATES => on_clear_dates(data, info),
+        TAG_ARCHIVE_SELECTED => on_archive_selected(data, info),
+        TAG_BACKUP_VISIBLE => on_archive_all(data, info),
+        TAG_GIT_BACKUP => on_backup_git_cleanup(data, info),
+        TAG_AZLIN_DRIVE => on_check_azlin_drive(data, info),
+        TAG_OPEN_DOC => on_open_office_doc(data, info),
+        TAG_PAIR_LAN => on_pair_mobile_lan(data, info),
+        TAG_VOICE => on_start_voice_dictation(data, info),
+        TAG_WEB_SEARCH => on_open_search_popup(data, info),
+        TAG_PPQ => on_open_ppq_popup(data, info),
+        TAG_VENICE => on_open_venice_popup(data, info),
+        TAG_REFRESH => on_refresh(data, info),
+        _ => Update::DoNothing,
+    }
 }
 
-extern "C" fn on_filter_claude(mut data: RefAny, _: CallbackInfo) -> Update {
+fn set_source_filter(mut data: RefAny, src: Option<SessionSource>) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::ClaudeCode);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
-}
-
-extern "C" fn on_filter_antigravity(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::Antigravity);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
-}
-
-extern "C" fn on_filter_gemini(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::GeminiCli);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
-}
-
-extern "C" fn on_filter_codex(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::Codex);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
-}
-
-extern "C" fn on_filter_opencode(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::OpenCode);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
-}
-
-extern "C" fn on_filter_kimi(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.filter = Some(SessionSource::Kimi);
+        d.filter = src;
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -1169,7 +1202,7 @@ extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = app_ref.downcast_mut::<AppState>() {
         d.selected_idx = Some(idx);
         if let Some(s) = d.sessions.get(idx) {
-            d.preview_text = read_session_preview(s, 16_000);
+            d.preview_parsed = read_session_parsed(s, 80, MAX_PREVIEW_IMAGES);
         }
         return Update::RefreshDom;
     }
@@ -1182,209 +1215,173 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         return Dom::create_body();
     };
 
-    // ---- Sidebar (Unified Sessions + Disk Overview + Archive Controls) ----
-    let mut sidebar = Dom::create_div();
-    sidebar.set_css(
-        "width: 340px; min-width: 280px; height: 100%; background-color: #111813; \
-         color: #e8f1e9; display: flex; flex-direction: column; \
-         border-right: 1px solid #263529;",
-    );
-
-    let mut brand = Dom::create_div();
-    brand.set_css("padding: 14px 14px 10px 14px; border-bottom: 1px solid #263529;");
-    let mut title = Dom::create_p_with_text("KRAUT CODE · SESSIONS");
-    title.set_css("font-size: 13px; font-weight: bold; color: #8de08b; margin: 0 0 4px 0;");
-    brand.add_child(title);
-    let mut disk_badge = Dom::create_p_with_text(
-        format!(
-            "Disk usage: {} · {} conversation(s)",
-            format_bytes(state.overview.total_bytes),
-            state.overview.total_sessions
+    // ---- 1. Left Navigation Sidebar (reusing Azul's native Sidebar kit widget) ----
+    let count_for = |src: Option<SessionSource>| -> String {
+        let bytes: u64 = state
+            .sessions
+            .iter()
+            .filter(|s| src.is_none_or(|f| s.source == f))
+            .map(|s| s.size_bytes)
+            .sum();
+        format_bytes(bytes)
+    };
+    let mut sources_section = SidebarSection::create(azul::str::String::from("Sources"))
+        .with_row(
+            SidebarRow::create(azul::str::String::from("All Sessions"))
+                .with_badge(azul::str::String::from(count_for(None)))
+                .with_selected(state.filter.is_none())
+                .with_tag(TAG_FILTER_ALL),
         )
-        .as_str(),
-    );
-    disk_badge.set_css("font-size: 12px; color: #a9c0ac; margin: 0;");
-    brand.add_child(disk_badge);
-    sidebar.add_child(brand);
+        .with_row(
+            SidebarRow::create(azul::str::String::from("Claude / Kraut"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::ClaudeCode,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::ClaudeCode))
+                .with_tag(TAG_FILTER_CLAUDE),
+        )
+        .with_row(
+            SidebarRow::create(azul::str::String::from("Antigravity"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::Antigravity,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::Antigravity))
+                .with_tag(TAG_FILTER_AGY),
+        )
+        .with_row(
+            SidebarRow::create(azul::str::String::from("Gemini CLI"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::GeminiCli,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::GeminiCli))
+                .with_tag(TAG_FILTER_GEMINI),
+        )
+        .with_row(
+            SidebarRow::create(azul::str::String::from("Codex"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::Codex,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::Codex))
+                .with_tag(TAG_FILTER_CODEX),
+        )
+        .with_row(
+            SidebarRow::create(azul::str::String::from("OpenCode"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::OpenCode,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::OpenCode))
+                .with_tag(TAG_FILTER_OPENCODE),
+        )
+        .with_row(
+            SidebarRow::create(azul::str::String::from("Kimi"))
+                .with_badge(azul::str::String::from(count_for(Some(
+                    SessionSource::Kimi,
+                ))))
+                .with_selected(state.filter == Some(SessionSource::Kimi))
+                .with_tag(TAG_FILTER_KIMI),
+        );
+    let _ = &mut sources_section;
 
-    // Source filter row
-    let mut filters = Dom::create_div();
-    filters.set_css(
-        "display: flex; flex-direction: row; flex-wrap: wrap; \
-         padding: 8px 10px 2px 10px; border-bottom: 1px solid #1e2b21;",
-    );
-    let f_items: [(&str, Option<SessionSource>, CallbackType); 7] = [
-        ("All", None, on_filter_all),
-        ("Claude", Some(SessionSource::ClaudeCode), on_filter_claude),
-        (
-            "AGY",
-            Some(SessionSource::Antigravity),
-            on_filter_antigravity,
-        ),
-        ("Gemini", Some(SessionSource::GeminiCli), on_filter_gemini),
-        ("Codex", Some(SessionSource::Codex), on_filter_codex),
-        (
-            "OpenCode",
-            Some(SessionSource::OpenCode),
-            on_filter_opencode,
-        ),
-        ("Kimi", Some(SessionSource::Kimi), on_filter_kimi),
-    ];
-    for (lbl, src, cb) in f_items {
-        let active = state.filter == src;
-        let bg = if active { "#2d4c32" } else { "#1a241c" };
-        let fg = if let Some(s) = src {
-            source_color(s)
-        } else if active {
-            "#c7f5bf"
-        } else {
-            "#9cb29f"
-        };
-        let label = if src.is_some() {
-            format!("● {lbl}")
-        } else {
-            lbl.to_string()
-        };
-        filters.add_child(action_btn(label.as_str(), bg, fg, data_handle.clone(), cb));
-    }
-    sidebar.add_child(filters);
-
-    // Archive / backup actions
-    let mut actions = Dom::create_div();
-    actions.set_css(
-        "display: flex; flex-direction: row; flex-wrap: wrap; \
-         padding: 8px 10px 2px 10px; border-bottom: 1px solid #263529;",
-    );
-    actions.add_child(action_btn(
-        if state.show_date_picker {
-            "Hide Date Range"
-        } else if state.date_range_label.is_some() {
-            "Date Range ●"
-        } else {
-            "Date Range"
-        },
-        if state.date_range_label.is_some() {
-            "#2d4c32"
-        } else {
-            "#1f2e28"
-        },
-        "#d8f4db",
-        data_handle.clone(),
-        on_toggle_date_picker,
-    ));
+    let mut actions_section = SidebarSection::create(azul::str::String::from("Archive & Tools"))
+        .with_row(
+            SidebarRow::create(azul::str::String::from(if state.show_date_picker {
+                "Hide Date Range"
+            } else {
+                "Date Range Filter"
+            }))
+            .with_tag(TAG_DATE_RANGE),
+        );
     if state.date_range_label.is_some() {
-        actions.add_child(action_btn(
-            "Clear Dates",
-            "#3a2626",
-            "#ffd0d0",
-            data_handle.clone(),
-            on_clear_dates,
-        ));
+        actions_section.add_row(
+            SidebarRow::create(azul::str::String::from("Clear Date Filter"))
+                .with_tag(TAG_CLEAR_DATES),
+        );
     }
-    actions.add_child(action_btn(
-        "Archive Selected (.zip)",
-        "#2f5c35",
-        "#e8f7e6",
-        data_handle.clone(),
-        on_archive_selected,
-    ));
-    actions.add_child(action_btn(
-        "Backup Visible",
-        "#223828",
-        "#cde8cb",
-        data_handle.clone(),
-        on_archive_all,
-    ));
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Archive Selected (.zip)"))
+            .with_tag(TAG_ARCHIVE_SELECTED),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Backup Visible (.zip)"))
+            .with_tag(TAG_BACKUP_VISIBLE),
+    );
     if let Some(h) = state.git_hosts.first() {
-        actions.add_child(action_btn(
-            format!("Backup -> Private {} (Dry Run)", h.host.cli_name()).as_str(),
-            "#3c4a6b",
-            "#e8f0ff",
-            data_handle.clone(),
-            on_backup_git_cleanup,
-        ));
+        actions_section.add_row(
+            SidebarRow::create(azul::str::String::from(format!(
+                "Private {} Dry Run",
+                h.host.cli_name()
+            )))
+            .with_tag(TAG_GIT_BACKUP),
+        );
     }
-    actions.add_child(action_btn(
-        "Crypto Top-Up (PPQ)",
-        "#4a3b1f",
-        "#ffe7b8",
-        data_handle.clone(),
-        on_open_ppq_popup,
-    ));
-    actions.add_child(action_btn(
-        "Venice Web3 Keys",
-        "#382f52",
-        "#e2d8ff",
-        data_handle.clone(),
-        on_open_venice_popup,
-    ));
-    actions.add_child(action_btn(
-        if state.voice_listening {
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Azlin Drive")).with_tag(TAG_AZLIN_DRIVE),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Open Office Doc")).with_tag(TAG_OPEN_DOC),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from(if state.iroh_link.is_some() {
+            "LAN Pairing Active"
+        } else {
+            "Pair Mobile (LAN)"
+        }))
+        .with_tag(TAG_PAIR_LAN),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from(if state.voice_listening {
             "Listening…"
         } else {
             "Dictate (Voice)"
-        },
-        if state.voice_listening {
-            "#5a3519"
-        } else {
-            "#2d3e28"
-        },
-        if state.voice_listening {
-            "#ffd7a8"
-        } else {
-            "#d2f2c8"
-        },
-        data_handle.clone(),
-        on_start_voice_dictation,
-    ));
-    actions.add_child(action_btn(
-        if state.iroh_link.is_some() {
-            "LAN Active"
-        } else {
-            "Pair Mobile (LAN)"
-        },
-        if state.iroh_link.is_some() {
-            "#1f4d35"
-        } else {
-            "#223447"
-        },
-        if state.iroh_link.is_some() {
-            "#b9ffd7"
-        } else {
-            "#c5e1ff"
-        },
-        data_handle.clone(),
-        on_pair_mobile_lan,
-    ));
-    actions.add_child(action_btn(
-        "Open Doc",
-        "#32304d",
-        "#dcd8ff",
-        data_handle.clone(),
-        on_open_office_doc,
-    ));
-    actions.add_child(action_btn(
-        "Azlin Drive",
-        "#25363d",
-        "#bcecff",
-        data_handle.clone(),
-        on_check_azlin_drive,
-    ));
-    actions.add_child(action_btn(
-        "Web Search",
-        "#1f3e4a",
-        "#c8f0ff",
-        data_handle.clone(),
-        on_open_search_popup,
-    ));
-    actions.add_child(action_btn(
-        "Refresh",
-        "#1b261e",
-        "#9cb29f",
-        data_handle.clone(),
-        on_refresh,
-    ));
-    sidebar.add_child(actions);
+        }))
+        .with_tag(TAG_VOICE),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Web Search")).with_tag(TAG_WEB_SEARCH),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Crypto Top-Up (PPQ)")).with_tag(TAG_PPQ),
+    );
+    actions_section.add_row(
+        SidebarRow::create(azul::str::String::from("Venice Web3 Keys")).with_tag(TAG_VENICE),
+    );
+    actions_section
+        .add_row(SidebarRow::create(azul::str::String::from("Refresh")).with_tag(TAG_REFRESH));
+
+    let nav_sidebar = Sidebar::create()
+        .with_section(sources_section)
+        .with_section(actions_section)
+        .with_on_event(data_handle.clone(), on_sidebar_event)
+        .dom();
+
+    // ---- 2. Secondary Sidebar Column (Scrollable Oldest-First Session List) ----
+    let mut session_list_pane = Dom::create_div();
+    session_list_pane.set_css(
+        "min-width: 240px; height: 100%; background-color: #111813; \
+         color: #e8f1e9; display: flex; flex-direction: column;",
+    );
+    let mut list_hdr = Dom::create_div();
+    list_hdr.set_css("padding: 10px 12px; border-bottom: 1px solid #263529;");
+    let mut lh_title = Dom::create_p_with_text(
+        format!(
+            "Sessions ({}) · oldest first",
+            state.filtered_indices().len()
+        )
+        .as_str(),
+    );
+    lh_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0 0 2px 0;");
+    list_hdr.add_child(lh_title);
+    let mut lh_sub = Dom::create_p_with_text(
+        format!(
+            "Total disk: {}  ·  {}",
+            format_bytes(state.overview.total_bytes),
+            state.date_range_label.as_deref().unwrap_or("all dates")
+        )
+        .as_str(),
+    );
+    lh_sub.set_css("font-size: 10px; color: #9db49f; margin: 0;");
+    list_hdr.add_child(lh_sub);
+    session_list_pane.add_child(list_hdr);
 
     // Scrollable session list
     let mut list = Dom::create_div();
@@ -1438,7 +1435,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         );
         list.add_child(row);
     }
-    sidebar.add_child(list);
+    session_list_pane.add_child(list);
 
     // ---- Main Pane (Disk Breakdown + Archive Status + Conversation Preview) ----
     let mut main_pane = Dom::create_div();
@@ -1820,19 +1817,37 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         );
         main_pane.add_child(webview);
     } else {
-        // Scrollable Markdown-rendered conversation preview
-        let mut preview = render_markdown_dom(state.preview_text.as_str());
-        preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px;");
+        // Scrollable rich Markdown + decoded base64 image conversation preview
+        let mut preview = render_parsed_session_dom(&state.preview_parsed);
+        preview.set_css(
+            "flex-grow: 1; overflow-y: auto; padding: 14px 20px; display: flex; \
+             flex-direction: column; gap: 8px;",
+        );
         main_pane.add_child(preview);
     }
 
+    // Dual-sidebar shell: Azul Titlebar (window is NoTitle) + Sidebar kit + SplitPane(session_list, main_pane)
+    let titlebar = Titlebar::create(azul::str::String::from(
+        "Kraut Code — Sessions & Archive Hub",
+    ))
+    .dom();
+    let split = SplitPane::create(SplitDirection::Horizontal, session_list_pane, main_pane).dom();
+
+    let mut content_row = Dom::create_div();
+    content_row.set_css("display: flex; flex-direction: row; flex-grow: 1; min-height: 0;");
+    content_row.add_child(nav_sidebar);
+    content_row.add_child(split);
+
     let mut body = Dom::create_body();
     body.set_css(
-        "display: flex; flex-direction: row; height: 100%; width: 100%; margin: 0; \
-         background-color: #0d120e; font-family: sans-serif;",
+        format!(
+            "display: flex; flex-direction: column; height: 100%; width: 100%; margin: 0; \
+             background-color: #0d120e; font-family: {CALMET_STACK};"
+        )
+        .as_str(),
     );
-    body.add_child(sidebar);
-    body.add_child(main_pane);
+    body.add_child(titlebar);
+    body.add_child(content_row);
     body
 }
 
@@ -1885,8 +1900,177 @@ fn render_qr_dom(symbol: &QrCode, module: usize) -> Dom {
     rows
 }
 
+fn render_parsed_session_dom(preview: &ParsedSessionPreview) -> Dom {
+    let mut container = Dom::create_div();
+    container.set_css("display: flex; flex-direction: column; gap: 8px;");
+
+    for block in &preview.blocks {
+        match block {
+            ParsedSessionBlock::Turn { role, markdown } => {
+                let is_user = role.eq_ignore_ascii_case("user");
+                let accent = if is_user { "#eb8252" } else { "#8de08b" };
+                let bg = if is_user { "#181412" } else { "#111914" };
+                let mut card = Dom::create_div();
+                card.set_css(
+                    format!(
+                        "background-color: {bg}; border-left: 3px solid {accent}; \
+                         border-radius: 6px; padding: 10px 14px; display: flex; \
+                         flex-direction: column; gap: 4px;"
+                    )
+                    .as_str(),
+                );
+                let mut badge = Dom::create_p_with_text(role.to_ascii_uppercase().as_str());
+                badge.set_css(
+                    format!(
+                        "font-size: 10px; font-weight: bold; letter-spacing: 0.08em; \
+                         color: {accent}; margin: 0 0 2px 0;"
+                    )
+                    .as_str(),
+                );
+                card.add_child(badge);
+                card.add_child(render_markdown_dom(markdown));
+                container.add_child(card);
+            }
+            ParsedSessionBlock::Thinking(t) => {
+                let mut card = Dom::create_div();
+                card.set_css(
+                    "background-color: #14171a; border-left: 2px solid #6b7280; \
+                     padding: 6px 12px; border-radius: 4px;",
+                );
+                let mut lbl = Dom::create_p_with_text(
+                    format!(
+                        "∴ Thinking ({} chars): {}",
+                        t.len(),
+                        t.lines().next().unwrap_or("")
+                    )
+                    .as_str(),
+                );
+                lbl.set_css(
+                    "font-size: 11px; font-style: italic; color: #9aa3ad; margin: 0; line-height: 1.4;",
+                );
+                card.add_child(lbl);
+                container.add_child(card);
+            }
+            ParsedSessionBlock::ToolCall { name, summary } => {
+                let mut row = Dom::create_div();
+                row.set_css(
+                    "background-color: #121c18; border: 1px solid #24382d; \
+                     border-radius: 5px; padding: 6px 10px;",
+                );
+                let mut p = Dom::create_p_with_text(format!("● {name}({summary})").as_str());
+                p.set_css(
+                    "font-family: monospace; font-size: 11px; color: #9ee0a4; margin: 0; \
+                     line-height: 1.35;",
+                );
+                row.add_child(p);
+                container.add_child(row);
+            }
+            ParsedSessionBlock::ToolResult { output, is_error } => {
+                let border = if *is_error { "#703030" } else { "#243529" };
+                let fg = if *is_error { "#ffb4b4" } else { "#b9cbbd" };
+                let mut box_div = Dom::create_div();
+                box_div.set_css(
+                    format!(
+                        "background-color: #0e1410; border: 1px solid {border}; \
+                         border-radius: 5px; padding: 6px 10px;"
+                    )
+                    .as_str(),
+                );
+                let mut pre = Dom::create_p_with_text(output.as_str());
+                pre.set_css(
+                    format!(
+                        "font-family: monospace; font-size: 11px; color: {fg}; \
+                         margin: 0; white-space: pre-wrap; line-height: 1.35;"
+                    )
+                    .as_str(),
+                );
+                box_div.add_child(pre);
+                container.add_child(box_div);
+            }
+            ParsedSessionBlock::Image {
+                media_type,
+                bytes,
+                size_bytes,
+            } => {
+                let mut img_card = Dom::create_div();
+                img_card.set_css(
+                    "background-color: #141a15; border: 1px solid #2c4030; \
+                     border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 4px;",
+                );
+                let mut caption = Dom::create_p_with_text(
+                    format!(
+                        "Image · {media_type} · {}",
+                        format_bytes(*size_bytes as u64)
+                    )
+                    .as_str(),
+                );
+                caption.set_css("font-size: 10px; color: #9ec5a2; margin: 0;");
+                img_card.add_child(caption);
+                let decoded =
+                    match RawImage::decode_image_bytes_any(U8VecRef::from(bytes.as_slice())) {
+                        ResultRawImageDecodeImageError::Ok(raw) => raw
+                            .thumbnail(MAX_IMAGE_THUMB_PX, 720)
+                            .into_option()
+                            .and_then(|t| ImageRef::create_rawimage(t).into_option()),
+                        ResultRawImageDecodeImageError::Err(_) => None,
+                    };
+                if let Some(img_ref) = decoded {
+                    let mut img_dom = Dom::create_image(img_ref);
+                    img_dom.set_css("max-width: 100%; border-radius: 4px;");
+                    img_card.add_child(img_dom);
+                } else {
+                    let mut fallback = Dom::create_p_with_text("(unable to decode inline image)");
+                    fallback.set_css("font-size: 11px; color: #b59a8a; margin: 0;");
+                    img_card.add_child(fallback);
+                }
+                container.add_child(img_card);
+            }
+            ParsedSessionBlock::ImagePlaceholder {
+                media_type,
+                size_bytes,
+                note,
+            } => {
+                let mut ph = Dom::create_p_with_text(
+                    format!(
+                        "[Image · {media_type} · {} · {note}]",
+                        format_bytes(*size_bytes as u64)
+                    )
+                    .as_str(),
+                );
+                ph.set_css(
+                    "font-family: monospace; font-size: 11px; color: #9cb29f; \
+                     padding: 6px 10px; background-color: #131a15; border-radius: 4px; margin: 0;",
+                );
+                container.add_child(ph);
+            }
+            ParsedSessionBlock::Note(n) => {
+                let mut p = Dom::create_p_with_text(n.as_str());
+                p.set_css(
+                    "font-size: 11px; color: #9ab29d; margin: 0; white-space: pre-wrap; line-height: 1.4;",
+                );
+                container.add_child(p);
+            }
+        }
+    }
+
+    if preview.truncated {
+        let mut note = Dom::create_p_with_text(
+            format!(
+                "… preview capped at first 80 turns ({} inline image(s) seen, {} decoded) for fast scrolling.",
+                preview.total_images_seen, preview.decoded_images
+            )
+            .as_str(),
+        );
+        note.set_css("font-size: 11px; font-style: italic; color: #8fa692; margin: 6px 0 0 0;");
+        container.add_child(note);
+    }
+
+    container
+}
+
 fn render_markdown_dom(text: &str) -> Dom {
     let mut container = Dom::create_div();
+    container.set_css("display: flex; flex-direction: column; gap: 3px;");
     let mut in_code = false;
     let mut code_buf: Vec<&str> = Vec::new();
     let flush_code = |container: &mut Dom, buf: &mut Vec<&str>| {
@@ -1895,12 +2079,13 @@ fn render_markdown_dom(text: &str) -> Dom {
         }
         let mut box_div = Dom::create_div();
         box_div.set_css(
-            "background-color: #121a14; border: 1px solid #263529; border-radius: 6px; \
-             padding: 8px 10px; margin: 4px 0;",
+            "background-color: #0e1410; border: 1px solid #263529; border-radius: 6px; \
+             padding: 8px 10px; margin: 3px 0;",
         );
         let mut pre = Dom::create_p_with_text(buf.join("\n").as_str());
         pre.set_css(
-            "font-family: monospace; font-size: 11px; color: #cbe7cb; margin: 0; white-space: pre-wrap;",
+            "font-family: monospace; font-size: 11px; color: #cbe7cb; margin: 0; \
+             white-space: pre-wrap; line-height: 1.4;",
         );
         box_div.add_child(pre);
         container.add_child(box_div);
@@ -1920,21 +2105,51 @@ fn render_markdown_dom(text: &str) -> Dom {
             code_buf.push(raw);
             continue;
         }
-        if let Some(heading) = trimmed.strip_prefix("#") {
+        if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+            let mut hr = Dom::create_div();
+            hr.set_css("height: 1px; background-color: #2a3c2d; margin: 6px 0;");
+            container.add_child(hr);
+        } else if let Some(heading) = trimmed.strip_prefix('#') {
+            let level = trimmed.bytes().take_while(|b| *b == b'#').count();
+            let size = match level {
+                1 => "16px",
+                2 => "14px",
+                _ => "13px",
+            };
             let level_stripped = heading.trim_start_matches('#').trim_start();
             let mut h = Dom::create_p_with_text(level_stripped);
-            h.set_css("font-size: 13px; font-weight: bold; color: #8de08b; margin: 8px 0 2px 0;");
+            h.set_css(
+                format!(
+                    "font-size: {size}; font-weight: bold; color: #9de8a0; \
+                     margin: 6px 0 2px 0; line-height: 1.35;"
+                )
+                .as_str(),
+            );
             container.add_child(h);
+        } else if let Some(q) = trimmed.strip_prefix("> ") {
+            let mut bq = Dom::create_p_with_text(q);
+            bq.set_css(
+                "font-size: 12px; font-style: italic; color: #a9c0ac; \
+                 border-left: 2px solid #4d6b52; padding-left: 10px; margin: 2px 0; line-height: 1.45;",
+            );
+            container.add_child(bq);
         } else if let Some(item) = trimmed
             .strip_prefix("- ")
             .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
         {
-            let mut li = Dom::create_p_with_text(format!("• {item}").as_str());
-            li.set_css("font-size: 12px; line-height: 1.45; color: #e2ede3; margin: 0 0 3px 12px;");
+            let li = render_inline_md_row(
+                "• ",
+                item,
+                "font-size: 12px; line-height: 1.5; color: #e2ede3; margin: 0 0 2px 12px;",
+            );
             container.add_child(li);
         } else if !trimmed.is_empty() {
-            let mut p = Dom::create_p_with_text(raw);
-            p.set_css("font-size: 12px; line-height: 1.45; color: #e2ede3; margin: 0 0 5px 0;");
+            let p = render_inline_md_row(
+                "",
+                raw,
+                "font-size: 12px; line-height: 1.5; color: #e2ede3; margin: 0 0 3px 0;",
+            );
             container.add_child(p);
         }
     }
@@ -1942,11 +2157,84 @@ fn render_markdown_dom(text: &str) -> Dom {
     container
 }
 
+fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
+    let mut row = Dom::create_div();
+    row.set_css(
+        format!("display: flex; flex-direction: row; flex-wrap: wrap; {base_css}").as_str(),
+    );
+    if !prefix.is_empty() {
+        let mut bullet = Dom::create_span_with_text(prefix);
+        bullet.set_css("color: #8de08b; font-weight: bold; margin-right: 4px;");
+        row.add_child(bullet);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut buf = String::new();
+    let mut i = 0usize;
+    let flush = |row: &mut Dom, buf: &mut String| {
+        if !buf.is_empty() {
+            row.add_child(Dom::create_span_with_text(std::mem::take(buf).as_str()));
+        }
+    };
+    while i < chars.len() {
+        if chars[i] == '`'
+            && let Some(end) = chars[i + 1..].iter().position(|c| *c == '`')
+        {
+            flush(&mut row, &mut buf);
+            let code: String = chars[i + 1..i + 1 + end].iter().collect();
+            let mut span = Dom::create_code_with_text(code.as_str());
+            span.set_css(
+                "font-family: monospace; font-size: 11px; color: #bae2b2; \
+                 background-color: #1c281e; padding: 0 3px; border-radius: 3px;",
+            );
+            row.add_child(span);
+            i += 2 + end;
+            continue;
+        }
+        if i + 1 < chars.len()
+            && chars[i] == '*'
+            && chars[i + 1] == '*'
+            && let Some(end) = chars[i + 2..].windows(2).position(|w| w == ['*', '*'])
+        {
+            flush(&mut row, &mut buf);
+            let bold: String = chars[i + 2..i + 2 + end].iter().collect();
+            let mut span = Dom::create_strong_with_text(bold.as_str());
+            span.set_css("font-weight: bold; color: #f4f2ec;");
+            row.add_child(span);
+            i += 4 + end;
+            continue;
+        }
+        if chars[i] == '*'
+            && chars.get(i + 1).is_some_and(|c| !c.is_whitespace())
+            && let Some(end) = chars[i + 1..].iter().position(|c| *c == '*')
+            && end > 0
+        {
+            flush(&mut row, &mut buf);
+            let italic: String = chars[i + 1..i + 1 + end].iter().collect();
+            let mut span = Dom::create_em_with_text(italic.as_str());
+            span.set_css("font-style: italic; color: #e2ede3;");
+            row.add_child(span);
+            i += 2 + end;
+            continue;
+        }
+        buf.push(chars[i]);
+        i += 1;
+    }
+    flush(&mut row, &mut buf);
+    row
+}
+
 pub fn run_gui() {
-    let app = App::create(RefAny::new(AppState::load()), AppConfig::create());
+    let mut config = AppConfig::create();
+    config.add_font("Calmet UI", CALMET_REGULAR.to_vec());
+    config.add_font("Calmet UI", CALMET_ITALIC.to_vec());
+    config.set_theme_font(azul::str::String::from(CALMET_STACK));
+
+    let app = App::create(RefAny::new(AppState::load()), config);
     let mut window = WindowCreateOptions::create(layout);
     window.window_state.title = "Kraut Code — Sessions & Archive Hub".into();
-    window.window_state.size.dimensions = LogicalSize::create(1180.0, 740.0);
+    window.window_state.size.dimensions = LogicalSize::create(1240.0, 760.0);
+    // Disable native OS titlebar — app draws Azul's Titlebar widget.
+    window.window_state.flags.decorations = WindowDecorations::NoTitle;
     // Explicitly disable GPU acceleration — pure CPU software rendering via azul cpurender.
     window.window_state.renderer_options.hw_accel = HwAcceleration::Disabled;
     app.run(window);

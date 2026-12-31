@@ -2399,7 +2399,6 @@ fn render_search_payments_modal(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn render_archive_modal(
     frame: &mut Frame,
     area: Rect,
@@ -2545,11 +2544,11 @@ fn render_archive_modal(
 
     if let Some((done, total, _)) = progress {
         let bar_w = 24.min(max_w.saturating_sub(18)).max(8);
-        let pct = if total == 0 {
-            100
-        } else {
-            ((done.saturating_mul(100)) / total).min(100)
-        };
+        let pct = done
+            .saturating_mul(100)
+            .checked_div(total)
+            .unwrap_or(100)
+            .min(100);
         let filled = (bar_w.saturating_mul(pct)) / 100;
         let bar = format!("{}{}", "█".repeat(filled), "░".repeat(bar_w - filled));
         lines.push(Line::from(vec![

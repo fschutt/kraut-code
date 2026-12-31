@@ -665,22 +665,73 @@ pub fn default_archive_dir() -> PathBuf {
     PathBuf::from(".kraut/archives")
 }
 
-/// Read a human-readable preview of the selected session (first ~120 lines/messages).
-pub fn read_session_preview(session: &UnifiedSession, max_chars: usize) -> String {
+/// A single parsed block from a local AI coding session transcript.
+#[derive(Debug, Clone)]
+pub enum ParsedSessionBlock {
+    Turn {
+        role: String,
+        markdown: String,
+    },
+    Thinking(String),
+    ToolCall {
+        name: String,
+        summary: String,
+    },
+    ToolResult {
+        output: String,
+        is_error: bool,
+    },
+    Image {
+        media_type: String,
+        bytes: Vec<u8>,
+        size_bytes: usize,
+    },
+    ImagePlaceholder {
+        media_type: String,
+        size_bytes: usize,
+        note: String,
+    },
+    Note(String),
+}
+
+/// Structured preview of a session safe to render for huge base64-heavy transcripts.
+#[derive(Debug, Clone, Default)]
+pub struct ParsedSessionPreview {
+    pub blocks: Vec<ParsedSessionBlock>,
+    pub truncated: bool,
+    pub total_images_seen: usize,
+    pub decoded_images: usize,
+}
+
+const MAX_PREVIEW_LINE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_DECODED_IMAGE_BYTES: usize = 6 * 1024 * 1024;
+
+/// Streams a session file (bounded memory, never loads huge JSONL blobs into RAM)
+/// into structured Markdown turns and decoded inline base64 images.
+pub fn read_session_parsed(
+    session: &UnifiedSession,
+    max_turns: usize,
+    max_images: usize,
+) -> ParsedSessionPreview {
+    use std::io::{BufRead, BufReader};
+
     let target = if session.is_dir {
         let ant = session.path.join(".system_generated/logs/transcript.jsonl");
         if ant.is_file() {
             ant
         } else {
-            return format!(
-                "{} session ({})\nPath: {}\nSize: {} ({} file(s))\nModified: {}",
-                session.source.label(),
-                session.id,
-                session.path.display(),
-                format_bytes(session.size_bytes),
-                session.file_count,
-                session.modified.format("%Y-%m-%d %H:%M UTC")
-            );
+            return ParsedSessionPreview {
+                blocks: vec![ParsedSessionBlock::Note(format!(
+                    "{} session ({})\nPath: {}\nSize: {} ({} file(s))\nModified: {}",
+                    session.source.label(),
+                    session.id,
+                    session.path.display(),
+                    format_bytes(session.size_bytes),
+                    session.file_count,
+                    session.modified.format("%Y-%m-%d %H:%M UTC")
+                ))],
+                ..Default::default()
+            };
         }
     } else {
         session.path.clone()
@@ -697,68 +748,418 @@ pub fn read_session_preview(session: &UnifiedSession, max_chars: usize) -> Strin
                 .collect();
             format!("\nWAL/SHM companions: {}", names.join(", "))
         };
-        return format!(
-            "{} SQLite database ({})\nPath: {}\nSize: {} ({} file(s)){}\nModified: {}",
-            session.source.label(),
-            session.id,
-            session.path.display(),
-            format_bytes(session.size_bytes),
-            session.file_count,
-            companion_note,
-            session.modified.format("%Y-%m-%d %H:%M UTC")
-        );
+        return ParsedSessionPreview {
+            blocks: vec![ParsedSessionBlock::Note(format!(
+                "{} SQLite database ({})\nPath: {}\nSize: {} ({} file(s)){}\nModified: {}",
+                session.source.label(),
+                session.id,
+                session.path.display(),
+                format_bytes(session.size_bytes),
+                session.file_count,
+                companion_note,
+                session.modified.format("%Y-%m-%d %H:%M UTC")
+            ))],
+            ..Default::default()
+        };
     }
 
-    let Ok(text) = std::fs::read_to_string(&target) else {
-        return format!("Unable to read {}", target.display());
+    let Ok(file) = std::fs::File::open(&target) else {
+        return ParsedSessionPreview {
+            blocks: vec![ParsedSessionBlock::Note(format!(
+                "Unable to open {}",
+                target.display()
+            ))],
+            ..Default::default()
+        };
     };
-    let mut out = String::new();
-    for line in text.lines().take(60) {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
-            let role = val
-                .pointer("/message/role")
-                .or_else(|| val.get("role"))
-                .and_then(|r| r.as_str())
-                .unwrap_or("entry");
-            let body = val
-                .pointer("/message/content")
-                .and_then(|c| {
-                    c.as_str().map(str::to_string).or_else(|| {
-                        c.as_array().map(|arr| {
-                            arr.iter()
-                                .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        })
-                    })
-                })
-                .or_else(|| {
-                    val.get("content")
-                        .and_then(|c| c.as_str())
-                        .map(str::to_string)
-                })
-                .unwrap_or_default();
-            if !body.trim().is_empty() {
-                out.push_str(&format!("[{role}] {}\n\n", body.trim()));
-                if out.len() >= max_chars {
-                    out.truncate(max_chars);
-                    out.push_str("\n… [preview truncated]");
-                    break;
-                }
+
+    let mut preview = ParsedSessionPreview::default();
+    let mut reader = BufReader::new(file);
+    let mut buf = Vec::new();
+    let mut turns_seen = 0usize;
+
+    loop {
+        buf.clear();
+        let Ok(n) = reader.read_until(b'\n', &mut buf) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        if buf.len() > MAX_PREVIEW_LINE_BYTES {
+            preview.blocks.push(ParsedSessionBlock::Note(format!(
+                "Skipped oversized line ({})",
+                format_bytes(buf.len() as u64)
+            )));
+            continue;
+        }
+        let Ok(line) = std::str::from_utf8(&buf) else {
+            continue;
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            let before = preview.blocks.len();
+            parse_json_entry_into_blocks(&val, max_images, &mut preview);
+            if preview.blocks.len() > before {
+                turns_seen += 1;
             }
+        } else if !trimmed.starts_with('{') {
+            preview.blocks.push(ParsedSessionBlock::Turn {
+                role: "note".to_string(),
+                markdown: trimmed.chars().take(4_000).collect(),
+            });
+            turns_seen += 1;
+        }
+
+        if turns_seen >= max_turns {
+            preview.truncated = true;
+            break;
         }
     }
-    if out.is_empty() {
-        format!(
-            "{} session ({})\nSize: {} ({} file(s))",
-            session.source.label(),
-            session.id,
-            format_bytes(session.size_bytes),
-            session.file_count
-        )
-    } else {
-        out
+
+    if preview.blocks.is_empty() {
+        preview.blocks.push(ParsedSessionBlock::Note(format!(
+            "No readable turns found in {} ({})",
+            target.display(),
+            format_bytes(session.size_bytes)
+        )));
     }
+    preview
+}
+
+fn parse_json_entry_into_blocks(
+    val: &serde_json::Value,
+    max_images: usize,
+    preview: &mut ParsedSessionPreview,
+) {
+    let role = val
+        .pointer("/message/role")
+        .or_else(|| val.get("role"))
+        .or_else(|| val.get("type"))
+        .and_then(|r| r.as_str())
+        .unwrap_or("entry");
+    if matches!(
+        role,
+        "file-history-snapshot" | "queue-operation" | "summary"
+    ) {
+        if let Some(sum) = val.get("summary").and_then(|s| s.as_str()) {
+            preview
+                .blocks
+                .push(ParsedSessionBlock::Note(format!("Summary: {sum}")));
+        }
+        return;
+    }
+
+    if let Some(content) = val
+        .pointer("/message/content")
+        .or_else(|| val.get("content"))
+    {
+        match content {
+            serde_json::Value::String(s) => {
+                let text = s.trim();
+                if !text.is_empty() {
+                    if let Some((media_type, bytes, size_bytes, note)) =
+                        try_extract_data_uri_image(text)
+                    {
+                        push_image_block(media_type, bytes, size_bytes, note, max_images, preview);
+                    } else {
+                        preview.blocks.push(ParsedSessionBlock::Turn {
+                            role: role.to_string(),
+                            markdown: text.chars().take(8_000).collect(),
+                        });
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    let kind = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                    match kind {
+                        "text" => {
+                            if let Some(t) = item.get("text").and_then(|t| t.as_str()) {
+                                let cleaned = t.trim();
+                                if !cleaned.is_empty() {
+                                    preview.blocks.push(ParsedSessionBlock::Turn {
+                                        role: role.to_string(),
+                                        markdown: cleaned.chars().take(8_000).collect(),
+                                    });
+                                }
+                            }
+                        }
+                        "thinking" => {
+                            if let Some(t) = item.get("thinking").and_then(|t| t.as_str()) {
+                                let cleaned = t.trim();
+                                if !cleaned.is_empty() {
+                                    preview.blocks.push(ParsedSessionBlock::Thinking(
+                                        cleaned.chars().take(2_000).collect(),
+                                    ));
+                                }
+                            }
+                        }
+                        "tool_use" => {
+                            let name = item
+                                .get("name")
+                                .and_then(|n| n.as_str())
+                                .unwrap_or("Tool")
+                                .to_string();
+                            let summary = item
+                                .get("input")
+                                .map(|inp| inp.to_string().chars().take(160).collect::<String>())
+                                .unwrap_or_default();
+                            preview
+                                .blocks
+                                .push(ParsedSessionBlock::ToolCall { name, summary });
+                        }
+                        "tool_result" => {
+                            let is_error = item
+                                .get("is_error")
+                                .and_then(|b| b.as_bool())
+                                .unwrap_or(false);
+                            if let Some(sub) = item.get("content") {
+                                if let Some(arr) = sub.as_array() {
+                                    let mut parts = Vec::new();
+                                    for b in arr {
+                                        if b.get("type").and_then(|t| t.as_str()) == Some("image") {
+                                            extract_image_object(b, max_images, preview);
+                                        } else if let Some(t) =
+                                            b.get("text").and_then(|t| t.as_str())
+                                        {
+                                            parts.push(t.to_string());
+                                        }
+                                    }
+                                    let joined = parts.join("\n");
+                                    if !joined.trim().is_empty() {
+                                        preview.blocks.push(ParsedSessionBlock::ToolResult {
+                                            output: joined.chars().take(1_500).collect(),
+                                            is_error,
+                                        });
+                                    }
+                                } else if let Some(s) = sub.as_str()
+                                    && !s.trim().is_empty()
+                                {
+                                    preview.blocks.push(ParsedSessionBlock::ToolResult {
+                                        output: s.chars().take(1_500).collect(),
+                                        is_error,
+                                    });
+                                }
+                            }
+                        }
+                        "image" | "image_url" => extract_image_object(item, max_images, preview),
+                        _ => {
+                            if let Some(t) = item.get("text").and_then(|t| t.as_str())
+                                && !t.trim().is_empty()
+                            {
+                                preview.blocks.push(ParsedSessionBlock::Turn {
+                                    role: role.to_string(),
+                                    markdown: t.trim().chars().take(4_000).collect(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    if let Some(text) = val
+        .get("text")
+        .or_else(|| val.get("prompt"))
+        .or_else(|| val.get("output"))
+        .and_then(|v| v.as_str())
+    {
+        let cleaned = text.trim();
+        if !cleaned.is_empty() {
+            preview.blocks.push(ParsedSessionBlock::Turn {
+                role: role.to_string(),
+                markdown: cleaned.chars().take(4_000).collect(),
+            });
+        }
+    }
+}
+
+fn push_image_block(
+    media_type: String,
+    bytes: Option<Vec<u8>>,
+    size_bytes: usize,
+    note: Option<String>,
+    max_images: usize,
+    preview: &mut ParsedSessionPreview,
+) {
+    preview.total_images_seen += 1;
+    if let Some(raw) = bytes
+        && preview.decoded_images < max_images
+    {
+        preview.decoded_images += 1;
+        preview.blocks.push(ParsedSessionBlock::Image {
+            media_type,
+            bytes: raw,
+            size_bytes,
+        });
+    } else {
+        let why = note.unwrap_or_else(|| format!("preview cap ({max_images} images)"));
+        preview.blocks.push(ParsedSessionBlock::ImagePlaceholder {
+            media_type,
+            size_bytes,
+            note: why,
+        });
+    }
+}
+
+fn extract_image_object(
+    item: &serde_json::Value,
+    max_images: usize,
+    preview: &mut ParsedSessionPreview,
+) {
+    use base64::Engine;
+
+    if let Some(url) = item
+        .pointer("/image_url/url")
+        .or_else(|| item.get("url"))
+        .and_then(|u| u.as_str())
+        && let Some((mt, bytes, sz, note)) = try_extract_data_uri_image(url)
+    {
+        push_image_block(mt, bytes, sz, note, max_images, preview);
+        return;
+    }
+
+    let Some(src) = item.get("source").and_then(|s| s.as_object()) else {
+        return;
+    };
+    if src.get("type").and_then(|t| t.as_str()) != Some("base64") {
+        return;
+    }
+    let media_type = src
+        .get("media_type")
+        .and_then(|m| m.as_str())
+        .unwrap_or("image/png")
+        .to_string();
+    let Some(data_b64) = src.get("data").and_then(|d| d.as_str()) else {
+        return;
+    };
+    let approx = (data_b64.len() * 3) / 4;
+    if approx > MAX_DECODED_IMAGE_BYTES || preview.decoded_images >= max_images {
+        push_image_block(
+            media_type,
+            None,
+            approx,
+            Some(if approx > MAX_DECODED_IMAGE_BYTES {
+                "oversized for inline preview".to_string()
+            } else {
+                format!("preview cap ({max_images} images)")
+            }),
+            max_images,
+            preview,
+        );
+        return;
+    }
+    let clean: String = data_b64.chars().filter(|c| !c.is_whitespace()).collect();
+    match base64::engine::general_purpose::STANDARD.decode(&clean) {
+        Ok(bytes) => {
+            let sz = bytes.len();
+            push_image_block(media_type, Some(bytes), sz, None, max_images, preview);
+        }
+        Err(_) => {
+            push_image_block(
+                media_type,
+                None,
+                approx,
+                Some("invalid base64 payload".to_string()),
+                max_images,
+                preview,
+            );
+        }
+    }
+}
+
+fn try_extract_data_uri_image(s: &str) -> Option<(String, Option<Vec<u8>>, usize, Option<String>)> {
+    use base64::Engine;
+    let rest = s.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(";base64,")?;
+    if !meta.starts_with("image/") {
+        return None;
+    }
+    let approx = (payload.len() * 3) / 4;
+    if approx > MAX_DECODED_IMAGE_BYTES {
+        return Some((
+            meta.to_string(),
+            None,
+            approx,
+            Some("oversized for inline preview".to_string()),
+        ));
+    }
+    let clean: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+    match base64::engine::general_purpose::STANDARD.decode(&clean) {
+        Ok(bytes) => {
+            let sz = bytes.len();
+            Some((meta.to_string(), Some(bytes), sz, None))
+        }
+        Err(_) => Some((
+            meta.to_string(),
+            None,
+            approx,
+            Some("invalid base64 payload".to_string()),
+        )),
+    }
+}
+
+/// Read a human-readable Markdown preview of the selected session (streaming, never dumps raw base64).
+pub fn read_session_preview(session: &UnifiedSession, max_chars: usize) -> String {
+    let parsed = read_session_parsed(session, 60, 0);
+    let mut out = String::new();
+    for block in parsed.blocks {
+        match block {
+            ParsedSessionBlock::Turn { role, markdown } => {
+                out.push_str(&format!(
+                    "### {}\n{}\n\n",
+                    role.to_ascii_uppercase(),
+                    markdown
+                ));
+            }
+            ParsedSessionBlock::Thinking(t) => {
+                out.push_str(&format!(
+                    "> *Thinking ({} chars)*\n> {}\n\n",
+                    t.len(),
+                    t.lines().next().unwrap_or("")
+                ));
+            }
+            ParsedSessionBlock::ToolCall { name, summary } => {
+                out.push_str(&format!("- **Tool `{name}`**: `{summary}`\n\n"));
+            }
+            ParsedSessionBlock::ToolResult { output, is_error } => {
+                let tag = if is_error { "error" } else { "result" };
+                out.push_str(&format!("```{tag}\n{output}\n```\n\n"));
+            }
+            ParsedSessionBlock::Image {
+                media_type,
+                size_bytes,
+                ..
+            }
+            | ParsedSessionBlock::ImagePlaceholder {
+                media_type,
+                size_bytes,
+                ..
+            } => {
+                out.push_str(&format!(
+                    "- *[Image: `{media_type}`, {}]*\n\n",
+                    format_bytes(size_bytes as u64)
+                ));
+            }
+            ParsedSessionBlock::Note(n) => {
+                out.push_str(&format!("{n}\n\n"));
+            }
+        }
+        if out.len() >= max_chars {
+            out.truncate(max_chars);
+            out.push_str("\n… [preview truncated]");
+            break;
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
