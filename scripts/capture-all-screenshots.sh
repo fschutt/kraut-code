@@ -16,7 +16,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 KRAUT_BIN="${KRAUT_BIN:-$(command -v kraut)}"
-echo "Using kraut binary: $KRAUT_BIN ($("$KRAUT_BIN" --version))"
+EXPECTED_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+ACTUAL_VER="$("$KRAUT_BIN" --version 2>/dev/null | awk '{print $2}' || true)"
+echo "Using kraut binary: $KRAUT_BIN (version=${ACTUAL_VER:-unknown}, Cargo.toml=${EXPECTED_VER:-unknown})"
+if [ -n "$EXPECTED_VER" ] && [ -n "$ACTUAL_VER" ] && [ "$ACTUAL_VER" != "$EXPECTED_VER" ] && [ "${ALLOW_STALE_BIN:-0}" != "1" ]; then
+  echo "ERROR: $KRAUT_BIN is v$ACTUAL_VER, expected v$EXPECTED_VER from Cargo.toml." >&2
+  echo "Install the latest release (curl -fsSL https://krautcode.app/install.sh | sh) or pass ALLOW_STALE_BIN=1." >&2
+  exit 1
+fi
 
 export CAPTURE_W="${CAPTURE_W:-640}"
 export CAPTURE_H="${CAPTURE_H:-480}"
