@@ -1393,7 +1393,7 @@ def page_shell(
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/" aria-current="{'page' if slug is None else 'true'}">Docs</a></li>
-        <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html">Releases</a></li>
+        <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases/">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
       </ul>
       <div class="nav-right">
@@ -1422,13 +1422,13 @@ def page_shell(
       </div>
     </div>
     <div class="fl-m" data-accent="pink" role="group" aria-label="Releases">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/releases.html">Releases</a>
+      <a class="btn btn-primary fl-tab fl-m-head" href="/releases/">Releases</a>
       <div class="fl-m-group">
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
-          <li><a href="/releases.html#gui-binaries">Unified CLI + GUI</a></li>
-          <li><a href="/releases.html#cli-binaries">CLI-Only Binaries</a></li>
-          <li><a href="/releases.html#changelog">Changelog</a></li>
+          <li><a href="/releases/#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
+          <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>
       </div>
     </div>
@@ -1463,7 +1463,7 @@ def page_shell(
         <ul>
           <li><a href="/">Overview</a></li>
           <li><a href="/docs/">Docs</a></li>
-          <li><a href="/releases.html">Releases</a></li>
+          <li><a href="/releases/">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
         </ul>
       </nav>

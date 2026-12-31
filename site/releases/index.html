@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Releases — Kraut Code</title>
+  <meta name="description" content="Release history, unified CLI + static Azul GUI downloads, SHA-384 / SHA-256 checksums, and changelog for Kraut Code." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="navbar" role="banner">
+    <div class="container">
+      <button class="fl-orb fl-orb-menu" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="site-nav-panel">
+        <span class="fl-orb-well" aria-hidden="true"></span>
+        <span class="fl-orb-well-shadow" aria-hidden="true"></span>
+        <span class="fl-orb-well-bounce" aria-hidden="true"></span>
+        <span class="fl-orb-collar" aria-hidden="true"></span>
+        <span class="fl-orb-stone" aria-hidden="true">
+          <svg class="nav-brand-logo" viewBox="0 0 26.458 26.458" role="img" aria-label="Kraut Code" focusable="false">
+            <defs>
+              <radialGradient id="orb-orange" cx="7.0852" cy="6.1995" r="10.268" gradientTransform="matrix(1.9882 1.4077 -1.6338 2.3076 3.6338 -19.845)" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#f7a64d"/>
+                <stop offset="0.38" stop-color="#eb7226"/>
+                <stop offset="0.76" stop-color="#a63c0c"/>
+                <stop offset="1" stop-color="#6e2606"/>
+              </radialGradient>
+              <linearGradient id="orb-b" x1="3.8576" y1="7.9598" x2="21.816" y2="18.835" gradientTransform="matrix(1.2604 0 0 1.2604 -3.4443 -3.4443)" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#bf953f"/>
+                <stop offset="0.26" stop-color="#fcf6ba"/>
+                <stop offset="0.50" stop-color="#b38728"/>
+                <stop offset="0.75" stop-color="#fbf5b7"/>
+                <stop offset="1" stop-color="#aa771c"/>
+              </linearGradient>
+              <g id="orb-wheel">
+                <circle cx="13.229" cy="13.229" r="13" fill="#c24914"/>
+                <path d="M13.23 13.23L13.23 0.23A13 13 0 0 1 24.49 6.73z" fill="#dcc17c"/>
+                <path d="M13.23 13.23L24.49 6.73A13 13 0 0 1 24.49 19.73z" fill="#7c2d37"/>
+                <path d="M13.23 13.23L24.49 19.73A13 13 0 0 1 13.23 26.23z" fill="#e08b3e"/>
+                <path d="M13.23 13.23L13.23 26.23A13 13 0 0 1 1.97 19.73z" fill="#573d7b"/>
+                <path d="M13.23 13.23L1.97 19.73A13 13 0 0 1 1.97 6.73z" fill="#396a4e"/>
+              </g>
+              <filter id="orb-soft" filterUnits="userSpaceOnUse" x="-4" y="-4" width="34.46" height="34.46">
+                <feGaussianBlur stdDeviation="1.15"/>
+              </filter>
+              <mask id="orb-swirl" maskUnits="userSpaceOnUse" x="0" y="0" width="26.458" height="26.458">
+                <g class="fl-orb-swirl">
+                  <g filter="url(#orb-soft)">
+                    <circle cx="13.229" cy="13.229" r="11.3" fill="#fff"/>
+                    <g stroke="#000" stroke-linecap="round" fill="none">
+                      <path d="M13.23 1.03 Q22.5 2.5 22.8 11.2 Q20.5 16.5 16.0 16.8" stroke-width="3.6"/>
+                      <path d="M23.79 19.33 Q17.9 26.6 10.2 22.6 Q6.8 18.0 9.0 14.0" stroke-width="3.6"/>
+                      <path d="M2.67 19.33 Q-0.7 10.6 6.7 6.0 Q12.3 5.2 14.6 9.0" stroke-width="3.6"/>
+                      <path d="M23.79 7.13 Q24.6 14.8 19.4 18.2" stroke-width="2.3"/>
+                      <path d="M13.23 25.43 Q6.1 22.3 5.8 16.0" stroke-width="2.3"/>
+                      <path d="M2.67 7.13 Q8.8 1.9 14.8 4.4" stroke-width="2.3"/>
+                    </g>
+                  </g>
+                </g>
+              </mask>
+            </defs>
+            <use href="#orb-wheel"/>
+            <use href="#orb-wheel" opacity="0.45" transform="rotate(18 13.229 13.229)"/>
+            <use href="#orb-wheel" opacity="0.32" transform="rotate(36 13.229 13.229)"/>
+            <circle cx="13.229" cy="13.229" r="12.434" fill="url(#orb-orange)" mask="url(#orb-swirl)"/>
+            <circle cx="13.229" cy="13.229" r="12.73" fill="none" stroke="url(#orb-b)" stroke-width="0.6"/>
+            <path d="M9.8 8.8 L14.8 13.23 L9.8 17.66" fill="none" stroke="#1f0a00" stroke-opacity="0.38" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0.65)"/>
+            <path d="M9.8 8.8 L14.8 13.23 L9.8 17.66" fill="none" stroke="#fff7ec" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15.2 17.66 H18.2" fill="none" stroke="#fff7ec" stroke-width="2.1" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="fl-orb-gloss" aria-hidden="true"></span>
+        <span class="fl-orb-edge" aria-hidden="true"></span>
+      </button>
+      <ul class="nav-links">
+        <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
+        <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/">Docs</a></li>
+        <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases/" aria-current="page">Releases</a></li>
+        <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
+      </ul>
+      <div class="nav-right">
+        <button class="fl-menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav-panel">
+          <span class="fl-menu-icon" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="fl-menu-label">Menu</span>
+        </button>
+      </div>
+    </div>
+  </header>
+  <div class="nav-overlay" hidden></div>
+  <aside class="mobile-menu" id="site-nav-panel" aria-label="Site navigation">
+    <div class="fl-m" data-accent="green" role="group" aria-label="Overview">
+      <a class="btn btn-primary fl-tab fl-m-head" href="/">Overview</a>
+    </div>
+    <div class="fl-m" data-accent="violet" role="group" aria-label="Docs">
+      <a class="btn btn-primary fl-tab fl-m-head" href="/docs/">Docs</a>
+      <div class="fl-m-group">
+        <p aria-hidden="true">Guides</p>
+        <ul aria-label="Guides">
+          <li><a href="/docs/setup">Installation</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
+          <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
+          <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="fl-m" data-accent="pink" role="group" aria-label="Releases">
+      <a class="btn btn-primary fl-tab fl-m-head" href="/releases/" aria-current="page">Releases</a>
+      <div class="fl-m-group">
+        <p aria-hidden="true">Downloads</p>
+        <ul aria-label="Downloads">
+          <li><a href="/releases/#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
+          <li><a href="/releases/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="fl-m" data-accent="black" role="group" aria-label="GitHub">
+      <a class="btn btn-primary fl-tab fl-m-head" href="https://github.com/fschutt/kraut-code">GitHub</a>
+    </div>
+  </aside>
+
+  <main>
+    <section class="docs-hero">
+      <div class="container">
+        <h1>v0.1.8</h1>
+        <p class="docs-lede"><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.8">GitHub release v0.1.8</a></p>
+        <div class="install-box" style="margin-top: 18px;">
+          <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs-body">
+      <div class="container">
+        <div class="docs-layout">
+          <div class="docs-content">
+            <div id="releasenotes" class="release-notes">
+              <h2>Release notes</h2>
+              <ul>
+                <li>Mirrored AzWorkspace dual-sidebar UI in <code>kraut gui</code> with default <code>Chat</code> view, <code>ComboBox</code> model picker, <code>TextInput</code> composer, live Markdown streaming, voice dictation, <code>Subagents</code>, and <code>Tasks &amp; Watchers</code>.</li>
+                <li>Moved startup scans, session previews, Office docs, single-session zip archiving, chat streaming, Azlin keyring checks, and subagents off the main thread using Azul <code>Thread</code> + <code>Timer</code> and cooperative cancellation.</li>
+                <li>Fixed popup clearing, stale preview/pending-action invalidation, decoded base64 image caching, turn coalescing, and <code>ProviderError::Cancelled</code>.</li>
+                <li>Fixed TUI ANSI256 contrast, exact 1:1 scroll clamping, hanging-indent Markdown bullets, pinned bottom prompt box, and mascot-free main coding view.</li>
+              </ul>
+              <p><a href="/releases/changelog/">Full changelog (older releases) →</a></p>
+            </div>
+
+            <nav class="release-jump" aria-label="Release sections">
+              <strong class="docs-jump-label">Jump to:</strong>
+              <ul>
+                <li><a href="#gui-binaries">Unified CLI + GUI</a></li>
+                <li><a href="#cli-binaries">CLI Binaries</a></li>
+                <li><a href="#verification">Verification &amp; Docs</a></li>
+                <li><a href="/releases/changelog/">Changelog</a></li>
+                <li><a href="#source">Source</a></li>
+              </ul>
+            </nav>
+
+            <h2 id="gui-binaries" class="release-section-title">Unified CLI + Static Azul CPU GUI</h2>
+            <p class="release-note">Single binary containing both the terminal agent (<code>kraut</code>) and the pure-CPU desktop workspace (<code>kraut gui</code> — no GPU driver required).</p>
+            <div class="docs-card-grid">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-apple-darwin.tar.gz">
+                <h4>macOS (Apple Silicon)</h4>
+                <p>kraut-with-gui-aarch64-apple-darwin.tar.gz</p>
+              </a>
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz">
+                <h4>Linux (x86_64)</h4>
+                <p>kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz</p>
+              </a>
+            </div>
+
+            <h2 id="cli-binaries" class="release-section-title">CLI-Only Binaries</h2>
+            <p class="release-note">Set <code>KRAUT_NO_GUI=1</code> when running <code>install.sh</code> to fetch the smaller binary without GUI.</p>
+            <h3>macOS</h3>
+            <div class="docs-card-grid">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-apple-darwin.tar.gz">
+                <h4>Apple Silicon (ARM64)</h4>
+                <p>kraut-aarch64-apple-darwin.tar.gz</p>
+              </a>
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-apple-darwin.tar.gz">
+                <h4>Intel (x86_64)</h4>
+                <p>kraut-x86_64-apple-darwin.tar.gz</p>
+              </a>
+            </div>
+            <h3>Linux</h3>
+            <div class="docs-card-grid">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-unknown-linux-gnu.tar.gz">
+                <h4>x86_64</h4>
+                <p>kraut-x86_64-unknown-linux-gnu.tar.gz</p>
+              </a>
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-unknown-linux-gnu.tar.gz">
+                <h4>ARM64</h4>
+                <p>kraut-aarch64-unknown-linux-gnu.tar.gz</p>
+              </a>
+            </div>
+            <h3>Windows</h3>
+            <div class="docs-card-grid">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-pc-windows-msvc.zip">
+                <h4>x86_64</h4>
+                <p>kraut-x86_64-pc-windows-msvc.zip</p>
+              </a>
+            </div>
+
+            <h2 id="verification" class="release-section-title">Verification &amp; Docs</h2>
+            <div class="docs-card-grid">
+              <a class="docs-card" href="/docs/updates-and-signing">
+                <h4>SHA-384 &amp; PQC Signing</h4>
+                <p>azlin-crypto Suite 4 → Suite 3</p>
+              </a>
+              <a class="docs-card" href="/docs/">
+                <h4>Online Documentation</h4>
+                <p>Built into <code>kraut docs</code> too</p>
+              </a>
+              <a class="docs-card" href="/releases/changelog/">
+                <h4>Full Changelog</h4>
+                <p>Previous releases &amp; history</p>
+              </a>
+            </div>
+
+            <h2 id="source" class="release-section-title">Source</h2>
+            <ul>
+              <li><a href="https://github.com/fschutt/kraut-code" style="color: var(--accent);">Git repository (MIT License)</a></li>
+              <li><a href="https://github.com/fschutt/kraut-code/tree/v0.1.8" style="color: var(--accent);">Source tree at tag v0.1.8</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer role="contentinfo" class="docs-footer">
+    <div class="container">
+      <nav class="footer-links" aria-label="Pages of the site">
+        <ul>
+          <li><a href="/">Overview</a></li>
+          <li><a href="/docs/">Docs</a></li>
+          <li><a href="/releases/">Releases</a></li>
+          <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+  <script src="/site-nav.js" defer></script>
+</body>
+</html>

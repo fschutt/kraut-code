@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Releases — Kraut Code</title>
+  <title>Changelog — Kraut Code</title>
   <meta name="description" content="Release history, unified CLI + static Azul GUI downloads, SHA-384 / SHA-256 checksums, and changelog for Kraut Code." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
@@ -75,7 +75,7 @@
       <ul class="nav-links">
         <li class="nav-item" data-accent="green"><a class="btn btn-primary fl-tab" href="/">Overview</a></li>
         <li class="nav-item" data-accent="violet"><a class="btn btn-primary fl-tab" href="/docs/">Docs</a></li>
-        <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases.html" aria-current="page">Releases</a></li>
+        <li class="nav-item" data-accent="pink"><a class="btn btn-primary fl-tab" href="/releases/" aria-current="page">Releases</a></li>
         <li class="nav-item" data-accent="black"><a class="btn btn-primary fl-tab" href="https://github.com/fschutt/kraut-code">GitHub</a></li>
       </ul>
       <div class="nav-right">
@@ -104,13 +104,13 @@
       </div>
     </div>
     <div class="fl-m" data-accent="pink" role="group" aria-label="Releases">
-      <a class="btn btn-primary fl-tab fl-m-head" href="/releases.html" aria-current="page">Releases</a>
+      <a class="btn btn-primary fl-tab fl-m-head" href="/releases/" aria-current="page">Releases</a>
       <div class="fl-m-group">
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
-          <li><a href="/releases.html#gui-binaries">Unified CLI + GUI</a></li>
-          <li><a href="/releases.html#cli-binaries">CLI-Only Binaries</a></li>
-          <li><a href="/releases.html#changelog">Changelog</a></li>
+          <li><a href="/releases/#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
+          <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>
       </div>
     </div>
@@ -122,12 +122,8 @@
   <main>
     <section class="docs-hero">
       <div class="container">
-        <h1>v0.1.8</h1>
-        <p class="docs-lede"><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.8">GitHub release v0.1.8</a></p>
-        <div class="install-box" style="margin-top: 18px;">
-          <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
-          <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
-        </div>
+        <h1>Changelog</h1>
+        <p class="docs-lede"><a href="/releases/">← Latest release (v0.1.8)</a></p>
       </div>
     </section>
 
@@ -135,75 +131,6 @@
       <div class="container">
         <div class="docs-layout">
           <div class="docs-content">
-            <nav class="release-jump" aria-label="Release sections">
-              <strong class="docs-jump-label">Jump to:</strong>
-              <ul>
-                <li><a href="#gui-binaries">Unified CLI + GUI</a></li>
-                <li><a href="#cli-binaries">CLI Binaries</a></li>
-                <li><a href="#verification">Verification &amp; Docs</a></li>
-                <li><a href="#changelog">Changelog</a></li>
-                <li><a href="#source">Source</a></li>
-              </ul>
-            </nav>
-
-            <h2 id="gui-binaries" class="release-section-title">Unified CLI + Static Azul CPU GUI</h2>
-            <p class="release-note">Single binary containing both the terminal agent (<code>kraut</code>) and the pure-CPU desktop workspace (<code>kraut gui</code> — no GPU driver required).</p>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-apple-darwin.tar.gz">
-                <h4>macOS (Apple Silicon)</h4>
-                <p>kraut-with-gui-aarch64-apple-darwin.tar.gz</p>
-              </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz">
-                <h4>Linux (x86_64)</h4>
-                <p>kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz</p>
-              </a>
-            </div>
-
-            <h2 id="cli-binaries" class="release-section-title">CLI-Only Binaries</h2>
-            <p class="release-note">Set <code>KRAUT_NO_GUI=1</code> when running <code>install.sh</code> to fetch the smaller binary without GUI.</p>
-            <h3>macOS</h3>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-apple-darwin.tar.gz">
-                <h4>Apple Silicon (ARM64)</h4>
-                <p>kraut-aarch64-apple-darwin.tar.gz</p>
-              </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-apple-darwin.tar.gz">
-                <h4>Intel (x86_64)</h4>
-                <p>kraut-x86_64-apple-darwin.tar.gz</p>
-              </a>
-            </div>
-            <h3>Linux</h3>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-unknown-linux-gnu.tar.gz">
-                <h4>x86_64</h4>
-                <p>kraut-x86_64-unknown-linux-gnu.tar.gz</p>
-              </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-unknown-linux-gnu.tar.gz">
-                <h4>ARM64</h4>
-                <p>kraut-aarch64-unknown-linux-gnu.tar.gz</p>
-              </a>
-            </div>
-            <h3>Windows</h3>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-pc-windows-msvc.zip">
-                <h4>x86_64</h4>
-                <p>kraut-x86_64-pc-windows-msvc.zip</p>
-              </a>
-            </div>
-
-            <h2 id="verification" class="release-section-title">Verification &amp; Docs</h2>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="/docs/updates-and-signing">
-                <h4>SHA-384 &amp; PQC Signing</h4>
-                <p>azlin-crypto Suite 4 → Suite 3</p>
-              </a>
-              <a class="docs-card" href="/docs/">
-                <h4>Online Documentation</h4>
-                <p>Built into <code>kraut docs</code> too</p>
-              </a>
-            </div>
-
-            <h2 id="changelog" class="release-section-title">Changelog</h2>
             <div class="release-list">
               <article class="release-entry">
                 <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.8" style="color:inherit;text-decoration:none;">v0.1.8</a></h2>
@@ -252,13 +179,6 @@
                 </ul>
               </article>
             </div>
-
-            <h2 id="source" class="release-section-title">Source</h2>
-            <ul>
-              <li><a href="https://github.com/fschutt/kraut-code" style="color: var(--accent);">Git repository (MIT License)</a></li>
-              <li><a href="https://github.com/fschutt/kraut-code/tree/v0.1.8" style="color: var(--accent);">Source tree at tag v0.1.8</a></li>
-              <li><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.8" style="color: var(--accent);">GitHub release page</a></li>
-            </ul>
           </div>
         </div>
       </div>
@@ -271,7 +191,7 @@
         <ul>
           <li><a href="/">Overview</a></li>
           <li><a href="/docs/">Docs</a></li>
-          <li><a href="/releases.html">Releases</a></li>
+          <li><a href="/releases/">Releases</a></li>
           <li><a href="https://github.com/fschutt/kraut-code">GitHub</a></li>
         </ul>
       </nav>
