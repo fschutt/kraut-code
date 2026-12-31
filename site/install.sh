@@ -35,19 +35,25 @@ else
   BASE="https://github.com/$REPO/releases/latest/download"
 fi
 
+GUI_ARCHIVE="kraut-with-gui-${TARGET}.tar.gz"
 ARCHIVE="kraut-${TARGET}.tar.gz"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-echo "Downloading kraut ($TARGET)..."
-curl -fsSL "$BASE/$ARCHIVE" -o "$TMP/$ARCHIVE"
-tar -xzf "$TMP/$ARCHIVE" -C "$TMP"
+if [ "${KRAUT_NO_GUI:-0}" != "1" ] && curl -fsSL "$BASE/$GUI_ARCHIVE" -o "$TMP/$GUI_ARCHIVE" 2>/dev/null; then
+  echo "Downloading kraut with GUI ($TARGET)..."
+  tar -xzf "$TMP/$GUI_ARCHIVE" -C "$TMP"
+else
+  echo "Downloading kraut ($TARGET)..."
+  curl -fsSL "$BASE/$ARCHIVE" -o "$TMP/$ARCHIVE"
+  tar -xzf "$TMP/$ARCHIVE" -C "$TMP"
+fi
 
 mkdir -p "$INSTALL_DIR"
 mv "$TMP/kraut" "$INSTALL_DIR/kraut"
 chmod +x "$INSTALL_DIR/kraut"
 
-echo "Installed kraut to $INSTALL_DIR/kraut"
+echo "Installed $("$INSTALL_DIR/kraut" --version 2>/dev/null || echo kraut) to $INSTALL_DIR/kraut"
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *) echo "Add $INSTALL_DIR to your PATH to run 'kraut' directly." ;;

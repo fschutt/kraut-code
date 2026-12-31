@@ -46,6 +46,22 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: Stamp version from release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          echo "Stamping Cargo.toml versions to $VER"
+          PY="$(command -v python3 || command -v python)"
+          "$PY" -c '
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          for fp in ("Cargo.toml", "crates/kraut-gui/Cargo.toml"):
+              p = pathlib.Path(fp)
+              txt = p.read_text()
+              new = re.sub(r"^version\s*=\s*\"[^\"]+\"", f"version = \"{ver}\"", txt, count=1, flags=re.M)
+              p.write_text(new)
+          ' "$VER"
       - name: Build release binary
         run: cargo build --release --bin kraut --target ${{ matrix.target }}
       - name: Package (Unix)
@@ -105,6 +121,22 @@ jobs:
         if: steps.azul-codegen-cache.outputs.cache-hit != 'true'
         working-directory: azul-src
         run: cargo run --release -p azul-doc codegen all
+      - name: Stamp version from release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          echo "Stamping Cargo.toml versions to $VER"
+          PY="$(command -v python3 || command -v python)"
+          "$PY" -c '
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          for fp in ("Cargo.toml", "crates/kraut-gui/Cargo.toml"):
+              p = pathlib.Path(fp)
+              txt = p.read_text()
+              new = re.sub(r"^version\s*=\s*\"[^\"]+\"", f"version = \"{ver}\"", txt, count=1, flags=re.M)
+              p.write_text(new)
+          ' "$VER"
       - name: Build single unified kraut binary with --features gui (static azul, no GPU)
         env:
           AZ_CODEGEN_DIR: ${{ github.workspace }}/azul-src/target/codegen
