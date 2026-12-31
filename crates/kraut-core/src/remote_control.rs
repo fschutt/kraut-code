@@ -357,13 +357,13 @@ fn put_str(buf: &mut Vec<u8>, s: &str, max: usize, field: &'static str) -> Resul
     Ok(())
 }
 
-fn take_u8<'a>(cur: &mut &'a [u8], field: &'static str) -> Result<u8, DecodeError> {
+fn take_u8(cur: &mut &[u8], field: &'static str) -> Result<u8, DecodeError> {
     let (&b, rest) = cur.split_first().ok_or(DecodeError::Truncated { field })?;
     *cur = rest;
     Ok(b)
 }
 
-fn take_bool<'a>(cur: &mut &'a [u8], field: &'static str) -> Result<bool, DecodeError> {
+fn take_bool(cur: &mut &[u8], field: &'static str) -> Result<bool, DecodeError> {
     match take_u8(cur, field)? {
         0 => Ok(false),
         1 => Ok(true),
@@ -371,7 +371,7 @@ fn take_bool<'a>(cur: &mut &'a [u8], field: &'static str) -> Result<bool, Decode
     }
 }
 
-fn take_u16<'a>(cur: &mut &'a [u8], field: &'static str) -> Result<u16, DecodeError> {
+fn take_u16(cur: &mut &[u8], field: &'static str) -> Result<u16, DecodeError> {
     if cur.len() < 2 {
         return Err(DecodeError::Truncated { field });
     }
@@ -380,11 +380,7 @@ fn take_u16<'a>(cur: &mut &'a [u8], field: &'static str) -> Result<u16, DecodeEr
     Ok(u16::from_le_bytes([head[0], head[1]]))
 }
 
-fn take_str<'a>(
-    cur: &mut &'a [u8],
-    max: usize,
-    field: &'static str,
-) -> Result<String, DecodeError> {
+fn take_str(cur: &mut &[u8], max: usize, field: &'static str) -> Result<String, DecodeError> {
     let len = take_u16(cur, field)? as usize;
     if len > max {
         return Err(DecodeError::TooLong { field, len, max });
