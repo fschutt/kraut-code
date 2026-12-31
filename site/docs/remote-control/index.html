@@ -157,14 +157,14 @@
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control" aria-current="page">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted Cloud Integration</a>
         <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Pair your phone or another device directly with Kraut Code over your local network — no cloud account required.</p>
+        <p>Pair your phone or another device directly with Kraut Code over a <strong>peer-to-peer</strong> connection — no cloud account required.</p>
+<p>Session traffic never passes through a server. On the same local network, devices connect directly. When connecting across different networks, only the initial NAT handshake may use a relay; once connected, traffic flows directly between your devices.</p>
 <h2 id="pairing-from-desktop">Pairing from Desktop</h2>
 <ul>
 <li><strong>GUI</strong>: run <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong>. This starts a local listener with mDNS/Bonjour discovery (relay off by default) and saves the pairing offer to <code>~/.kraut/companion-offer.txt</code>.
@@ -194,16 +194,13 @@
 <li>Use push-to-talk voice dictation (also available directly in <code>kraut gui</code> via the <strong>Dictate (Voice)</strong> button)
 </li>
 </ul>
-<h2 id="android-companion">Android Companion</h2>
-<p>The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. Your phone pairs directly with your machine over the local network by default — no cloud account required.</p>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sessions-and-archive"><span>Previous</span><strong>← Sessions &amp; Archive</strong></a><a class="next" href="/docs/self-hosted-environments"><span>Next</span><strong>Self-Hosted &amp; Azlin →</strong></a></nav>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sessions-and-archive"><span>Previous</span><strong>← Sessions &amp; Archive</strong></a><a class="next" href="/docs/self-hosted-environments"><span>Next</span><strong>Self-Hosted Cloud Integration →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
           <li><a href="#pairing-from-desktop">Pairing from Desktop</a></li>
           <li><a href="#what-you-can-do-from-a-paired-device">What You Can Do from a Paired Device</a></li>
-          <li><a href="#android-companion">Android Companion</a></li>
         </ol>
       </aside>
     </div>

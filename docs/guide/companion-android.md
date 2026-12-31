@@ -1,6 +1,8 @@
 # Remote Control & QR Pairing
 
-Pair your phone or another device directly with Kraut Code over your local network — no cloud account required.
+Pair your phone or another device directly with Kraut Code over a **peer-to-peer** connection — no cloud account required.
+
+Session traffic never passes through a server. On the same local network, devices connect directly. When connecting across different networks, only the initial NAT handshake may use a relay; once connected, traffic flows directly between your devices.
 
 ## Pairing from Desktop
 
@@ -19,7 +21,3 @@ Set `KRAUT_IROH_RELAY` if you want to connect across networks instead of LAN-onl
 - Approve or deny permission requests
 - Interrupt a running turn
 - Use push-to-talk voice dictation (also available directly in `kraut gui` via the **Dictate (Voice)** button)
-
-## Android Companion
-
-The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. Your phone pairs directly with your machine over the local network by default — no cloud account required.

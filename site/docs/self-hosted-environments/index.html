@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Self-Hosted &amp; Azlin — Kraut Code Docs</title>
-  <meta name="description" content="Run Kraut Code with local models, self-hosted relays, kraut ship deploys, and private backups." />
+  <title>Self-Hosted Cloud Integration — Kraut Code Docs</title>
+  <meta name="description" content="Connect external self-hosted services for publishing, CI offloading, backups, and NAT relays." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -121,7 +121,7 @@
 
   <section class="docs-hero">
     <div class="container">
-      <h1>Self-Hosted &amp; Azlin</h1>
+      <h1>Self-Hosted Cloud Integration</h1>
     </div>
   </section>
 
@@ -157,37 +157,50 @@
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments" aria-current="page">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/self-hosted-environments" aria-current="page">Self-Hosted Cloud Integration</a>
         <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars">Environment Variables</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code runs cleanly with your own infrastructure and optional Azlin services (self-hosted reverse proxy, encrypted cloud drives, and mobile relay).</p>
-<h2 id="what-you-can-self-host">What You Can Self-Host</h2>
+        <p>Kraut Code works completely locally by default. A few commands — publishing sites, offloading CI jobs, backing up encrypted session archives, or pairing across networks — can optionally connect to self-hosted services that you run on your own servers.</p>
+<h2 id="setting-up-your-own-services">Setting Up Your Own Services</h2>
+<p>Install the two companion services on any Linux VPS (or your own home server) using their built-in installers:</p>
 <ul>
-<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a folder through your <code>azproxy</code> mesh with secret scanning and signed bundles.
-</li>
-<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to S3-compatible storage (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).
-</li>
-<li><strong>Mobile relay</strong>: set <code>KRAUT_IROH_RELAY=off</code> (default LAN-only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL.
-</li>
-<li><strong>Document I/O (<code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>)</strong>: read Office files directly in sessions, convert HTML to PDF natively, and move files with <code>/import &lt;path&gt;</code> and <code>/export</code>.
+<li><strong>Reverse proxy &amp; site hosting (<code>azproxy</code>)</strong> — serves sites and release artifacts deployed with <code>kraut ship</code>. Docs: <a href="https://proxy.azlin.io">proxy.azlin.io</a>
 </li>
 </ul>
-<h2 id="examples">Examples</h2>
-<div class="docs-pre"><pre class="snippet"><code>kraut ship ./dist --site app.example.org --network prod
-kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
-kraut archive --azlin --azlin-bucket my-drive-bucket</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>If you host your own inference server, point Kraut at Ollama (<code>ollama:...</code>), Hetzner (<code>hetzner:...</code>), or any OpenAI-compatible URL in <code>~/.kraut/providers.json</code>.</p>
+<div class="docs-pre"><pre class="snippet"><code>  azproxy install --mode system</code></pre><button class="code-copy" type="button">Copy</button></div>
+<ul>
+<li><strong>CI runner mesh (<code>azci</code>)</strong> — runs workflows dispatched with <code>/ci</code> on your own build servers instead of GitHub Actions. Docs: <a href="https://ci.azlin.io">ci.azlin.io</a>
+</li>
+</ul>
+<div class="docs-pre"><pre class="snippet"><code>  azci install</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="connecting-kraut-code">Connecting Kraut Code</h2>
+<ul>
+<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a build folder to your <code>azproxy</code> mesh with secret scanning and signed bundles.
+</li>
+</ul>
+<div class="docs-pre"><pre class="snippet"><code>  kraut ship ./dist --site app.example.org --network prod
+  kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run</code></pre><button class="code-copy" type="button">Copy</button></div>
+<ul>
+<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to any S3-compatible bucket (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).
+</li>
+</ul>
+<div class="docs-pre"><pre class="snippet"><code>  kraut archive --azlin --azlin-bucket my-drive-bucket</code></pre><button class="code-copy" type="button">Copy</button></div>
+<ul>
+<li><strong>Cross-network relay (<code>KRAUT_IROH_RELAY</code>)</strong>: set <code>off</code> (default, local network only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL for the initial NAT handshake.
+</li>
+<li><strong>Self-hosted model servers</strong>: point Kraut at Ollama (<code>ollama:...</code>), Hetzner (<code>hetzner:...</code>), or any OpenAI-compatible URL in <code>~/.kraut/providers.json</code>.
+</li>
+</ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/remote-control"><span>Previous</span><strong>← Remote Control &amp; QR Pairing</strong></a><a class="next" href="/docs/updates-and-signing"><span>Next</span><strong>Updates &amp; Verification →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#what-you-can-self-host">What You Can Self-Host</a></li>
-          <li><a href="#examples">Examples</a></li>
+          <li><a href="#setting-up-your-own-services">Setting Up Your Own Services</a></li>
+          <li><a href="#connecting-kraut-code">Connecting Kraut Code</a></li>
         </ol>
       </aside>
     </div>

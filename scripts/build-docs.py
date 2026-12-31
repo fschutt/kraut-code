@@ -581,22 +581,51 @@ Inside a session:
     (
         "env-vars",
         "Environment Variables",
-        "Environment variables controlling auth, relays, search, updates, and cloud storage.",
+        "Environment variables controlling auth for all 32 providers, relays, search, updates, and cloud storage.",
         """# Environment Variables
 
 Prefer storing API keys in your OS keyring with `kraut auth` or `/keys` rather than exporting them in shell profiles (see [API Key Management](/docs/api-keys)). Environment variables are handy for CI, relays, and one-off overrides.
 
-## Auth & Providers
-| Variable | Purpose |
+## Auth & Providers (All 32 Built-In)
+| Variable(s) | Provider (`prefix:`) |
 | --- | --- |
-| `ANTHROPIC_API_KEY` / `KRAUT_API_KEY` | Anthropic API key |
-| `AWS_BEARER_TOKEN_BEDROCK` | Amazon Bedrock bearer token |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Native AWS SigV4 credentials for Bedrock |
-| `BRAVE_API_KEY` | Brave Search API key for WebSearch |
+| `KRAUT_API_KEY` / `ANTHROPIC_API_KEY` | Anthropic (`anthropic:`) |
+| `OPENAI_API_KEY` | OpenAI (`openai:`) |
+| `OPENROUTER_API_KEY` | OpenRouter (`openrouter:`) |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini (`gemini:`) |
+| `GROQ_API_KEY` | Groq (`groq:`) |
+| `DEEPSEEK_API_KEY` | DeepSeek (`deepseek:`) |
+| `MISTRAL_API_KEY` | Mistral AI (`mistral:`) |
+| `XAI_API_KEY` | xAI (`xai:`) |
+| `TOGETHER_API_KEY` | Together AI (`together:`) |
+| `FIREWORKS_API_KEY` | Fireworks AI (`fireworks:`) |
+| `OLLAMA_API_KEY` | Ollama local (`ollama:`) |
+| `LMSTUDIO_API_KEY` / `LM_STUDIO_API_KEY` | LM Studio local (`lmstudio:`) |
+| `HF_TOKEN` / `HUGGING_FACE_HUB_TOKEN` | HuggingFace local (`huggingface:`) |
+| `VENICE_API_KEY` | Venice.ai ZDR (`venice:`) |
+| `HETZNER_INFERENCE_TOKEN` / `HETZNER_API_KEY` | Hetzner AI EU (`hetzner:`) |
+| `ZAI_API_KEY` / `ZHIPU_API_KEY` | Z.ai GLM (`zai:`) |
+| `SCW_SECRET_KEY` / `SCALEWAY_API_KEY` | Scaleway EU/ZDR (`scaleway:`) |
+| `NEBIUS_API_KEY` | Nebius Token Factory (`nebius:`) |
+| `CHUTES_API_KEY` | Chutes ZDR/TEE (`chutes:`) |
+| `NANOGPT_API_KEY` | NanoGPT ZDR (`nanogpt:`) |
+| `PPQ_API_KEY` | PayPerQ Lightning/Crypto (`ppq:`) |
+| `ROUTSTR_API_KEY` | Routstr Cashu eCash (`routstr:`) |
+| `TINFOIL_API_KEY` | Tinfoil TEE (`tinfoil:`) |
+| `PHALA_API_KEY` / `REDPILL_API_KEY` | Phala / RedPill TEE (`phala:`) |
+| `FEATHERLESS_API_KEY` | Featherless AI (`featherless:`) |
+| `ARCEE_API_KEY` / `ARCEE_TOKEN` | Arcee AI (`arcee:`) |
+| `AWS_BEARER_TOKEN_BEDROCK` / `AWS_ACCESS_KEY_ID` (+ `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`) | Amazon Bedrock (`bedrock:`) |
+| `VERTEX_API_KEY` / `GOOGLE_CLOUD_PROJECT` | Google Vertex AI (`vertex:`) |
+| `OPENCODE_API_KEY` | OpenCode Zen (`opencode:`) |
+| `GITHUB_TOKEN` | GitHub Models (`github:`) |
+| `NVIDIA_API_KEY` | NVIDIA NIM / API Catalog (`nvidia:`) |
+| `AZURE_OPENAI_API_KEY` / `AZURE_API_KEY` | Azure OpenAI / Foundry (`azure:`) |
 
 ## Search, Relays & Storage
 | Variable | Purpose |
 | --- | --- |
+| `BRAVE_API_KEY` | Brave Search API key for WebSearch |
 | `KRAUT_BRAVE_X402` | Enable x402 USDC pay-per-search micropayments |
 | `KRAUT_CDP_URL` | Local Chrome DevTools endpoint (default `http://127.0.0.1:9222`) |
 | `KRAUT_IROH_RELAY` | `off` (LAN only, default), `default`, `azlin`, or custom `https://` relay URL |
@@ -737,28 +766,6 @@ When a model provider returns an authentication (`401`/`403`), billing, or rate-
 """,
     ),
     (
-        "changelog",
-        "Changelog & Releases",
-        "Recent highlights, release downloads, SHA-384 sidecars, and upgrade instructions.",
-        """# Changelog & Releases
-
-Download binaries, checksums, and full notes at [krautcode.app/releases.html](/releases.html) or on [GitHub Releases](https://github.com/fschutt/kraut-code/releases).
-
-## Recent Highlights (v0.1.8)
-- Dual-sidebar desktop GUI (`kraut gui`) with default `Chat` view, model picker, live Markdown streaming, voice dictation, and background `Subagents` / `Tasks & Watchers`.
-- Non-blocking startup scans, session previews, Office document parsing, and single-session zip archiving.
-- Improved TUI scrolling, hanging-indent Markdown bullets, pinned bottom prompt box, and mascot-free coding view.
-
-## Checking for Updates
-```sh
-kraut update --check
-kraut update
-```
-
-Inside the TUI, run `/upgrade` to check for and install a newer signed release.
-""",
-    ),
-    (
         "amazon-bedrock",
         "Amazon Bedrock",
         "Use Amazon Bedrock natively with bearer tokens, AWS SigV4, or a custom proxy.",
@@ -841,26 +848,36 @@ kraut --model azure:gpt-5
     ),
     (
         "self-hosted-environments",
-        "Self-Hosted & Azlin",
-        "Run Kraut Code with local models, self-hosted relays, kraut ship deploys, and private backups.",
-        """# Self-Hosted & Azlin
+        "Self-Hosted Cloud Integration",
+        "Connect external self-hosted services for publishing, CI offloading, backups, and NAT relays.",
+        """# Self-Hosted Cloud Integration
 
-Kraut Code runs cleanly with your own infrastructure and optional Azlin services (self-hosted reverse proxy, encrypted cloud drives, and mobile relay).
+Kraut Code works completely locally by default. A few commands — publishing sites, offloading CI jobs, backing up encrypted session archives, or pairing across networks — can optionally connect to self-hosted services that you run on your own servers.
 
-## What You Can Self-Host
-- **Publish sites & artifacts (`kraut ship`)**: deploys a folder through your `azproxy` mesh with secret scanning and signed bundles.
-- **Encrypted archive backups (`kraut archive --azlin`)**: uploads session `.zip` archives to S3-compatible storage (`AZLIN_S3_ENDPOINT`, `AZLIN_S3_BUCKET`).
-- **Mobile relay**: set `KRAUT_IROH_RELAY=off` (default LAN-only), `default`, `azlin`, or your own `https://` relay URL.
-- **Document I/O (`docx`, `xlsx`, `html`, `pdf`)**: read Office files directly in sessions, convert HTML to PDF natively, and move files with `/import <path>` and `/export`.
+## Setting Up Your Own Services
+Install the two companion services on any Linux VPS (or your own home server) using their built-in installers:
 
-## Examples
-```sh
-kraut ship ./dist --site app.example.org --network prod
-kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
-kraut archive --azlin --azlin-bucket my-drive-bucket
-```
+- **Reverse proxy & site hosting (`azproxy`)** — serves sites and release artifacts deployed with `kraut ship`. Docs: [proxy.azlin.io](https://proxy.azlin.io)
+  ```sh
+  azproxy install --mode system
+  ```
+- **CI runner mesh (`azci`)** — runs workflows dispatched with `/ci` on your own build servers instead of GitHub Actions. Docs: [ci.azlin.io](https://ci.azlin.io)
+  ```sh
+  azci install
+  ```
 
-If you host your own inference server, point Kraut at Ollama (`ollama:...`), Hetzner (`hetzner:...`), or any OpenAI-compatible URL in `~/.kraut/providers.json`.
+## Connecting Kraut Code
+- **Publish sites & artifacts (`kraut ship`)**: deploys a build folder to your `azproxy` mesh with secret scanning and signed bundles.
+  ```sh
+  kraut ship ./dist --site app.example.org --network prod
+  kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
+  ```
+- **Encrypted archive backups (`kraut archive --azlin`)**: uploads session `.zip` archives to any S3-compatible bucket (`AZLIN_S3_ENDPOINT`, `AZLIN_S3_BUCKET`).
+  ```sh
+  kraut archive --azlin --azlin-bucket my-drive-bucket
+  ```
+- **Cross-network relay (`KRAUT_IROH_RELAY`)**: set `off` (default, local network only), `default`, `azlin`, or your own `https://` relay URL for the initial NAT handshake.
+- **Self-hosted model servers**: point Kraut at Ollama (`ollama:...`), Hetzner (`hetzner:...`), or any OpenAI-compatible URL in `~/.kraut/providers.json`.
 """,
     ),
 ]
@@ -879,7 +896,7 @@ NAV_GROUPS: list[tuple[str, list[str]]] = [
     ("Daily Coding", ["model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
     ("Models & Spend", ["api-keys", "costs", "errors", "amazon-bedrock", "google-vertex-ai", "microsoft-foundry"]),
     ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "sessions-and-archive"]),
-    ("Desktop & Self-Hosted", ["remote-control", "self-hosted-environments", "updates-and-signing", "settings", "env-vars", "changelog"]),
+    ("Desktop & Self-Hosted", ["remote-control", "self-hosted-environments", "updates-and-signing", "settings", "env-vars"]),
 ]
 
 # Screenshot catalog (slug -> (filename, caption, alt)).

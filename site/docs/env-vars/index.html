@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Environment Variables — Kraut Code Docs</title>
-  <meta name="description" content="Environment variables controlling auth, relays, search, updates, and cloud storage." />
+  <meta name="description" content="Environment variables controlling auth for all 32 providers, relays, search, updates, and cloud storage." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -157,29 +157,57 @@
         <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
         <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
         <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin</a>
+        <a href="/docs/self-hosted-environments">Self-Hosted Cloud Integration</a>
         <a href="/docs/updates-and-signing">Updates &amp; Verification</a>
         <a href="/docs/settings">Settings &amp; Configuration</a>
         <a href="/docs/env-vars" aria-current="page">Environment Variables</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
         <p>Prefer storing API keys in your OS keyring with <code>kraut auth</code> or <code>/keys</code> rather than exporting them in shell profiles (see <a href="/docs/api-keys">API Key Management</a>). Environment variables are handy for CI, relays, and one-off overrides.</p>
-<h2 id="auth-providers">Auth &amp; Providers</h2>
+<h2 id="auth-providers-all-32-built-in">Auth &amp; Providers (All 32 Built-In)</h2>
 <div class="doc-table-wrap"><table class="doc-table"><thead><tr>
-<th>Variable</th>
-<th>Purpose</th>
+<th>Variable(s)</th>
+<th>Provider (<code>prefix:</code>)</th>
 </tr></thead><tbody>
-<tr><td><code>ANTHROPIC_API_KEY</code> / <code>KRAUT_API_KEY</code></td><td>Anthropic API key</td></tr>
-<tr><td><code>AWS_BEARER_TOKEN_BEDROCK</code></td><td>Amazon Bedrock bearer token</td></tr>
-<tr><td><code>AWS_ACCESS_KEY_ID</code> / <code>AWS_SECRET_ACCESS_KEY</code></td><td>Native AWS SigV4 credentials for Bedrock</td></tr>
-<tr><td><code>BRAVE_API_KEY</code></td><td>Brave Search API key for WebSearch</td></tr>
+<tr><td><code>KRAUT_API_KEY</code> / <code>ANTHROPIC_API_KEY</code></td><td>Anthropic (<code>anthropic:</code>)</td></tr>
+<tr><td><code>OPENAI_API_KEY</code></td><td>OpenAI (<code>openai:</code>)</td></tr>
+<tr><td><code>OPENROUTER_API_KEY</code></td><td>OpenRouter (<code>openrouter:</code>)</td></tr>
+<tr><td><code>GEMINI_API_KEY</code> / <code>GOOGLE_API_KEY</code></td><td>Google Gemini (<code>gemini:</code>)</td></tr>
+<tr><td><code>GROQ_API_KEY</code></td><td>Groq (<code>groq:</code>)</td></tr>
+<tr><td><code>DEEPSEEK_API_KEY</code></td><td>DeepSeek (<code>deepseek:</code>)</td></tr>
+<tr><td><code>MISTRAL_API_KEY</code></td><td>Mistral AI (<code>mistral:</code>)</td></tr>
+<tr><td><code>XAI_API_KEY</code></td><td>xAI (<code>xai:</code>)</td></tr>
+<tr><td><code>TOGETHER_API_KEY</code></td><td>Together AI (<code>together:</code>)</td></tr>
+<tr><td><code>FIREWORKS_API_KEY</code></td><td>Fireworks AI (<code>fireworks:</code>)</td></tr>
+<tr><td><code>OLLAMA_API_KEY</code></td><td>Ollama local (<code>ollama:</code>)</td></tr>
+<tr><td><code>LMSTUDIO_API_KEY</code> / <code>LM_STUDIO_API_KEY</code></td><td>LM Studio local (<code>lmstudio:</code>)</td></tr>
+<tr><td><code>HF_TOKEN</code> / <code>HUGGING_FACE_HUB_TOKEN</code></td><td>HuggingFace local (<code>huggingface:</code>)</td></tr>
+<tr><td><code>VENICE_API_KEY</code></td><td>Venice.ai ZDR (<code>venice:</code>)</td></tr>
+<tr><td><code>HETZNER_INFERENCE_TOKEN</code> / <code>HETZNER_API_KEY</code></td><td>Hetzner AI EU (<code>hetzner:</code>)</td></tr>
+<tr><td><code>ZAI_API_KEY</code> / <code>ZHIPU_API_KEY</code></td><td>Z.ai GLM (<code>zai:</code>)</td></tr>
+<tr><td><code>SCW_SECRET_KEY</code> / <code>SCALEWAY_API_KEY</code></td><td>Scaleway EU/ZDR (<code>scaleway:</code>)</td></tr>
+<tr><td><code>NEBIUS_API_KEY</code></td><td>Nebius Token Factory (<code>nebius:</code>)</td></tr>
+<tr><td><code>CHUTES_API_KEY</code></td><td>Chutes ZDR/TEE (<code>chutes:</code>)</td></tr>
+<tr><td><code>NANOGPT_API_KEY</code></td><td>NanoGPT ZDR (<code>nanogpt:</code>)</td></tr>
+<tr><td><code>PPQ_API_KEY</code></td><td>PayPerQ Lightning/Crypto (<code>ppq:</code>)</td></tr>
+<tr><td><code>ROUTSTR_API_KEY</code></td><td>Routstr Cashu eCash (<code>routstr:</code>)</td></tr>
+<tr><td><code>TINFOIL_API_KEY</code></td><td>Tinfoil TEE (<code>tinfoil:</code>)</td></tr>
+<tr><td><code>PHALA_API_KEY</code> / <code>REDPILL_API_KEY</code></td><td>Phala / RedPill TEE (<code>phala:</code>)</td></tr>
+<tr><td><code>FEATHERLESS_API_KEY</code></td><td>Featherless AI (<code>featherless:</code>)</td></tr>
+<tr><td><code>ARCEE_API_KEY</code> / <code>ARCEE_TOKEN</code></td><td>Arcee AI (<code>arcee:</code>)</td></tr>
+<tr><td><code>AWS_BEARER_TOKEN_BEDROCK</code> / <code>AWS_ACCESS_KEY_ID</code> (+ <code>AWS_SECRET_ACCESS_KEY</code>, <code>AWS_SESSION_TOKEN</code>, <code>AWS_REGION</code>)</td><td>Amazon Bedrock (<code>bedrock:</code>)</td></tr>
+<tr><td><code>VERTEX_API_KEY</code> / <code>GOOGLE_CLOUD_PROJECT</code></td><td>Google Vertex AI (<code>vertex:</code>)</td></tr>
+<tr><td><code>OPENCODE_API_KEY</code></td><td>OpenCode Zen (<code>opencode:</code>)</td></tr>
+<tr><td><code>GITHUB_TOKEN</code></td><td>GitHub Models (<code>github:</code>)</td></tr>
+<tr><td><code>NVIDIA_API_KEY</code></td><td>NVIDIA NIM / API Catalog (<code>nvidia:</code>)</td></tr>
+<tr><td><code>AZURE_OPENAI_API_KEY</code> / <code>AZURE_API_KEY</code></td><td>Azure OpenAI / Foundry (<code>azure:</code>)</td></tr>
 </tbody></table></div>
 <h2 id="search-relays-storage">Search, Relays &amp; Storage</h2>
 <div class="doc-table-wrap"><table class="doc-table"><thead><tr>
 <th>Variable</th>
 <th>Purpose</th>
 </tr></thead><tbody>
+<tr><td><code>BRAVE_API_KEY</code></td><td>Brave Search API key for WebSearch</td></tr>
 <tr><td><code>KRAUT_BRAVE_X402</code></td><td>Enable x402 USDC pay-per-search micropayments</td></tr>
 <tr><td><code>KRAUT_CDP_URL</code></td><td>Local Chrome DevTools endpoint (default <code>http://127.0.0.1:9222</code>)</td></tr>
 <tr><td><code>KRAUT_IROH_RELAY</code></td><td><code>off</code> (LAN only, default), <code>default</code>, <code>azlin</code>, or custom <code>https://</code> relay URL</td></tr>
@@ -194,12 +222,12 @@
 <tr><td><code>KRAUT_NO_GUI=1</code></td><td>Fetch the CLI-only binary when running <code>install.sh</code></td></tr>
 <tr><td><code>NO_COLOR=1</code></td><td>Disable ANSI colors in CLI output</td></tr>
 </tbody></table></div>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/settings"><span>Previous</span><strong>← Settings &amp; Configuration</strong></a><a class="next" href="/docs/changelog"><span>Next</span><strong>Changelog &amp; Releases →</strong></a></nav>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/settings"><span>Previous</span><strong>← Settings &amp; Configuration</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#auth-providers">Auth &amp; Providers</a></li>
+          <li><a href="#auth-providers-all-32-built-in">Auth &amp; Providers (All 32 Built-In)</a></li>
           <li><a href="#search-relays-storage">Search, Relays &amp; Storage</a></li>
           <li><a href="#updates-display">Updates &amp; Display</a></li>
         </ol>
