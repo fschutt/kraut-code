@@ -24,45 +24,58 @@
     </div>
   </header>
 
+  <section class="docs-hero">
+    <div class="container">
+      <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Models &amp; Spend · v0.1.8</p>
+      <h1>Costs &amp; Usage</h1>
+      <p class="docs-hero-lead">Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.</p>
+    </div>
+  </section>
+
   <main class="docs-main">
     <div class="container docs-layout">
-      <aside class="docs-sidebar">
+      <aside class="docs-sidebar" aria-label="Documentation">
         <a class="docs-home" href="/docs/">All Docs</a>
-                <a href="/docs/setup">Setup &amp; Install</a>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
-        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
-        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
-        <a href="/docs/permission-modes">Permission Modes</a>
-        <a href="/docs/settings">Settings &amp; Configuration</a>
+                <span class="docs-nav-group">Start</span>
+        <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
         <a href="/docs/cli-reference">CLI Reference</a>
         <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <span class="docs-nav-group">Daily Coding</span>
         <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
         <a href="/docs/mcp">MCP Servers</a>
-        <a href="/docs/memory">Memory &amp; Context Files</a>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
-        <a href="/docs/env-vars">Environment Variables</a>
-        <a href="/docs/keybindings">Keybindings</a>
-        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
-        <a href="/docs/output-styles">Output Styles</a>
-        <a href="/docs/security">Security Posture</a>
-        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <span class="docs-nav-group">Models &amp; Spend</span>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/costs" aria-current="page">Costs &amp; Usage</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
         <a href="/docs/microsoft-foundry">Azure OpenAI / Foundry</a>
+        <span class="docs-nav-group">Security &amp; Storage</span>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
         <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
-      <article class="docs-content">
-        <h1>Usage, Pricing &amp; Retro Analysis</h1>
-<p>Every completed turn is logged locally in <code>~/.kraut/usage.jsonl</code> with input, output, cache read/write tokens, provider, model, and estimated USD cost.</p>
-<h2>Color-Coded Views</h2>
+      <article class="docs-content pd-content">
+        <p>Every completed turn is logged locally in <code>~/.kraut/usage.jsonl</code> with input, output, cache read/write tokens, provider, model, and estimated USD cost.</p>
+<h2 id="color-coded-views">Color-Coded Views</h2>
+<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage</code> with per-provider color coding and monthly spend totals.</figcaption></figure>
 <ul>
 <li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>): opens the scrollable Usage &amp; Cost modal showing:</li>
 <li>Current session tokens, cache read/write, cost, and context percentage</li>
@@ -72,16 +85,26 @@
 <li><strong><code>kraut usage</code></strong>: prints the same color-coded bar and tables on TTYs (respecting <code>NO_COLOR=1</code>).</li>
 <li><strong><code>kraut usage --json</code></strong>: outputs machine-readable JSON totals.</li>
 </ul>
-<h2>Deterministic Retro Cost Analysis</h2>
-<pre class="snippet"><code>kraut usage --retro</code></pre>
+<h2 id="deterministic-retro-cost-analysis">Deterministic Retro Cost Analysis</h2>
+<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage-retro.png" alt="Real macOS Terminal running kraut usage --retro" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage --retro</code> showing deterministic cheaper-model recommendations.</figcaption></figure>
+<div class="docs-pre"><pre class="snippet"><code>kraut usage --retro</code></pre><button class="code-copy" type="button">Copy</button></div>
 <p>Scans local JSONL sessions, classifies task complexity (preserving a hard safety floor so security/review tasks are never downgraded), identifies cheaper models that match the intelligence tier, and saves <code>~/.kraut/routing-profile.json</code> for <code>--model auto</code>.</p>
-<h2>Caching &amp; Deduplication</h2>
+<h2 id="caching-deduplication">Caching &amp; Deduplication</h2>
 <ul>
 <li><strong>Read deduplication</strong> avoids re-sending unchanged file contents when read twice with no edits between.</li>
 <li><strong>Extended Anthropic prompt caching</strong> supports <code>ttl: &quot;1h&quot;</code> for long idle sessions.</li>
 <li><strong>Pricing cache</strong> refreshes live rates from <code>models.dev</code> into <code>~/.kraut/pricing-cache.json</code>.</li>
 </ul>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/providers"><span>Previous</span><strong>← Providers &amp; Keyring</strong></a><a class="next" href="/docs/errors"><span>Next</span><strong>API Errors &amp; Recovery →</strong></a></nav>
       </article>
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#color-coded-views">Color-Coded Views</a></li>
+          <li><a href="#deterministic-retro-cost-analysis">Deterministic Retro Cost Analysis</a></li>
+          <li><a href="#caching-deduplication">Caching &amp; Deduplication</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 
@@ -96,5 +119,6 @@
       </span>
     </div>
   </footer>
+  <script>(function(){var links=document.querySelectorAll('.pd-toc a');if(!links.length||!('IntersectionObserver' in window))return;var by={};links.forEach(function(a){by[a.getAttribute('href').slice(1)]=a;});var cur=null;var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;if(cur)cur.removeAttribute('aria-current');cur=by[e.target.id]||null;if(cur)cur.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});document.querySelectorAll('.pd-content h2[id]').forEach(function(h){io.observe(h);});})();(function(){document.querySelectorAll('.code-copy').forEach(function(btn){btn.addEventListener('click',function(){var code=btn.parentElement.querySelector('code');if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);});});});})();</script>
 </body>
 </html>

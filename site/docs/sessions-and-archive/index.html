@@ -24,44 +24,56 @@
     </div>
   </header>
 
+  <section class="docs-hero">
+    <div class="container">
+      <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Security &amp; Storage · v0.1.8</p>
+      <h1>Sessions &amp; Archive</h1>
+      <p class="docs-hero-lead">Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p>
+    </div>
+  </section>
+
   <main class="docs-main">
     <div class="container docs-layout">
-      <aside class="docs-sidebar">
+      <aside class="docs-sidebar" aria-label="Documentation">
         <a class="docs-home" href="/docs/">All Docs</a>
-                <a href="/docs/setup">Setup &amp; Install</a>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
-        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
-        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
-        <a href="/docs/permission-modes">Permission Modes</a>
-        <a href="/docs/settings">Settings &amp; Configuration</a>
+                <span class="docs-nav-group">Start</span>
+        <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
         <a href="/docs/cli-reference">CLI Reference</a>
         <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <span class="docs-nav-group">Daily Coding</span>
         <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
         <a href="/docs/mcp">MCP Servers</a>
-        <a href="/docs/memory">Memory &amp; Context Files</a>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
-        <a href="/docs/env-vars">Environment Variables</a>
-        <a href="/docs/keybindings">Keybindings</a>
-        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
-        <a href="/docs/output-styles">Output Styles</a>
-        <a href="/docs/security">Security Posture</a>
-        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <span class="docs-nav-group">Models &amp; Spend</span>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
         <a href="/docs/microsoft-foundry">Azure OpenAI / Foundry</a>
+        <span class="docs-nav-group">Security &amp; Storage</span>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/sessions-and-archive" aria-current="page">Sessions &amp; Archive</a>
+        <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
         <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
-      <article class="docs-content">
-        <h1>Sessions, Forking &amp; Archive Hub</h1>
-<p>Kraut Code stores sessions in Claude Code-compatible JSONL files and can unify, preview, compress, and archive sessions across <strong>all</strong> local AI coding tools:</p>
+      <article class="docs-content pd-content">
+        <p>Kraut Code stores sessions in Claude Code-compatible JSONL files and can unify, preview, compress, and archive sessions across <strong>all</strong> local AI coding tools:</p>
 <ul>
 <li><strong>Claude Code / Kraut</strong> (<code>~/.claude/projects/</code>)</li>
 <li><strong>Antigravity</strong> (<code>~/.gemini/antigravity/brain/</code>)</li>
@@ -71,7 +83,7 @@
 <li><strong>Kimi</strong> (<code>~/.kimi/sessions/</code>, <code>~/.local/share/kimi/sessions/</code>, and <code>kimi-desktop/</code> excluding auth stores and runtime bundles)</li>
 </ul>
 <p>Every source gets a consistent <strong>color badge</strong> in both the <code>kraut gui</code> sidebar and TUI <code>/archive</code> modal so merged <code>All</code> views stay readable at a glance.</p>
-<h2>Session Commands</h2>
+<h2 id="session-commands">Session Commands</h2>
 <ul>
 <li><code>/resume</code> — Pick and resume past sessions (shows custom titles)</li>
 <li><code>/rename &lt;title&gt;</code> — Save a custom title in <code>&lt;id&gt;.meta.json</code></li>
@@ -80,13 +92,24 @@
 <li><code>/rewind</code> — Restore a turn/file checkpoint</li>
 <li><code>/recap</code> — Summarize the current session</li>
 </ul>
-<h2>Archiving &amp; Base64 Image Deduplication</h2>
+<h2 id="archiving-base64-image-deduplication">Archiving &amp; Base64 Image Deduplication</h2>
+<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list showing session sizes oldest-first" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut archive --list</code> across Claude, OpenCode, Antigravity, Gemini, and Kimi sessions.</figcaption></figure>
+<figure class="pd-figure"><img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive modal" loading="lazy" /><figcaption>Interactive <code>/archive</code> modal with oldest-first sorting, date range filter, and size totals.</figcaption></figure>
+<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-gui-chat.png" alt="Kraut Code static Azul GUI Chat view" loading="lazy" /><figcaption>Unified <code>kraut gui</code> (static Azul CPU GUI, flora theme, Calmet UI) with dual sidebar and default Chat view.</figcaption></figure>
 <ul>
 <li>Run <code>/archive</code> inside the TUI, <code>kraut archive</code> in the CLI, or <code>kraut gui</code> for the static CPU desktop hub.</li>
 <li>Inline base64 images inside <code>.jsonl</code> transcripts are decoded once, deduplicated by content hash into <code>media/&lt;hash&gt;.&lt;ext&gt;</code>, and stored uncompressed inside the <code>.zip</code>.</li>
-<li>If <code>gh</code> or <code>glab</code> is authenticated, <code>kraut gui</code> offers <strong>Backup → Private Repo &amp; Clean</strong> to push archived sessions safely before deleting locally.</li>
+<li>If <code>gh</code> or <code>glab</code> is authenticated, <code>kraut gui</code> offers <strong>Backup → Private Repo Dry Run</strong> with an oldest-first preview, date range picker, progress bar, and explicit confirmation before deleting locally.</li>
 </ul>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/data-usage"><span>Previous</span><strong>← Data Usage &amp; Privacy</strong></a><a class="next" href="/docs/remote-control"><span>Next</span><strong>Remote Control &amp; QR Pairing →</strong></a></nav>
       </article>
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#session-commands">Session Commands</a></li>
+          <li><a href="#archiving-base64-image-deduplication">Archiving &amp; Base64 Image Deduplication</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 
@@ -101,5 +124,6 @@
       </span>
     </div>
   </footer>
+  <script>(function(){var links=document.querySelectorAll('.pd-toc a');if(!links.length||!('IntersectionObserver' in window))return;var by={};links.forEach(function(a){by[a.getAttribute('href').slice(1)]=a;});var cur=null;var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;if(cur)cur.removeAttribute('aria-current');cur=by[e.target.id]||null;if(cur)cur.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});document.querySelectorAll('.pd-content h2[id]').forEach(function(h){io.observe(h);});})();(function(){document.querySelectorAll('.code-copy').forEach(function(btn){btn.addEventListener('click',function(){var code=btn.parentElement.querySelector('code');if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);});});});})();</script>
 </body>
 </html>

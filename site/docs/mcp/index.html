@@ -24,48 +24,63 @@
     </div>
   </header>
 
+  <section class="docs-hero">
+    <div class="container">
+      <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Daily Coding · v0.1.8</p>
+      <h1>MCP Servers</h1>
+      <p class="docs-hero-lead">Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p>
+    </div>
+  </section>
+
   <main class="docs-main">
     <div class="container docs-layout">
-      <aside class="docs-sidebar">
+      <aside class="docs-sidebar" aria-label="Documentation">
         <a class="docs-home" href="/docs/">All Docs</a>
-                <a href="/docs/setup">Setup &amp; Install</a>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
-        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
-        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
-        <a href="/docs/permission-modes">Permission Modes</a>
-        <a href="/docs/settings">Settings &amp; Configuration</a>
+                <span class="docs-nav-group">Start</span>
+        <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
         <a href="/docs/cli-reference">CLI Reference</a>
         <a href="/docs/commands">Slash Commands</a>
-        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
-        <a href="/docs/hooks">Hooks</a>
-        <a href="/docs/mcp">MCP Servers</a>
-        <a href="/docs/memory">Memory &amp; Context Files</a>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
-        <a href="/docs/plugins">Plugins &amp; Skills</a>
-        <a href="/docs/env-vars">Environment Variables</a>
         <a href="/docs/keybindings">Keybindings</a>
-        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <span class="docs-nav-group">Daily Coding</span>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/output-styles">Output Styles</a>
-        <a href="/docs/security">Security Posture</a>
-        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp" aria-current="page">MCP Servers</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <span class="docs-nav-group">Models &amp; Spend</span>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
         <a href="/docs/microsoft-foundry">Azure OpenAI / Foundry</a>
+        <span class="docs-nav-group">Security &amp; Storage</span>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
         <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
-      <article class="docs-content">
-        <h1>MCP Servers</h1>
+      <article class="docs-content pd-content">
+        <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut providers</code> listing all 32 built-in providers and auth status.</figcaption></figure>
 <p>Kraut Code reads MCP definitions from <code>.mcp.json</code>, <code>.claude/settings.json</code>, <code>~/.omp/agent/mcp.json</code>, and <code>--mcp-config &lt;file-or-json&gt;</code>.</p>
-<pre class="snippet"><code>kraut mcp list
-kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .</code></pre>
+<div class="docs-pre"><pre class="snippet"><code>kraut mcp list
+kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .</code></pre><button class="code-copy" type="button">Copy</button></div>
 <p>Pass <code>--strict-mcp-config</code> to ignore ambient configs and inspect active servers/tools with <code>/mcp</code>.</p>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/hooks"><span>Previous</span><strong>← Hooks</strong></a><a class="next" href="/docs/plugins"><span>Next</span><strong>Plugins &amp; Skills →</strong></a></nav>
       </article>
+
     </div>
   </main>
 
@@ -80,5 +95,6 @@ kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .</cod
       </span>
     </div>
   </footer>
+  <script>(function(){var links=document.querySelectorAll('.pd-toc a');if(!links.length||!('IntersectionObserver' in window))return;var by={};links.forEach(function(a){by[a.getAttribute('href').slice(1)]=a;});var cur=null;var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;if(cur)cur.removeAttribute('aria-current');cur=by[e.target.id]||null;if(cur)cur.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});document.querySelectorAll('.pd-content h2[id]').forEach(function(h){io.observe(h);});})();(function(){document.querySelectorAll('.code-copy').forEach(function(btn){btn.addEventListener('click',function(){var code=btn.parentElement.querySelector('code');if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);});});});})();</script>
 </body>
 </html>

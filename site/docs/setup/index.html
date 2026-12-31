@@ -24,50 +24,63 @@
     </div>
   </header>
 
+  <section class="docs-hero">
+    <div class="container">
+      <p class="docs-breadcrumb"><a href="/docs/">Docs</a> · Start · v0.1.8</p>
+      <h1>Setup &amp; Install</h1>
+      <p class="docs-hero-lead">Install Kraut Code, verify SHA-384, and run your first session.</p>
+    </div>
+  </section>
+
   <main class="docs-main">
     <div class="container docs-layout">
-      <aside class="docs-sidebar">
+      <aside class="docs-sidebar" aria-label="Documentation">
         <a class="docs-home" href="/docs/">All Docs</a>
-                <a href="/docs/setup">Setup &amp; Install</a>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
-        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
-        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
-        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
-        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
-        <a href="/docs/permission-modes">Permission Modes</a>
-        <a href="/docs/settings">Settings &amp; Configuration</a>
+                <span class="docs-nav-group">Start</span>
+        <a href="/docs/setup" aria-current="page">Setup &amp; Install</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
         <a href="/docs/cli-reference">CLI Reference</a>
         <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <span class="docs-nav-group">Daily Coding</span>
         <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
         <a href="/docs/mcp">MCP Servers</a>
-        <a href="/docs/memory">Memory &amp; Context Files</a>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
-        <a href="/docs/env-vars">Environment Variables</a>
-        <a href="/docs/keybindings">Keybindings</a>
-        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
-        <a href="/docs/output-styles">Output Styles</a>
-        <a href="/docs/security">Security Posture</a>
-        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <span class="docs-nav-group">Models &amp; Spend</span>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
-        <a href="/docs/changelog">Changelog &amp; Releases</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
         <a href="/docs/microsoft-foundry">Azure OpenAI / Foundry</a>
+        <span class="docs-nav-group">Security &amp; Storage</span>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <span class="docs-nav-group">Desktop &amp; Self-Hosted</span>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
         <a href="/docs/self-hosted-environments">Self-Hosted &amp; Azlin Integration</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
-      <article class="docs-content">
-        <h1>Getting Started</h1>
+      <article class="docs-content pd-content">
+        <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut --help</code> showing Claude Code CLI parity flags and Kraut subcommands.</figcaption></figure>
 <p>Kraut Code (<code>kraut</code>) is a single-binary Rust coding agent compatible with Claude Code settings, hooks, <code>CLAUDE.md</code>, MCP configs, OMP/Pi skills, and JSONL sessions.</p>
-<h2>Install</h2>
-<pre class="snippet"><code>curl -fsSL https://krautcode.app/install.sh | sh</code></pre>
+<h2 id="install">Install</h2>
+<div class="docs-pre"><pre class="snippet"><code>curl -fsSL https://krautcode.app/install.sh | sh</code></pre><button class="code-copy" type="button">Copy</button></div>
 <p>On macOS ARM64 and Linux x86_64, <code>install.sh</code> downloads the unified binary (CLI + static CPU-only Azul GUI), verifies its <strong>SHA-384</strong> checksum sidecar (matching <code>tools.azlin.io</code> / <code>azci</code>), and swaps atomically into <code>~/.local/bin/kraut</code>.</p>
 <p>Set <code>KRAUT_NO_GUI=1</code> to install the CLI-only binary.</p>
-<h2>First Run</h2>
-<pre class="snippet"><code># Interactive TUI (prompts for folder trust first)
+<h2 id="first-run">First Run</h2>
+<div class="docs-pre"><pre class="snippet"><code># Interactive TUI (prompts for folder trust first)
 kraut
 
 # Single-shot non-interactive prompt
@@ -78,8 +91,8 @@ kraut --continue
 kraut --resume &lt;session-id&gt;
 
 # Launch the static CPU session &amp; archive GUI
-kraut gui</code></pre>
-<h2>Essential Slash Commands</h2>
+kraut gui</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="essential-slash-commands">Essential Slash Commands</h2>
 <ul>
 <li><code>/help</code> — Slash commands, keybindings, CLI flags, providers, and these Docs</li>
 <li><code>/model</code> — Switch between any of the 32 built-in providers or local models</li>
@@ -90,7 +103,16 @@ kraut gui</code></pre>
 <li><code>/btw</code> — Ask a quick side question without polluting the main transcript</li>
 <li><code>/about</code> — Version, Our Lady Braille portrait, live binary <strong>SHA-384</strong>, and PQC signing status</li>
 </ul>
+        <nav class="docs-pager" aria-label="Pagination"><a class="next" href="/docs/interactive-mode"><span>Next</span><strong>Interactive TUI Mode →</strong></a></nav>
       </article>
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#first-run">First Run</a></li>
+          <li><a href="#essential-slash-commands">Essential Slash Commands</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 
@@ -105,5 +127,6 @@ kraut gui</code></pre>
       </span>
     </div>
   </footer>
+  <script>(function(){var links=document.querySelectorAll('.pd-toc a');if(!links.length||!('IntersectionObserver' in window))return;var by={};links.forEach(function(a){by[a.getAttribute('href').slice(1)]=a;});var cur=null;var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;if(cur)cur.removeAttribute('aria-current');cur=by[e.target.id]||null;if(cur)cur.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});document.querySelectorAll('.pd-content h2[id]').forEach(function(h){io.observe(h);});})();(function(){document.querySelectorAll('.code-copy').forEach(function(btn){btn.addEventListener('click',function(){var code=btn.parentElement.querySelector('code');if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);});});});})();</script>
 </body>
 </html>

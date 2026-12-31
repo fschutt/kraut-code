@@ -459,8 +459,8 @@ SHOTS: dict[str, tuple[str, str, str]] = {
     ),
     "sandbox": (
         "/screenshots/native-kraut-sandbox.png",
-        "Real macOS Terminal running `kraut sandbox` verifying Seatbelt/Bubblewrap containment and secret scrubbing.",
-        "Real macOS Terminal running kraut sandbox status",
+        "Real macOS Terminal running `kraut doctor` verifying Seatbelt/Bubblewrap containment and secret scrubbing.",
+        "Real macOS Terminal running kraut doctor sandbox status",
     ),
     "archive-modal": (
         "/screenshots/archive-modal.svg",
