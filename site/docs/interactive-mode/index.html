@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Interactive TUI Mode — Kraut Code Docs</title>
-  <meta name="description" content="Scrolling welcome header, markdown rendering, drag-and-drop, and focus mode." />
+  <meta name="description" content="Prompt box, transcript navigation, mouse controls, and drag-and-drop." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -153,7 +153,7 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/model-config">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
@@ -182,11 +182,34 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code&#x27;s <code>ratatui</code> TUI keeps mouse capture disabled so native click-drag text selection works everywhere. Dragging files into the terminal automatically unescapes and attaches their paths.</p>
-<p>The welcome header scrolls with the transcript during active coding so you keep full vertical space. Toggle compact density with <code>/focus</code> or <code>/config</code>.</p>
+        <p>Running <code>kraut</code> with no prompt opens the full interactive terminal interface built with <code>ratatui</code>.</p>
+<h2 id="layout-navigation">Layout &amp; Navigation</h2>
+<ul>
+<li>The input box stays pinned at the bottom so you can compose your next message while output streams.
+</li>
+<li>Scroll the transcript with <code>PageUp</code>/<code>PageDown</code>, <code>Ctrl+Home</code>/<code>Ctrl+End</code>, or your mouse wheel.
+</li>
+<li>Clickable dialogs, effort pickers, and expandable tool entries respond to mouse clicks and hover highlights.
+</li>
+<li>Dragging files into the terminal automatically unescapes and attaches their paths.
+</li>
+</ul>
+<h2 id="display-controls">Display Controls</h2>
+<ul>
+<li>Toggle compact density with <code>/focus</code> or customize colors with <code>/theme</code>.
+</li>
+<li>Adjust UI defaults anytime with <code>/config</code>.
+</li>
+</ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/setup"><span>Previous</span><strong>← Setup &amp; Install</strong></a><a class="next" href="/docs/cli-reference"><span>Next</span><strong>CLI Reference →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#layout-navigation">Layout &amp; Navigation</a></li>
+          <li><a href="#display-controls">Display Controls</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

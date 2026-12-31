@@ -200,9 +200,20 @@ Press `/` in the TUI to open the fuzzy command palette. Kraut Code includes Clau
         "Automate shell checks around tool calls and session lifecycle events.",
         """# Hooks
 
-Configure hooks in `.claude/settings.json` or `~/.claude/settings.json`. Kraut Code supports pre-tool, post-tool, setup, and session-start hooks, plus `--include-hook-events` for stream-json tooling.
+Hooks let you run your own shell commands automatically before or after tools execute, or when a session starts or is set up. This is useful for formatting, linting, logging, or blocking risky edits with your own policy script.
 
-Inspect configured hooks anytime with `/hooks`.
+## Where Hooks Are Configured
+Kraut Code reads hooks from either:
+- `.claude/settings.json` (project-level)
+- `~/.claude/settings.json` (user-level)
+
+## Supported Lifecycle Events
+- **Pre-tool hooks**: run before a tool call executes (can inspect or block the action)
+- **Post-tool hooks**: run after a tool call finishes (for formatting, checks, or notifications)
+- **Setup & session-start hooks**: run when initializing a session
+
+## Inspecting Hooks
+Run `/hooks` inside the TUI to see which hooks are currently loaded and active for your workspace.
 """,
     ),
     (
@@ -211,14 +222,24 @@ Inspect configured hooks anytime with `/hooks`.
         "Connect Model Context Protocol servers across Claude, OMP, and Pi configs.",
         """# MCP Servers
 
-Kraut Code reads MCP definitions from `.mcp.json`, `.claude/settings.json`, `~/.omp/agent/mcp.json`, and `--mcp-config <file-or-json>`.
+Kraut Code supports Model Context Protocol (MCP) servers so your agent can use external tools, databases, and APIs through one standard interface.
 
+## Config Sources
+MCP server definitions are discovered automatically from:
+- `.mcp.json` in your project root
+- `.claude/settings.json` and `~/.claude/settings.json`
+- `~/.omp/agent/mcp.json` (OMP/Pi configs)
+- `--mcp-config <file-or-json>` passed on the command line
+
+Pass `--strict-mcp-config` if you want to ignore ambient config files and load only what you explicitly provide.
+
+## Managing Servers
 ```sh
 kraut mcp list
 kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .
 ```
 
-Pass `--strict-mcp-config` to ignore ambient configs and inspect active servers/tools with `/mcp`.
+Inside the TUI, run `/mcp` to inspect connected servers and available tools.
 """,
     ),
     (
@@ -227,22 +248,46 @@ Pass `--strict-mcp-config` to ignore ambient configs and inspect active servers/
         "CLAUDE.md, AGENTS.md, and workspace instruction discovery.",
         """# Memory & Context Files
 
-Kraut Code automatically discovers `CLAUDE.md`, `AGENTS.md`, and directory-scoped instructions from your repository and `~/.claude/`. Use `/memory` to inspect loaded context files and `/init` to generate a concise starter `CLAUDE.md`.
+Kraut Code automatically reads project and user instruction files so you do not have to repeat conventions, build commands, or coding style in every prompt.
+
+## Discovered Files
+- `CLAUDE.md` in your repository root and nested directories
+- `AGENTS.md` if your repo uses agent instructions
+- User-level instructions under `~/.claude/`
+
+## Commands
+- `/memory` — inspect which context files are currently loaded into the session
+- `/init` — scan the repository and generate a concise starter `CLAUDE.md`
 """,
     ),
     (
         "model-config",
-        "Model Configuration & Auto Routing",
-        "Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing.",
-        """# Model Configuration & Auto Routing
+        "Model Configuration",
+        "Model aliases, provider prefixes, effort levels, and prompt caching.",
+        """# Model Configuration
 
-Select any model with `--model` or `/model`:
-- Claude aliases: `haiku`, `sonnet`, `opus`
-- OpenCode-style prefixes: `anthropic:...`, `openrouter:...`, `groq:...`, `venice:...`, `zai:...`, `hetzner:...`, `ollama:...`, `hf:...`
-- Auto pool: `--model auto` or `--model ant:auto:opus-4-6,sonnet-4-6` (uses Kev-0.6B opt-in classifier with deterministic fallback; security/review tasks always escalate to the strongest model)
-- Extended caching: `--cache-ttl 1h`
+Pick a model when launching Kraut Code with `--model`, or switch mid-session with `/model`.
 
-See `/docs/providers` for all 32 supported providers.
+## Selecting a Model
+- **Short aliases**: `haiku`, `sonnet`, `opus`
+- **Provider-prefixed models**: `anthropic:...`, `openrouter:...`, `hetzner:...`, `groq:...`, `venice:...`, `zai:...`, `ollama:...`, `hf:...`
+  - Example: `kraut --safely-skip-permissions --model hetzner:glm-5.3`
+- **Local models**: pass a local GGUF or Hugging Face model path directly
+
+## Thinking Effort
+Adjust reasoning depth with `--effort` on the CLI or `/effort` in the TUI:
+- `low` — fastest, lowest token usage
+- `medium` — balanced default
+- `high` — deeper planning and code analysis
+- `xhigh` — maximum reasoning depth on supported models
+
+## Prompt Caching
+Use `--cache-ttl 1h` when working on long sessions with providers that support extended prompt caching.
+
+## Optional Auto-Routing
+You can opt into automatic routing with `--model auto` (or a pool like `--model ant:auto:opus-4-6,sonnet-4-6`). Configure the optional local Kev-0.6B router anytime with `/kev`.
+
+See `/docs/providers` for the full list of 32 supported providers.
 """,
     ),
     (
@@ -251,14 +296,23 @@ See `/docs/providers` for all 32 supported providers.
         "Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.",
         """# Plugins & Skills
 
-Kraut Code auto-discovers plugins from `--plugin-dir`, `--plugin-url`, `.claude/plugins/`, and external `SKILL.md` skills from OMP/Pi directories.
+Extend Kraut Code with reusable workflows, MCP tools, and `SKILL.md` instruction packs from Claude Code, OMP, or Pi ecosystems.
 
+## Where Plugins & Skills Are Loaded From
+- `.claude/plugins/` in your repository
+- `--plugin-dir <path>` or `--plugin-url <url>` passed at startup
+- External `SKILL.md` directories from OMP and Pi setups (auto-detected)
+
+## Managing Plugins
 ```sh
 kraut plugin list
 kraut plugins marketplace list
 ```
 
-Reload dynamically inside a session with `/reload-plugins` or `/reload-skills`.
+Inside a running session:
+- `/plugin` — browse and manage installed plugins
+- `/skills` — list loaded skills
+- `/reload-plugins` / `/reload-skills` — pick up changes without restarting
 """,
     ),
     (
@@ -267,40 +321,77 @@ Reload dynamically inside a session with `/reload-plugins` or `/reload-skills`.
         "Environment variables controlling auth, relays, search, updates, and debugging.",
         """# Environment Variables
 
+Prefer storing API keys in your OS keyring with `kraut auth` or `/keys` rather than exporting them in shell profiles. Environment variables are useful for CI, relays, and overrides.
+
 | Variable | Purpose |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Anthropic API key (prefer OS keyring via `kraut auth`) |
 | `BRAVE_API_KEY` | Brave Search API key for WebSearch |
-| `KRAUT_IROH_RELAY` | `off` (default LAN only), `default` (n0 testing relay), or custom `https://` URL |
+| `KRAUT_IROH_RELAY` | `off` (LAN only, default), `default` (testing relay), or custom `https://` URL |
 | `KRAUT_CDP_URL` | Local Chrome DevTools endpoint (default `http://127.0.0.1:9222`) |
 | `DISABLE_AUTOUPDATER=1` / `KRAUT_NO_AUTO_UPDATE=1` | Disable background release checks |
-| `KRAUT_NO_GUI=1` | Fetch CLI-only binary in `install.sh` |
+| `KRAUT_NO_GUI=1` | Fetch the CLI-only binary when running `install.sh` |
 """,
     ),
     (
         "keybindings",
         "Keybindings",
-        "Keyboard shortcuts for transcript scrolling, modals, and mode switching.",
+        "Keyboard shortcuts for transcript scrolling, editing, dialogs, and mode switching.",
         """# Keybindings
 
-- `Shift+Tab`: cycle permission mode (`manual` → `acceptEdits` → `plan` → `bypassPermissions`)
-- `Ctrl+C`: clear draft / interrupt active turn / exit on double press
-- `/`: open fuzzy command palette
-- `Esc`: close modal or revert live `/theme` preview
-- `PageUp` / `PageDown` / mouse wheel: scroll modals & docs (native terminal text selection stays enabled)
+## Session & Mode Controls
+- `Shift+Tab` — cycle permission mode (`manual` → `acceptEdits` → `plan` → `bypassPermissions`)
+- `Ctrl+P` — open the `/sandbox` permissions dialog
+- `Ctrl+O` — toggle expanded tool output / view
+- `Ctrl+T` — toggle thinking / task display
+- `Ctrl+L` — redraw and clear screen chrome
+- `Ctrl+C` — clear input or interrupt active work (double press to exit)
+- `Ctrl+D` — exit when the input box is empty
+- `Esc` — close the active modal or cancel a live preview
+- `/` — open the slash-command palette (when typing at the start of the prompt)
+- `Down` — open the background jobs / subagents manager when the prompt is empty and tasks are running
 
-Open `/keybindings` or `/help` → `Keybindings` in the TUI.
+## Prompt Editing & Navigation
+- `Enter` — submit prompt
+- `Shift+Enter` / `Alt+Enter` / `Ctrl+J` — insert a newline
+- `Ctrl+V` — paste text or an image from the clipboard
+- `Left` / `Right` — move cursor (`Shift` extends selection)
+- `Home` / `Ctrl+A` — jump to start of line (`Shift+Home` selects to start)
+- `End` / `Ctrl+E` — jump to end of line (`Shift+End` selects to end)
+- `Ctrl+W` / `Backspace` — delete word backward / delete character or selection
+- `Ctrl+U` — delete to start of line
+- `Ctrl+K` — delete to end of line
+- `Delete` — delete character forward or selection
+- `Up` / `Down` — navigate prompt history
+
+## Transcript & Dialogs
+- `PageUp` / `PageDown` — scroll transcript
+- `Ctrl+Home` / `Ctrl+End` — jump to top / bottom (`End` also jumps to bottom when input is empty)
+- `Up` / `Down` or `j` / `k` — move selection in dialogs and menus
+- `1` / `2` — quick-select options in confirmation prompts
+- `Enter` — confirm selection
+- `Esc` / `q` — close dialog
+
+Open `/help` → **Keybindings** in the TUI for an in-app summary.
 """,
     ),
     (
         "interactive-mode",
         "Interactive TUI Mode",
-        "Scrolling welcome header, markdown rendering, drag-and-drop, and focus mode.",
+        "Prompt box, transcript navigation, mouse controls, and drag-and-drop.",
         """# Interactive TUI Mode
 
-Kraut Code's `ratatui` TUI keeps mouse capture disabled so native click-drag text selection works everywhere. Dragging files into the terminal automatically unescapes and attaches their paths.
+Running `kraut` with no prompt opens the full interactive terminal interface built with `ratatui`.
 
-The welcome header scrolls with the transcript during active coding so you keep full vertical space. Toggle compact density with `/focus` or `/config`.
+## Layout & Navigation
+- The input box stays pinned at the bottom so you can compose your next message while output streams.
+- Scroll the transcript with `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`, or your mouse wheel.
+- Clickable dialogs, effort pickers, and expandable tool entries respond to mouse clicks and hover highlights.
+- Dragging files into the terminal automatically unescapes and attaches their paths.
+
+## Display Controls
+- Toggle compact density with `/focus` or customize colors with `/theme`.
+- Adjust UI defaults anytime with `/config`.
 """,
     ),
     (
@@ -309,11 +400,12 @@ The welcome header scrolls with the transcript during active coding so you keep 
         "Switch between default, concise, explanatory, and learning response styles.",
         """# Output Styles
 
-Run `/output-style` to cycle, or pass an explicit name:
-- `/output-style default`
-- `/output-style concise`
-- `/output-style explanatory`
-- `/output-style learning`
+Control how verbose and structured the assistant's responses are. Run `/output-style` to cycle, or pass an explicit style name:
+
+- `/output-style default` — balanced explanations and code changes
+- `/output-style concise` — short, direct answers with minimal commentary
+- `/output-style explanatory` — extra context explaining why changes were made
+- `/output-style learning` — step-by-step walkthrough style for exploring unfamiliar codebases
 """,
     ),
     (
@@ -336,9 +428,15 @@ Kraut Code is built to keep your machine and credentials protected by default:
         "Local-first by default: no telemetry, local session logs, and archives you control.",
         """# Data Usage & Privacy
 
-Kraut Code sends no telemetry. Your transcripts, usage logs (`~/.kraut/usage.jsonl`), and pairing offers (`~/.kraut/companion-offer.txt`) stay on your computer unless you send prompts to a model provider you chose or back up archives to your own private repo.
+Kraut Code is local-first and sends no telemetry or fingerprinting back to us.
 
-Check your settings anytime with `/privacy-settings`.
+## What Stays on Your Machine
+- **Session transcripts**: stored locally as JSONL files so you can search, resume, or archive them anytime.
+- **Usage ledger**: local token and spend tracking at `~/.kraut/usage.jsonl`.
+- **API keys**: stored in your OS keyring, never written into logs or prompt files.
+- **Pairing offers**: written locally under `~/.kraut/companion-offer.txt` when you run remote control.
+
+Prompts are sent only to the model provider you explicitly choose. Review your options anytime with `/privacy-settings`.
 """,
     ),
     (
@@ -347,7 +445,13 @@ Check your settings anytime with `/privacy-settings`.
         "Interactive API error modal, automatic key detection, and rate-limit guidance.",
         """# API Errors & Recovery
 
-When a provider returns an auth (`401`/`403`), billing, or rate-limit (`429`) error, Kraut Code opens an interactive recovery modal where you can paste a new API key straight into the OS keyring (provider auto-detected from key prefix like `sk-ant-...`), switch providers, or review stale/duplicate keys.
+When a model provider returns an authentication (`401`/`403`), billing, or rate-limit (`429`) error, Kraut Code opens a recovery dialog instead of silently failing.
+
+## What You Can Do From the Dialog
+- **Paste a new API key**: Kraut auto-detects the provider from common prefixes (such as `sk-ant-...`, `sk-or-...`, or `AIza...`) and saves it straight to your OS keyring.
+- **Switch model or provider**: jump directly to another configured provider or local model.
+- **Inspect usage and limits**: view session cost, tokens, and quota status.
+- **Manage keys (`/keys`)**: spot stale, duplicate, or plaintext keys on disk and clean them up.
 """,
     ),
     (
@@ -356,9 +460,15 @@ When a provider returns an auth (`401`/`403`), billing, or rate-limit (`429`) er
         "Release history, SHA-384 sidecars, and upgrade instructions.",
         """# Changelog & Releases
 
-Download signed binaries and view full release notes at [krautcode.app/releases.html](/releases.html) or on [GitHub Releases](https://github.com/fschutt/kraut-code/releases).
+Download binaries, checksums, and release notes at [krautcode.app/releases.html](/releases.html) or on [GitHub Releases](https://github.com/fschutt/kraut-code/releases).
 
-Check for updates locally with `/upgrade` or `kraut update --check`.
+## Checking for Updates
+```sh
+kraut update --check
+kraut update
+```
+
+Inside the TUI, run `/upgrade` to check for and install a newer signed release.
 """,
     ),
     (

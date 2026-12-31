@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Model Configuration &amp; Auto Routing — Kraut Code Docs</title>
-  <meta name="description" content="Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing." />
+  <title>Model Configuration — Kraut Code Docs</title>
+  <meta name="description" content="Model aliases, provider prefixes, effort levels, and prompt caching." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -138,7 +138,7 @@
 
   <section class="docs-hero">
     <div class="container">
-      <h1>Model Configuration &amp; Auto Routing</h1>
+      <h1>Model Configuration</h1>
     </div>
   </section>
 
@@ -153,7 +153,7 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/model-config" aria-current="page">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/model-config" aria-current="page">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
@@ -182,21 +182,48 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Select any model with <code>--model</code> or <code>/model</code>:</p>
+        <p>Pick a model when launching Kraut Code with <code>--model</code>, or switch mid-session with <code>/model</code>.</p>
+<h2 id="selecting-a-model">Selecting a Model</h2>
 <ul>
-<li>Claude aliases: <code>haiku</code>, <code>sonnet</code>, <code>opus</code>
+<li><strong>Short aliases</strong>: <code>haiku</code>, <code>sonnet</code>, <code>opus</code>
 </li>
-<li>OpenCode-style prefixes: <code>anthropic:...</code>, <code>openrouter:...</code>, <code>groq:...</code>, <code>venice:...</code>, <code>zai:...</code>, <code>hetzner:...</code>, <code>ollama:...</code>, <code>hf:...</code>
-</li>
-<li>Auto pool: <code>--model auto</code> or <code>--model ant:auto:opus-4-6,sonnet-4-6</code> (uses Kev-0.6B opt-in classifier with deterministic fallback; security/review tasks always escalate to the strongest model)
-</li>
-<li>Extended caching: <code>--cache-ttl 1h</code>
+<li><strong>Provider-prefixed models</strong>: <code>anthropic:...</code>, <code>openrouter:...</code>, <code>hetzner:...</code>, <code>groq:...</code>, <code>venice:...</code>, <code>zai:...</code>, <code>ollama:...</code>, <code>hf:...</code>
+<ul>
+<li>Example: <code>kraut --safely-skip-permissions --model hetzner:glm-5.3</code>
 </li>
 </ul>
-<p>See <code>/docs/providers</code> for all 32 supported providers.</p>
+</li>
+<li><strong>Local models</strong>: pass a local GGUF or Hugging Face model path directly
+</li>
+</ul>
+<h2 id="thinking-effort">Thinking Effort</h2>
+<p>Adjust reasoning depth with <code>--effort</code> on the CLI or <code>/effort</code> in the TUI:</p>
+<ul>
+<li><code>low</code> — fastest, lowest token usage
+</li>
+<li><code>medium</code> — balanced default
+</li>
+<li><code>high</code> — deeper planning and code analysis
+</li>
+<li><code>xhigh</code> — maximum reasoning depth on supported models
+</li>
+</ul>
+<h2 id="prompt-caching">Prompt Caching</h2>
+<p>Use <code>--cache-ttl 1h</code> when working on long sessions with providers that support extended prompt caching.</p>
+<h2 id="optional-auto-routing">Optional Auto-Routing</h2>
+<p>You can opt into automatic routing with <code>--model auto</code> (or a pool like <code>--model ant:auto:opus-4-6,sonnet-4-6</code>). Configure the optional local Kev-0.6B router anytime with <code>/kev</code>.</p>
+<p>See <code>/docs/providers</code> for the full list of 32 supported providers.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/keybindings"><span>Previous</span><strong>← Keybindings</strong></a><a class="next" href="/docs/output-styles"><span>Next</span><strong>Output Styles →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#selecting-a-model">Selecting a Model</a></li>
+          <li><a href="#thinking-effort">Thinking Effort</a></li>
+          <li><a href="#prompt-caching">Prompt Caching</a></li>
+          <li><a href="#optional-auto-routing">Optional Auto-Routing</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

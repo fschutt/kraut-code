@@ -153,7 +153,7 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/model-config">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
@@ -182,13 +182,33 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code reads MCP definitions from <code>.mcp.json</code>, <code>.claude/settings.json</code>, <code>~/.omp/agent/mcp.json</code>, and <code>--mcp-config &lt;file-or-json&gt;</code>.</p>
+        <p>Kraut Code supports Model Context Protocol (MCP) servers so your agent can use external tools, databases, and APIs through one standard interface.</p>
+<h2 id="config-sources">Config Sources</h2>
+<p>MCP server definitions are discovered automatically from:</p>
+<ul>
+<li><code>.mcp.json</code> in your project root
+</li>
+<li><code>.claude/settings.json</code> and <code>~/.claude/settings.json</code>
+</li>
+<li><code>~/.omp/agent/mcp.json</code> (OMP/Pi configs)
+</li>
+<li><code>--mcp-config &lt;file-or-json&gt;</code> passed on the command line
+</li>
+</ul>
+<p>Pass <code>--strict-mcp-config</code> if you want to ignore ambient config files and load only what you explicitly provide.</p>
+<h2 id="managing-servers">Managing Servers</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut mcp list
 kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>Pass <code>--strict-mcp-config</code> to ignore ambient configs and inspect active servers/tools with <code>/mcp</code>.</p>
+<p>Inside the TUI, run <code>/mcp</code> to inspect connected servers and available tools.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/hooks"><span>Previous</span><strong>← Hooks</strong></a><a class="next" href="/docs/plugins"><span>Next</span><strong>Plugins &amp; Skills →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#config-sources">Config Sources</a></li>
+          <li><a href="#managing-servers">Managing Servers</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

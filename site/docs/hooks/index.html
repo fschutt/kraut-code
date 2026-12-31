@@ -153,7 +153,7 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/model-config">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks" aria-current="page">Hooks</a>
@@ -182,11 +182,36 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Configure hooks in <code>.claude/settings.json</code> or <code>~/.claude/settings.json</code>. Kraut Code supports pre-tool, post-tool, setup, and session-start hooks, plus <code>--include-hook-events</code> for stream-json tooling.</p>
-<p>Inspect configured hooks anytime with <code>/hooks</code>.</p>
+        <p>Hooks let you run your own shell commands automatically before or after tools execute, or when a session starts or is set up. This is useful for formatting, linting, logging, or blocking risky edits with your own policy script.</p>
+<h2 id="where-hooks-are-configured">Where Hooks Are Configured</h2>
+<p>Kraut Code reads hooks from either:</p>
+<ul>
+<li><code>.claude/settings.json</code> (project-level)
+</li>
+<li><code>~/.claude/settings.json</code> (user-level)
+</li>
+</ul>
+<h2 id="supported-lifecycle-events">Supported Lifecycle Events</h2>
+<ul>
+<li><strong>Pre-tool hooks</strong>: run before a tool call executes (can inspect or block the action)
+</li>
+<li><strong>Post-tool hooks</strong>: run after a tool call finishes (for formatting, checks, or notifications)
+</li>
+<li><strong>Setup &amp; session-start hooks</strong>: run when initializing a session
+</li>
+</ul>
+<h2 id="inspecting-hooks">Inspecting Hooks</h2>
+<p>Run <code>/hooks</code> inside the TUI to see which hooks are currently loaded and active for your workspace.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/memory"><span>Previous</span><strong>← Memory &amp; Context Files</strong></a><a class="next" href="/docs/mcp"><span>Next</span><strong>MCP Servers →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#where-hooks-are-configured">Where Hooks Are Configured</a></li>
+          <li><a href="#supported-lifecycle-events">Supported Lifecycle Events</a></li>
+          <li><a href="#inspecting-hooks">Inspecting Hooks</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

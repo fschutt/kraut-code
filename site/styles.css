@@ -458,8 +458,7 @@ body.nav-open .fl-orb .fl-orb-well { box-shadow: 0 2px 6px rgba(48, 45, 38, 0.26
   background: linear-gradient(var(--tab-face), var(--tab-face)),
               linear-gradient(var(--fl-rT), var(--fl-rB));
   border-color: var(--fl-bd2);
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tab-hint) var(--fl-tab-edge), transparent),
-              var(--fl-lip), var(--fl-shadow-1);
+  box-shadow: var(--fl-lip), var(--fl-shadow-1);
   text-shadow: none;
 }
 
@@ -474,8 +473,7 @@ body.nav-open .fl-orb .fl-orb-well { box-shadow: 0 2px 6px rgba(48, 45, 38, 0.26
   background: linear-gradient(var(--tab-face), var(--tab-face)),
               linear-gradient(var(--fl-hT), var(--fl-hB));
   border-color: var(--fl-bd3);
-  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--tab-hint) var(--fl-tab-edge-hover), transparent),
-              var(--fl-lip), var(--fl-shadow-1);
+  box-shadow: var(--fl-lip), var(--fl-shadow-1);
   filter: none;
 }
 
@@ -1352,19 +1350,22 @@ td { color: var(--muted); }
   font-size: 0.83rem;
 }
 .docs-nav-group {
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-family: var(--font-caps);
+  font-variant: all-small-caps;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: var(--muted);
-  margin: 12px 8px 4px;
+  margin: 18px 8px 4px;
+}
+.docs-nav-group:first-of-type {
+  margin-top: 10px;
 }
 .docs-sidebar a {
   color: var(--muted);
   text-decoration: none;
   padding: 4px 8px;
   border-radius: 5px;
-  border-left: 2px solid transparent;
 }
 .docs-sidebar a:hover {
   color: var(--text);
@@ -1372,7 +1373,6 @@ td { color: var(--muted); }
 }
 .docs-sidebar a[aria-current="page"] {
   color: var(--accent);
-  border-left-color: var(--accent);
   background: var(--surface);
   font-weight: 600;
 }

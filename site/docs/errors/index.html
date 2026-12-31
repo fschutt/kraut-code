@@ -153,7 +153,7 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/model-config">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
         <a href="/docs/hooks">Hooks</a>
@@ -182,10 +182,26 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>When a provider returns an auth (<code>401</code>/<code>403</code>), billing, or rate-limit (<code>429</code>) error, Kraut Code opens an interactive recovery modal where you can paste a new API key straight into the OS keyring (provider auto-detected from key prefix like <code>sk-ant-...</code>), switch providers, or review stale/duplicate keys.</p>
+        <p>When a model provider returns an authentication (<code>401</code>/<code>403</code>), billing, or rate-limit (<code>429</code>) error, Kraut Code opens a recovery dialog instead of silently failing.</p>
+<h2 id="what-you-can-do-from-the-dialog">What You Can Do From the Dialog</h2>
+<ul>
+<li><strong>Paste a new API key</strong>: Kraut auto-detects the provider from common prefixes (such as <code>sk-ant-...</code>, <code>sk-or-...</code>, or <code>AIza...</code>) and saves it straight to your OS keyring.
+</li>
+<li><strong>Switch model or provider</strong>: jump directly to another configured provider or local model.
+</li>
+<li><strong>Inspect usage and limits</strong>: view session cost, tokens, and quota status.
+</li>
+<li><strong>Manage keys (<code>/keys</code>)</strong>: spot stale, duplicate, or plaintext keys on disk and clean them up.
+</li>
+</ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/costs"><span>Previous</span><strong>← Costs &amp; Usage</strong></a><a class="next" href="/docs/amazon-bedrock"><span>Next</span><strong>Amazon Bedrock →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#what-you-can-do-from-the-dialog">What You Can Do From the Dialog</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 
