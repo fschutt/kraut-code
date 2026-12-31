@@ -235,10 +235,27 @@ pub async fn handle_subcommand(
             }
             cmd_models(cwd, settings, provider.as_deref(), *json)
         }
-        Commands::Update => {
-            println!("Current version: v{}", env!("CARGO_PKG_VERSION"));
-            println!("To update: curl -fsSL https://krautcode.app/install.sh | sh");
-            Ok(())
+        Commands::Update {
+            check,
+            rollback,
+            version,
+            allow_unsigned,
+            no_gui,
+            verify_manifest,
+            app,
+            platform,
+        } => {
+            cmd_update(
+                *check,
+                *rollback,
+                version.as_deref(),
+                *allow_unsigned,
+                *no_gui,
+                verify_manifest.as_deref(),
+                app,
+                platform.as_deref(),
+            )
+            .await
         }
         Commands::SetupToken => {
             println!(
@@ -2215,4 +2232,236 @@ mod tests {
         assert!(parse_selection("3-2", &sessions).is_err());
         assert!(parse_selection(">notanumber", &sessions).is_err());
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn cmd_update(
+    check_only: bool,
+    rollback: bool,
+    pinned_version: Option<&str>,
+    allow_unsigned: bool,
+    no_gui: bool,
+    verify_manifest: Option<&[PathBuf]>,
+    app: &str,
+    platform_override: Option<&str>,
+) -> anyhow::Result<()> {
+    use std::cmp::Ordering;
+
+    // 1. Verifier mode invoked by scripts/sign-release.sh self-check.
+    if let Some(args) = verify_manifest {
+        let (Some(manifest_path), Some(artifact_path), Some(root_pub)) =
+            (args.first(), args.get(1), args.get(2))
+        else {
+            anyhow::bail!("--verify-manifest requires <MANIFEST> <ARTIFACT> <ROOT_PUB>");
+        };
+        let plat = platform_override.unwrap_or_else(kraut_core::current_platform);
+        match kraut_core::verify_manifest_file(
+            manifest_path,
+            artifact_path,
+            &root_pub.to_string_lossy(),
+            app,
+            plat,
+        ) {
+            Ok(sha) => {
+                println!("OK: verified signed release manifest (sha256:{sha})");
+                return Ok(());
+            }
+            Err(e) => anyhow::bail!("Manifest verification failed: {e}"),
+        }
+    }
+
+    // 2. Rollback mode restoring <exe>.prev.
+    if rollback {
+        let exe = std::env::current_exe()?;
+        let kind = kraut_core::InstallKind::detect();
+        if !kind.can_self_update() {
+            anyhow::bail!("Rollback refused: {}", kind.description());
+        }
+        kraut_core::rollback_binary(&exe)?;
+        println!("Rolled back {} to previous binary.", exe.display());
+        return Ok(());
+    }
+
+    let current = env!("CARGO_PKG_VERSION");
+    let kind = kraut_core::InstallKind::detect();
+    println!("Current version: v{current} ({})", kind.description());
+
+    // 3. Check GitHub Releases (latest or pinned tag).
+    let res =
+        kraut_core::check_latest_release(kraut_core::UPDATE_DEFAULT_REPO, current, pinned_version)
+            .await?;
+
+    let state_path = kraut_core::UpdateState::default_path();
+    let mut state = kraut_core::UpdateState::load(&state_path);
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    state.last_check_unix = now;
+    state.latest_known_version = res.latest_version.clone();
+    let _ = state.save(&state_path);
+
+    if pinned_version.is_none() && !res.update_available {
+        println!("Already up to date ({}).", res.latest_version);
+        return Ok(());
+    }
+    println!(
+        "Available version: {}  ({})",
+        res.latest_version, res.release_url
+    );
+    if check_only {
+        return Ok(());
+    }
+
+    if !kind.can_self_update() {
+        anyhow::bail!(
+            "Self-update refused: {}.\nDownload manually from {}",
+            kind.description(),
+            res.release_url
+        );
+    }
+
+    let Some(triple) = kraut_core::current_target_triple() else {
+        anyhow::bail!(
+            "No prebuilt release asset for platform '{}'.",
+            kraut_core::current_platform()
+        );
+    };
+    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
+    let gui_name = format!("kraut-with-gui-{triple}.{ext}");
+    let cli_name = format!("kraut-{triple}.{ext}");
+    let asset_name = if !no_gui && res.asset_names.iter().any(|n| n == &gui_name) {
+        gui_name
+    } else if res.asset_names.iter().any(|n| n == &cli_name) {
+        cli_name
+    } else {
+        anyhow::bail!(
+            "Release {} does not include {cli_name}.",
+            res.latest_version
+        );
+    };
+
+    if !kraut_core::safe_version(&res.latest_version) {
+        anyhow::bail!("Refusing unsafe version string '{}'.", res.latest_version);
+    }
+    if !state.highest_version.is_empty()
+        && pinned_version.is_none()
+        && kraut_core::compare_versions(&res.latest_version, &state.highest_version)
+            == Ordering::Less
+    {
+        anyhow::bail!(
+            "Rollback refused: {} < highest verified {}",
+            res.latest_version,
+            state.highest_version
+        );
+    }
+
+    let base_url = format!(
+        "https://github.com/{}/releases/download/{}",
+        kraut_core::UPDATE_DEFAULT_REPO,
+        res.latest_version
+    );
+    let stage_dir = kraut_core::staging_dir();
+    let archive_path = stage_dir.join(format!("kraut-{}-{asset_name}", res.latest_version));
+    let staged_bin = stage_dir.join(format!(
+        "kraut-{}{}",
+        res.latest_version,
+        if cfg!(windows) { ".exe" } else { "" }
+    ));
+
+    println!("Downloading {asset_name}...");
+    kraut_core::download_to_file(&format!("{base_url}/{asset_name}"), &archive_path).await?;
+
+    // 4. Verify signature chain when root keys are compiled in (fail-closed, Azul-style).
+    if !kraut_core::ROOT_PUBLIC_KEYS.is_empty() {
+        let sig_opt =
+            kraut_core::fetch_text_optional(&format!("{base_url}/{asset_name}.minisig")).await;
+        let ks_opt =
+            kraut_core::fetch_text_optional(&format!("{base_url}/signing-key-statement.txt")).await;
+        let ks_sig_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/signing-key-statement.txt.minisig"
+        ))
+        .await;
+        let rs_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/{asset_name}.release-statement.txt"
+        ))
+        .await;
+        let rs_sig_opt = kraut_core::fetch_text_optional(&format!(
+            "{base_url}/{asset_name}.release-statement.txt.minisig"
+        ))
+        .await;
+
+        let (Some(sig), Some(ks), Some(ks_sig), Some(rs), Some(rs_sig)) =
+            (sig_opt, ks_opt, ks_sig_opt, rs_opt, rs_sig_opt)
+        else {
+            let _ = std::fs::remove_file(&archive_path);
+            anyhow::bail!(
+                "Release {} is missing minisign signature sidecars — refusing unsigned update.",
+                res.latest_version
+            );
+        };
+        let release_info = kraut_core::SignedReleaseInfo {
+            version: res.latest_version.trim_start_matches('v').to_string(),
+            download_url: format!("{base_url}/{asset_name}"),
+            signature: sig,
+            signing_key_statement: ks,
+            signing_key_statement_sig: ks_sig,
+            release_statement: rs,
+            release_statement_sig: rs_sig,
+            ..Default::default()
+        };
+        let expect = kraut_core::VerifyExpect {
+            app: kraut_core::UPDATE_APP_ID.to_string(),
+            platform: kraut_core::current_platform().to_string(),
+        };
+        let sha = kraut_core::verify_release_chain(
+            &archive_path,
+            &release_info,
+            kraut_core::ROOT_PUBLIC_KEYS,
+            &expect,
+            &mut state,
+            now,
+        )
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&archive_path);
+            anyhow::anyhow!("Signature verification FAILED (discarded download): {e}")
+        })?;
+        println!("Verified minisign release chain (sha256:{sha}).");
+    } else {
+        // Pre-ceremony: no root key compiled in yet. Refuse silent unsigned install unless
+        // the user explicitly passes `--allow-unsigned`.
+        let sha_url = format!("{base_url}/{asset_name}.sha256");
+        if let Some(sha_text) = kraut_core::fetch_text_optional(&sha_url).await {
+            let sha = kraut_core::verify_sha256_pin(&archive_path, &sha_text).map_err(|e| {
+                let _ = std::fs::remove_file(&archive_path);
+                anyhow::anyhow!("Checksum verification FAILED: {e}")
+            })?;
+            println!("Verified SHA-256 sidecar (sha256:{sha}).");
+        }
+        if !allow_unsigned {
+            let _ = std::fs::remove_file(&archive_path);
+            anyhow::bail!(
+                "No compiled-in root signing key is pinned yet (ROOT_PUBLIC_KEYS is empty).\n\
+                 Re-run with `kraut update --allow-unsigned` to install using SHA-256 only,\n\
+                 or pin your root key after running `scripts/sign-release.sh init-root`."
+            );
+        }
+        eprintln!(
+            "WARNING: installing {} without minisign signature chain (--allow-unsigned).",
+            res.latest_version
+        );
+    }
+
+    kraut_core::extract_kraut_binary(&archive_path, &staged_bin)?;
+    let exe = std::env::current_exe()?;
+    let backup = kraut_core::atomic_swap_binary(&staged_bin, &exe)?;
+    let _ = std::fs::remove_file(&archive_path);
+    let _ = std::fs::remove_file(&staged_bin);
+
+    state.last_applied_version = res.latest_version.clone();
+    let _ = state.save(&state_path);
+    println!(
+        "Updated {} to {} (backup kept at {} for `kraut update --rollback`).",
+        exe.display(),
+        res.latest_version,
+        backup.display()
+    );
+    Ok(())
 }

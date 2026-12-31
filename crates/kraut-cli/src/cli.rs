@@ -912,7 +912,32 @@ pub enum Commands {
     },
     /// Check for updates and install if available
     #[command(alias = "upgrade")]
-    Update,
+    Update {
+        /// Check for a newer version without downloading or installing
+        #[arg(long = "check")]
+        check: bool,
+        /// Roll back to the previous binary (<exe>.prev)
+        #[arg(long = "rollback")]
+        rollback: bool,
+        /// Install a specific release tag (e.g. v0.1.4)
+        #[arg(long = "version")]
+        version: Option<String>,
+        /// Allow SHA-256-only install while no compiled-in root signing key is pinned
+        #[arg(long = "allow-unsigned")]
+        allow_unsigned: bool,
+        /// Force downloading the CLI-only archive instead of the unified GUI binary
+        #[arg(long = "no-gui")]
+        no_gui: bool,
+        /// Verify a signed Azul-compatible release manifest (used by scripts/sign-release.sh)
+        #[arg(long = "verify-manifest", num_args = 3, value_names = ["MANIFEST", "ARTIFACT", "ROOT_PUB"])]
+        verify_manifest: Option<Vec<PathBuf>>,
+        /// Expected app ID for --verify-manifest
+        #[arg(long = "app", default_value = "kraut")]
+        app: String,
+        /// Expected platform (<os>-<arch>) for --verify-manifest
+        #[arg(long = "platform")]
+        platform: Option<String>,
+    },
 
     // -------------------------------------------------------------------------
     // Hidden subcommands (parity with Claude Code 2.1.358)
@@ -1887,7 +1912,7 @@ mod tests {
 
             let cli_upgrade =
                 Cli::try_parse_from(["kraut", "upgrade"]).expect("parse upgrade failed");
-            assert!(matches!(cli_upgrade.command, Some(Commands::Update)));
+            assert!(matches!(cli_upgrade.command, Some(Commands::Update { .. })));
 
             let cli_rc = Cli::try_parse_from(["kraut", "rc", "-v", "-c"]).expect("parse rc failed");
             assert!(matches!(cli_rc.command, Some(Commands::RemoteControl(_))));

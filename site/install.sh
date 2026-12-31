@@ -41,17 +41,54 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if [ "${KRAUT_NO_GUI:-0}" != "1" ] && curl -fsSL "$BASE/$GUI_ARCHIVE" -o "$TMP/$GUI_ARCHIVE" 2>/dev/null; then
+  SELECTED_ARCHIVE="$GUI_ARCHIVE"
   echo "Downloading kraut with GUI ($TARGET)..."
-  tar -xzf "$TMP/$GUI_ARCHIVE" -C "$TMP"
 else
+  SELECTED_ARCHIVE="$ARCHIVE"
   echo "Downloading kraut ($TARGET)..."
   curl -fsSL "$BASE/$ARCHIVE" -o "$TMP/$ARCHIVE"
-  tar -xzf "$TMP/$ARCHIVE" -C "$TMP"
 fi
 
+# Verify SHA-256 checksum sidecar when published by the release.
+if curl -fsSL "$BASE/$SELECTED_ARCHIVE.sha256" -o "$TMP/$SELECTED_ARCHIVE.sha256" 2>/dev/null; then
+  EXPECTED_SHA="$(awk '{print $1}' "$TMP/$SELECTED_ARCHIVE.sha256" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(sha256sum "$TMP/$SELECTED_ARCHIVE" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(shasum -a 256 "$TMP/$SELECTED_ARCHIVE" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  else
+    ACTUAL_SHA=""
+  fi
+  if [ -n "$EXPECTED_SHA" ] && [ -n "$ACTUAL_SHA" ]; then
+    if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+      echo "SHA-256 mismatch for $SELECTED_ARCHIVE! Expected $EXPECTED_SHA, got $ACTUAL_SHA" >&2
+      exit 1
+    fi
+    echo "Verified SHA-256 ($ACTUAL_SHA)"
+  fi
+fi
+
+# Verify minisign signature sidecar if a signing public key (KRAUT_SIGNING_PUB) is provided.
+# Note: in Azul's two-tier chain, the root key signs signing-key-statement.txt, while the
+# signing key signs the archive itself. Full chain verification runs in `kraut update`.
+if [ -n "${KRAUT_SIGNING_PUB:-}" ] && curl -fsSL "$BASE/$SELECTED_ARCHIVE.minisig" -o "$TMP/$SELECTED_ARCHIVE.minisig" 2>/dev/null; then
+  if command -v rsign >/dev/null 2>&1; then
+    rsign verify -P "$KRAUT_SIGNING_PUB" -x "$TMP/$SELECTED_ARCHIVE.minisig" "$TMP/$SELECTED_ARCHIVE"
+    echo "Verified minisign signature (rsign)."
+  elif command -v minisign >/dev/null 2>&1; then
+    minisign -Vm "$TMP/$SELECTED_ARCHIVE" -P "$KRAUT_SIGNING_PUB" -x "$TMP/$SELECTED_ARCHIVE.minisig"
+    echo "Verified minisign signature (minisign)."
+  fi
+fi
+
+tar -xzf "$TMP/$SELECTED_ARCHIVE" -C "$TMP"
+
 mkdir -p "$INSTALL_DIR"
-mv "$TMP/kraut" "$INSTALL_DIR/kraut"
-chmod +x "$INSTALL_DIR/kraut"
+# Stage on the same filesystem as $INSTALL_DIR so rename is atomic (avoids EXDEV from /tmp).
+STAGE_BIN="$INSTALL_DIR/.kraut.tmp.$$"
+cp "$TMP/kraut" "$STAGE_BIN"
+chmod +x "$STAGE_BIN"
+mv -f "$STAGE_BIN" "$INSTALL_DIR/kraut"
 
 echo "Installed $("$INSTALL_DIR/kraut" --version 2>/dev/null || echo kraut) to $INSTALL_DIR/kraut"
 case ":$PATH:" in

@@ -156,11 +156,62 @@ jobs:
     needs: [build-release, build-gui]
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.build-release.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      KRAUT_SIGNING_KEY: ${{ secrets.KRAUT_SIGNING_KEY }}
+      KRAUT_SIGNING_PUB: ${{ secrets.KRAUT_SIGNING_PUB }}
+      KRAUT_ROOT_PUB: ${{ secrets.KRAUT_ROOT_PUB }}
+      KRAUT_KEY_STATEMENT: ${{ secrets.KRAUT_KEY_STATEMENT }}
+      KRAUT_KEY_STATEMENT_SIG: ${{ secrets.KRAUT_KEY_STATEMENT_SIG }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: Generate SHA-256 checksums for GUI archives
+        run: |
+          cd artifacts
+          for f in kraut-with-gui-*.tar.gz; do
+            [ -f "$f" ] && sha256sum "$f" > "$f.sha256"
+          done
+      - name: Sign release artifacts with Azul-compatible minisign chain (when secrets are set)
+        run: |
+          if [ -z "$KRAUT_SIGNING_KEY" ] || [ -z "$KRAUT_SIGNING_PUB" ] || [ -z "$KRAUT_ROOT_PUB" ] || [ -z "$KRAUT_KEY_STATEMENT" ] || [ -z "$KRAUT_KEY_STATEMENT_SIG" ]; then
+            echo "::notice::Release signing secrets not configured yet (KRAUT_SIGNING_KEY / KRAUT_ROOT_PUB / KRAUT_KEY_STATEMENT*). Skipping minisign chain signing."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          KEYS="$(mktemp -d)"
+          STMT="$(mktemp -d)"
+          trap 'rm -rf "$KEYS" "$STMT"' EXIT
+          printf '%s\n' "$KRAUT_SIGNING_KEY" > "$KEYS/signing.sec"
+          printf '%s\n' "$KRAUT_SIGNING_PUB" > "$KEYS/signing.pub"
+          printf '%s\n' "$KRAUT_ROOT_PUB" > "$KEYS/root.pub"
+          printf '%s' "$KRAUT_KEY_STATEMENT" > "$STMT/signing-key-statement.txt"
+          printf '%s\n' "$KRAUT_KEY_STATEMENT_SIG" > "$STMT/signing-key-statement.txt.minisig"
+          chmod 600 "$KEYS/signing.sec"
+          mkdir -p /tmp/kraut-verifier
+          tar -xzf artifacts/kraut-x86_64-unknown-linux-gnu.tar.gz -C /tmp/kraut-verifier
+          chmod +x /tmp/kraut-verifier/kraut
+          VER="${GITHUB_REF_NAME#v}"
+          for f in artifacts/kraut-*.tar.gz artifacts/kraut-*.zip; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            case "$base" in
+              *aarch64-apple-darwin*)       PLAT="macos-aarch64" ;;
+              *x86_64-apple-darwin*)        PLAT="macos-x86_64" ;;
+              *aarch64-unknown-linux-gnu*)  PLAT="linux-aarch64" ;;
+              *x86_64-unknown-linux-gnu*)   PLAT="linux-x86_64" ;;
+              *x86_64-pc-windows-msvc*)     PLAT="windows-x86_64" ;;
+              *) continue ;;
+            esac
+            URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${base}"
+            SIGN_RELEASE_VERIFY="/tmp/kraut-verifier/kraut update --verify-manifest" scripts/sign-release.sh release \
+              --keys "$KEYS" --statement-dir "$STMT" --root-pub "$KEYS/root.pub" \
+              --app kraut --artifact "$f" --version "$VER" --url "$URL" \
+              --platform "$PLAT" --sidecars artifacts \
+              --out "artifacts/${base}.manifest.json"
+          done
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

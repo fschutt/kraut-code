@@ -1053,6 +1053,18 @@ async fn run_interactive_tui(
     let turn_count = Arc::new(Mutex::new(0_u64));
 
     let initial_cmd_tx = cmd_tx.clone();
+    {
+        let utx = ev_tx.clone();
+        tokio::spawn(async move {
+            if let Some(latest) =
+                kraut_core::background_check_if_due(env!("CARGO_PKG_VERSION")).await
+            {
+                let _ = utx.send(TuiEvent::SetStatus(Some(format!(
+                    "Update available: {latest} — run `kraut update`"
+                ))));
+            }
+        });
+    }
     if let Some(artifact_path) = watch_artifact {
         let wtx = ev_tx.clone();
         let wcmd = cmd_tx.clone();
