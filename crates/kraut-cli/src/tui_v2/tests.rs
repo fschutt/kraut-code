@@ -337,6 +337,26 @@ fn header_is_clean_without_braille_mascot() {
 }
 
 #[test]
+fn welcome_header_scrolls_away_during_active_coding() {
+    let mut s = sample_state(false);
+    for i in 0..30 {
+        s.entries
+            .push(TranscriptEntry::User(format!("Question {i}")));
+        s.entries
+            .push(TranscriptEntry::Assistant(format!("Answer {i}")));
+    }
+    let screen = render_to_string(&mut s, 90, 22);
+    assert!(
+        !screen.contains("Kraut Code v"),
+        "expected welcome header to scroll off-screen during active coding"
+    );
+    assert!(
+        screen.contains("Answer 29"),
+        "expected latest turn to stay visible at bottom"
+    );
+}
+
+#[test]
 fn about_modal_renders_ourlady_mascot_and_sha384() {
     let mut s = sample_state(false);
     s.active_modal = Some(ActiveModal::AboutModal);

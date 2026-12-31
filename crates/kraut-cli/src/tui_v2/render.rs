@@ -128,8 +128,10 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
         return;
     }
 
-    // Dynamic header height: 4 lines normal (3 text + 1 spacer), 1 line in focus mode.
-    let header_height: u16 = if state.config.focus_mode { 1 } else { 4 };
+    // Normal mode puts the 3-line welcome header at the top of the scrollable transcript
+    // (matching Claude Code v2.1.358: visible when empty, scrolls away during coding so
+    // every row goes to code/diffs). Focus mode keeps a compact 1-line pinned header.
+    let header_height: u16 = if state.config.focus_mode { 1 } else { 0 };
 
     // Dynamic prompt height: 1..=6 lines based on actual input newlines / wrapping.
     let inner_input_w = area.width.saturating_sub(3) as usize; // "❯ " + 1 margin
@@ -158,8 +160,10 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
     let bottom_rule_area = chunks[5];
     let footer_area = chunks[6];
 
-    // 1. Top header block (clean open canvas, NO box borders)
-    render_header(frame, header_area, state, theme);
+    // 1. Top header block (only pinned in focus mode; normal mode scrolls with transcript)
+    if header_height > 0 {
+        render_header(frame, header_area, state, theme);
+    }
 
     // 2. Scrollable conversation area
     render_transcript(frame, convo_area, state, theme);
@@ -201,26 +205,9 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
     }
 }
 
-fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
-    if state.config.focus_mode {
-        let line = Line::from(vec![
-            Span::styled(
-                format!(" {} v{}", state.app_name, state.app_version),
-                Style::default()
-                    .fg(theme.fg_muted)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!(" · {} · {} · focus", state.model_name, state.provider_name),
-                Style::default().fg(theme.fg_dim),
-            ),
-        ]);
-        frame.render_widget(Paragraph::new(line), area);
-        return;
-    }
-
+fn welcome_header_lines(state: &TuiState, theme: &Theme) -> Vec<Line<'static>> {
     let pcolor = theme.provider_color(&state.provider_name);
-    let lines = vec![
+    vec![
         Line::from(vec![
             Span::raw("  "),
             Span::styled(
@@ -251,13 +238,36 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
             Span::styled(state.cwd_display.clone(), Style::default().fg(theme.fg_dim)),
         ]),
         Line::from(""),
-    ];
+    ]
+}
 
-    frame.render_widget(Paragraph::new(lines), area);
+fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+    if state.config.focus_mode {
+        let line = Line::from(vec![
+            Span::styled(
+                format!(" {} v{}", state.app_name, state.app_version),
+                Style::default()
+                    .fg(theme.fg_muted)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" · {} · {} · focus", state.model_name, state.provider_name),
+                Style::default().fg(theme.fg_dim),
+            ),
+        ]);
+        frame.render_widget(Paragraph::new(line), area);
+        return;
+    }
+
+    frame.render_widget(Paragraph::new(welcome_header_lines(state, theme)), area);
 }
 
 fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
-    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut lines: Vec<Line<'static>> = if state.config.focus_mode {
+        Vec::new()
+    } else {
+        welcome_header_lines(state, theme)
+    };
     let max_width = area.width.saturating_sub(4) as usize;
 
     for entry in &state.entries {
