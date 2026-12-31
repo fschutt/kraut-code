@@ -413,6 +413,15 @@ fn qr_pairing_modal_renders_azrv2_offer_and_sas_code() {
 }
 
 #[test]
+fn sanitize_tui_line_expands_tabs_and_strips_control_chars() {
+    let raw = "1\t[workspace]\r\n\x07";
+    let clean = crate::tui_v2::render::sanitize_tui_line(raw);
+    assert_eq!(clean, "1    [workspace]");
+    assert_eq!(crate::tui_v2::theme::rgb_to_ansi256(0, 0, 0), 16);
+    assert_eq!(crate::tui_v2::theme::rgb_to_ansi256(255, 255, 255), 231);
+}
+
+#[test]
 fn help_docs_tab_renders_markdown_and_switches_topics() {
     let mut s = sample_state(false);
     s.active_modal = Some(ActiveModal::HelpModal {

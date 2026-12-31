@@ -1765,9 +1765,7 @@ fn render_qr_pairing_modal(
         .map(|l| l.chars().count())
         .unwrap_or(0)
         .min(64) as u16;
-    let width = (qr_w.saturating_add(40)).max(64);
-    let height = (qr_lines.len() as u16 + 8).max(16);
-    let rect = centered_modal_rect(area, width, 96, height, 42);
+    let rect = centered_modal_rect(area, 82, 108, 86, 40);
     frame.render_widget(Clear, rect);
     let block = modal_block(
         "Pair Device (iroh LAN · Direct)",

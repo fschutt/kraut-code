@@ -162,7 +162,101 @@ impl Default for Theme {
     }
 }
 
+/// Returns `true` when the terminal supports 24-bit RGB ANSI colors.
+/// macOS Terminal.app (`TERM_PROGRAM=Apple_Terminal`) only supports 256-color unless
+/// `COLORTERM=truecolor|24bit` is explicitly set.
+pub fn supports_truecolor() -> bool {
+    if let Ok(ct) = std::env::var("COLORTERM") {
+        let lower = ct.to_ascii_lowercase();
+        if lower.contains("truecolor") || lower.contains("24bit") {
+            return true;
+        }
+    }
+    !matches!(
+        std::env::var("TERM_PROGRAM").ok().as_deref(),
+        Some("Apple_Terminal")
+    )
+}
+
+/// Converts 24-bit RGB into the nearest xterm 256-color index (6x6x6 cube + 24 grays).
+pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
+    if r == g && g == b {
+        if r < 8 {
+            return 16;
+        }
+        if r > 248 {
+            return 231;
+        }
+        return 232 + (((u16::from(r) - 8) * 24) / 247) as u8;
+    }
+    let ri = ((u16::from(r) * 5) / 255) as u8;
+    let gi = ((u16::from(g) * 5) / 255) as u8;
+    let bi = ((u16::from(b) * 5) / 255) as u8;
+    16 + 36 * ri + 6 * gi + bi
+}
+
+fn downconvert_color(c: Color, truecolor: bool) -> Color {
+    if truecolor {
+        return c;
+    }
+    match c {
+        Color::Rgb(r, g, b) => Color::Indexed(rgb_to_ansi256(r, g, b)),
+        other => other,
+    }
+}
+
 impl Theme {
+    /// Adapts RGB palette entries to xterm 256-color when running on terminals without
+    /// 24-bit truecolor support (e.g. macOS Terminal.app).
+    pub fn for_terminal(mut self) -> Self {
+        let tc = supports_truecolor();
+        if tc {
+            return self;
+        }
+        self.bg = downconvert_color(self.bg, false);
+        self.fg = downconvert_color(self.fg, false);
+        self.fg_muted = downconvert_color(self.fg_muted, false);
+        self.fg_dim = downconvert_color(self.fg_dim, false);
+        self.rule = downconvert_color(self.rule, false);
+        self.accent = downconvert_color(self.accent, false);
+        self.accent_secondary = downconvert_color(self.accent_secondary, false);
+        self.user_prompt = downconvert_color(self.user_prompt, false);
+        self.user_bg = downconvert_color(self.user_bg, false);
+        self.code_fg = downconvert_color(self.code_fg, false);
+        self.code_bg = downconvert_color(self.code_bg, false);
+        self.selection_bg = downconvert_color(self.selection_bg, false);
+        self.selection_fg = downconvert_color(self.selection_fg, false);
+        self.modal_bg = downconvert_color(self.modal_bg, false);
+        self.modal_border = downconvert_color(self.modal_border, false);
+        self.success = downconvert_color(self.success, false);
+        self.warning = downconvert_color(self.warning, false);
+        self.error = downconvert_color(self.error, false);
+        self.info = downconvert_color(self.info, false);
+        self.effort_low = downconvert_color(self.effort_low, false);
+        self.effort_medium = downconvert_color(self.effort_medium, false);
+        self.effort_high = downconvert_color(self.effort_high, false);
+        self.effort_xhigh = downconvert_color(self.effort_xhigh, false);
+        self.effort_max = downconvert_color(self.effort_max, false);
+        self.mode_bypass = downconvert_color(self.mode_bypass, false);
+        self.mode_auto = downconvert_color(self.mode_auto, false);
+        self.mode_accept_edits = downconvert_color(self.mode_accept_edits, false);
+        self.mode_plan = downconvert_color(self.mode_plan, false);
+        self.mode_manual = downconvert_color(self.mode_manual, false);
+        self.mode_dont_ask = downconvert_color(self.mode_dont_ask, false);
+        self.diff_add_fg = downconvert_color(self.diff_add_fg, false);
+        self.diff_add_bg = downconvert_color(self.diff_add_bg, false);
+        self.diff_del_fg = downconvert_color(self.diff_del_fg, false);
+        self.diff_del_bg = downconvert_color(self.diff_del_bg, false);
+        self.diff_hunk_fg = downconvert_color(self.diff_hunk_fg, false);
+        self.chart_system = downconvert_color(self.chart_system, false);
+        self.chart_context = downconvert_color(self.chart_context, false);
+        self.chart_messages = downconvert_color(self.chart_messages, false);
+        self.chart_thinking = downconvert_color(self.chart_thinking, false);
+        self.chart_tools = downconvert_color(self.chart_tools, false);
+        self.chart_free = downconvert_color(self.chart_free, false);
+        self
+    }
+
     pub fn from_id(id: ThemeId) -> Self {
         match id {
             ThemeId::Kraut => Self::kraut(),

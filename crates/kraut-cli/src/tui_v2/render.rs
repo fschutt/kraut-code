@@ -15,7 +15,7 @@ const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦
 /// Top-level render entry point for the Kraut Code v2 TUI.
 pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
     let area = frame.area();
-    let theme = state.theme();
+    let theme = state.theme().for_terminal();
 
     // Paint background cleanly for themes that specify an explicit canvas bg (e.g. Light/Nord/Dracula/Monokai/Solarized).
     if theme.bg != ratatui::style::Color::Reset {
@@ -371,7 +371,8 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                     let show_count = if state.config.focus_mode { 2 } else { 6 };
                     for (i, ol) in out_lines.iter().take(show_count).enumerate() {
                         let prefix = if i == 0 { "  └ " } else { "    " };
-                        let truncated = truncate_chars(ol, max_width.max(12));
+                        let cleaned = sanitize_tui_line(ol);
+                        let truncated = truncate_chars(&cleaned, max_width.max(12));
                         let fg = if *status == ToolRunStatus::Error {
                             theme.error
                         } else {
@@ -896,6 +897,21 @@ pub fn mode_color(mode: PermissionModeView, theme: &Theme) -> ratatui::style::Co
         PermissionModeView::DontAsk => theme.mode_dont_ask,
         PermissionModeView::BypassPermissions => theme.mode_bypass,
     }
+}
+
+/// Expands tabs and strips CR/control characters so ratatui's column counter matches
+/// terminal cursor movement (fixing shifted/ghost characters on `Read` tool output).
+pub fn sanitize_tui_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\t' => out.push_str("    "),
+            '\r' => {}
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
