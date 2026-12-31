@@ -76,21 +76,15 @@
       <div class="container">
         <div class="ui-example-grid">
           <div class="feature-intro">
-            <h2>Embrace, extend, extinguish.</h2>
+            <h2>Embrace Claude, extend Claude, extinguish Claude.</h2>
             <ul class="extend-list">
-              <li>Full Claude CLI compatibility — including publishing artifacts, docs, and <code>/ship</code>.</li>
-              <li><strong>Local WASIX sandbox &amp; CI dispatch</strong> — configure paths, env vars, and network access with <code>--safely-skip-permissions</code> and <code>/sandbox</code>, run overlaid commands via <code>/run &lt;cmd&gt;</code>, and dispatch <code>azci</code> workflows with <code>/run ci</code> or <code>/run &lt;yml&gt;</code>.</li>
-              <li><strong>Built-in offline docs</strong> — browse six Markdown guides via <code>kraut docs</code> or <code>/help</code> without leaving the terminal.</li>
-              <li><strong>Cross-tool session archive &amp; dedup</strong> — scan Claude, OpenCode, Antigravity, Gemini CLI, Codex, and Kimi chats, deduplicate base64 images, and back up to <code>.zip</code>, private Git, or Azlin Drive.</li>
-              <li><strong>Native Office document tools</strong> — read <code>.docx</code>, <code>.odt</code>, and <code>.xlsx</code> as Markdown and export Markdown to <code>.docx</code> via <code>kraut doc</code>.</li>
-              <li><strong>Cache-safe <code>/btw</code> side questions</strong> — ask side questions in a floating overlay without invalidating your prompt cache.</li>
-              <li><strong>Spend tracking &amp; retro routing</strong> — color-coded local ledger (<code>~/.kraut/usage.jsonl</code>) and <code>kraut usage --retro</code> savings analysis.</li>
-              <li><strong>Post-quantum signed auto-updates</strong> — two-tier <code>azlin-crypto</code> Suite 4 → Suite 3 chain with SHA-384 verification and atomic <code>--rollback</code>.</li>
-              <li><strong>Multi-backend search &amp; spend caps</strong> — Brave API, x402 USDC micropayments with a 6-decimal <code>Micros</code> ledger, Chrome CDP, and DuckDuckGo fallback.</li>
-              <li><strong>OS keyring vault &amp; secret scrubbing</strong> — auto-detect provider keys, flag loose plaintext files, and scrub secret env vars from child processes.</li>
-              <li><strong>Deterministic UI captures</strong> — replay JSON scripts via <code>kraut ui-render --script</code> to generate reproducible TXT and SVG screenshots.</li>
-              <li><strong>Detached background agents</strong> — run parallel sessions with <code>--bg</code>, <code>kraut agents</code>, <code>logs</code>, <code>attach</code>, and git worktrees.</li>
-              <li><strong>Zero-unsafe, panic-free Rust</strong> — workspace-wide <code>#![forbid(unsafe_code)]</code> and non-test bans on <code>unwrap</code>, <code>expect</code>, <code>panic!</code>, and <code>unreachable!</code>.</li>
+              <li><strong>Full Claude CLI compatibility</strong> — including publishing artifacts, docs, and <code>/ship</code>.</li>
+              <li>Local WASIX sandbox &amp; CI dispatch — use <code>/run &lt;cmd&gt;</code> to quickly spin up an overlay filesystem, offload <code>/ci</code> to your own CI network (replacing GitHub Actions), and configure your agent permissions with <code>/sandbox</code> (<code>ctrl+p</code>).</li>
+              <li>Pi and OMP plugin registry supported — bring in your MCP tools from Pi or other coding harnesses (automatically detected).</li>
+              <li>Session archive and cost control — back up old chat sessions instead of deleting them, then fine-tune a decision model later to your specific workflow to save token costs. Use <code>/overview</code> to inspect sessions, spend, and archive health.</li>
+              <li>Branch freely and freeze subagents — use <code>/btw</code> with full quick-branching instead of just chat history and run <code>/freeze</code> to pause-and-suspend subagents immediately, then resume them with <code>/resume</code>.</li>
+              <li>Integrated Brave search — or bring your own RAG store — Kraut can use a local Chrome session, Brave search with x402 USDC micropayments pay-per-search, or custom RAG adapters attached to your agent sandbox.</li>
+              <li>Render docx, xlsx, html, and pdf directly — when working with local models, Kraut handles document I/O, renders HTML to PDF natively, and lets you <code>/import &lt;path&gt;</code> and <code>/export</code> files to and from the sandbox. Stop thinking in worktrees, start thinking in sandboxes.</li>
             </ul>
           </div>
           <div>

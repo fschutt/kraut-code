@@ -421,7 +421,11 @@ pub async fn handle_subcommand(
             );
             Ok(())
         }
-        Commands::Doc { input, to_docx } => {
+        Commands::Doc {
+            input,
+            to_docx,
+            to_pdf,
+        } => {
             if let Some(out) = to_docx {
                 let md = std::fs::read_to_string(input)?;
                 let bytes =
@@ -430,6 +434,14 @@ pub async fn handle_subcommand(
                     "Wrote {} ({bytes} bytes) via azlin-office-core.",
                     out.display()
                 );
+            } else if let Some(out) = to_pdf {
+                let html = std::fs::read_to_string(input)?;
+                let bytes =
+                    kraut_core::write_html_to_pdf(&html, out).map_err(anyhow::Error::msg)?;
+                println!("Wrote {} ({bytes} bytes) via Azul PDF.", out.display());
+            } else if kraut_core::is_html_path(input) {
+                let html = std::fs::read_to_string(input)?;
+                println!("{}", kraut_core::html_to_markdown(&html));
             } else {
                 let md = kraut_core::read_office_as_markdown(input).map_err(anyhow::Error::msg)?;
                 println!("{md}");

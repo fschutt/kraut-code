@@ -76,6 +76,7 @@ pub struct RunOutcome {
     pub engine: RunEngine,
     pub overlay_modified: Vec<PathBuf>,
     pub overlay_root: Option<PathBuf>,
+    pub overlay: Option<OverlayPaths>,
     pub detected_needs: Vec<AccessNeed>,
     pub notice: Option<String>,
 }
@@ -1013,6 +1014,7 @@ pub fn run_local_sandboxed_streaming(
         engine,
         overlay_modified,
         overlay_root,
+        overlay,
         detected_needs,
         notice,
     })
@@ -1051,6 +1053,7 @@ pub fn run_azci_via_self_streaming(
         },
         overlay_modified: Vec::new(),
         overlay_root: None,
+        overlay: None,
         detected_needs,
         notice: None,
     })

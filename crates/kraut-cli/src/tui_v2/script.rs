@@ -248,6 +248,7 @@ fn apply_modal_from_json(state: &mut TuiState, val: &Value) {
                     .and_then(Value::as_bool)
                     .unwrap_or(true),
                 cdp_url: "http://127.0.0.1:9222".into(),
+                rag_adapter_count: 0,
                 selected: 0,
             });
         }

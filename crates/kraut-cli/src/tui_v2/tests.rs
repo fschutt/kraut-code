@@ -623,6 +623,7 @@ fn search_payments_modal_renders_and_emits_provider_choice() {
         brave_key_status: "unset".into(),
         x402_enabled: false,
         cdp_url: "http://127.0.0.1:9222".into(),
+        rag_adapter_count: 0,
         selected: 1,
     });
     let screen = render_to_string(&mut s, 88, 24);
@@ -644,6 +645,7 @@ fn search_payments_modal_renders_and_emits_provider_choice() {
         brave_key_status: "unset".into(),
         x402_enabled: false,
         cdp_url: "http://127.0.0.1:9222".into(),
+        rag_adapter_count: 0,
         selected: 0,
     });
     let _ = handle_key_event(

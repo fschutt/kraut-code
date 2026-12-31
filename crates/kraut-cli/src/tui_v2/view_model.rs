@@ -550,7 +550,7 @@ impl HelpTab {
 pub enum ScreenPhase {
     TrustDialog,
     SandboxConfig {
-        policy: SandboxPolicy,
+        policy: Box<SandboxPolicy>,
         selected: usize,
         editing: Option<(usize, String)>,
     },
@@ -1117,6 +1117,33 @@ pub struct ArchiveRow {
     pub selected_for_archive: bool,
 }
 
+/// Snapshot rendered by `/overview` (boxed inside [`ActiveModal::OverviewModal`] to keep enum size small).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OverviewData {
+    pub total_sessions: usize,
+    pub total_disk_label: String,
+    /// `(source_label, session_count, formatted_size)`
+    pub sessions_by_source: Vec<(String, usize, String)>,
+    pub today_spend: String,
+    pub week_spend: String,
+    pub month_spend: String,
+    pub all_time_spend: String,
+    pub total_turns: u64,
+    pub retro_sessions_scanned: usize,
+    pub retro_findings_count: usize,
+    pub retro_savings: String,
+    pub sandbox_mode: String,
+    pub sandbox_overlay: String,
+    pub sandbox_secrets: String,
+    pub sandbox_cache: String,
+    pub pending_access_needs: usize,
+    pub mascot_enabled: bool,
+    /// `(display_id, status, detail)`
+    pub bg_agents: Vec<(String, String, String)>,
+    /// `(id, label, message_count, frozen_at)`
+    pub frozen_snapshots: Vec<(String, String, usize, String)>,
+}
+
 /// All interactive modal/overlay screens supported by `modals.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveModal {
@@ -1134,7 +1161,12 @@ pub enum ActiveModal {
         brave_key_status: String,
         x402_enabled: bool,
         cdp_url: String,
+        rag_adapter_count: usize,
         selected: usize,
+    },
+    OverviewModal {
+        data: Box<OverviewData>,
+        scroll: usize,
     },
     ArchiveModal {
         rows: Vec<ArchiveRow>,
@@ -1268,6 +1300,11 @@ pub enum TuiCommand {
         choice: PermissionChoice,
     },
     SubmitBtw(String),
+    BranchBtw {
+        question: String,
+        answer: String,
+        switch: bool,
+    },
     SaveApiKey {
         provider: String,
         key: String,

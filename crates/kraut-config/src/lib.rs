@@ -32,7 +32,8 @@ pub use providers::{
 };
 pub use settings::{
     EffortLevel, HookCommand, HooksConfig, NetworkPolicySettings, PermissionMode,
-    PermissionsConfig, SandboxSettings, SettingSource, Settings, discover_context_files,
-    resolve_api_key, resolve_model_alias, save_user_patch, user_kraut_settings_path,
+    PermissionsConfig, RagAdapterConfig, SandboxSettings, SearchSettings, SettingSource, Settings,
+    discover_context_files, resolve_api_key, resolve_model_alias, save_user_patch,
+    user_kraut_settings_path,
 };
 pub use trust::TrustStore;

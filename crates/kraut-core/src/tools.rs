@@ -37,6 +37,41 @@ fn search_provider_override() -> &'static RwLock<Option<String>> {
     OVERRIDE.get_or_init(|| RwLock::new(None))
 }
 
+fn search_settings_override() -> &'static RwLock<Option<kraut_config::SearchSettings>> {
+    static SETTINGS: OnceLock<RwLock<Option<kraut_config::SearchSettings>>> = OnceLock::new();
+    SETTINGS.get_or_init(|| RwLock::new(None))
+}
+
+/// Set the active search settings (layers, merge flag, custom RAG adapters) for this process.
+pub fn set_search_settings(settings: kraut_config::SearchSettings) {
+    if let Some(ref provider) = settings.provider
+        && !provider.trim().is_empty()
+    {
+        set_search_provider(provider);
+    }
+    if let Ok(mut guard) = search_settings_override().write() {
+        *guard = Some(settings);
+    }
+}
+
+/// Return the active search settings: runtime override if set, otherwise defaults with
+/// [`current_search_provider()`].
+pub fn current_search_settings() -> kraut_config::SearchSettings {
+    if let Ok(guard) = search_settings_override().read()
+        && let Some(ref settings) = *guard
+    {
+        let mut out = settings.clone();
+        if out.provider.is_none() {
+            out.provider = Some(current_search_provider());
+        }
+        return out;
+    }
+    kraut_config::SearchSettings {
+        provider: Some(current_search_provider()),
+        ..Default::default()
+    }
+}
+
 /// Set the active web search provider for this process without mutating env vars.
 pub fn set_search_provider(mode: &str) {
     let cleaned = mode.trim().to_ascii_lowercase();
@@ -1754,6 +1789,781 @@ fn web_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
         .map_err(|e| format!("failed to build HTTP client: {e}"))
 }
 
+struct SearchLayerResult {
+    label: String,
+    hits: Vec<SearchHit>,
+    notes: Vec<String>,
+}
+
+fn resolve_brave_api_key() -> Option<String> {
+    std::env::var("BRAVE_API_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| kraut_config::get_api_key("brave"))
+}
+
+fn x402_env_config() -> (Option<String>, bool) {
+    let header = std::env::var("KRAUT_X402_PAYMENT_HEADER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let opt_in = matches!(
+        std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    );
+    (header, opt_in)
+}
+
+fn normalize_hit_url_key(hit: &SearchHit) -> String {
+    let url = hit.url.trim().to_ascii_lowercase();
+    if url.is_empty() {
+        return format!("title:{}", hit.title.trim().to_ascii_lowercase());
+    }
+    if url.starts_with("http://") || url.starts_with("https://") {
+        url.trim_end_matches('/').to_string()
+    } else {
+        url
+    }
+}
+
+fn dedup_search_hits(hits: Vec<SearchHit>) -> Vec<SearchHit> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(hits.len());
+    for hit in hits {
+        let key = normalize_hit_url_key(&hit);
+        if seen.insert(key) {
+            out.push(hit);
+        }
+    }
+    out
+}
+
+fn render_url_template(template: &str, query: &str, count: usize) -> String {
+    let encoded = percent_encode_query(query);
+    template
+        .replace("{{query}}", &encoded)
+        .replace("{query}", &encoded)
+        .replace("{{count}}", &count.to_string())
+        .replace("{count}", &count.to_string())
+}
+
+fn render_json_template(template: &str, query: &str, count: usize) -> String {
+    let escaped_query = serde_json::to_string(query)
+        .ok()
+        .and_then(|s| {
+            s.strip_prefix('"')
+                .and_then(|r| r.strip_suffix('"'))
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| query.to_string());
+    template
+        .replace("{{query}}", &escaped_query)
+        .replace("{query}", &escaped_query)
+        .replace("{{count}}", &count.to_string())
+        .replace("{count}", &count.to_string())
+}
+
+fn resolve_adapter_auth_token(adapter: &kraut_config::RagAdapterConfig) -> Option<String> {
+    if let Some(ref env_name) = adapter.auth_env {
+        let name = env_name.trim();
+        if !name.is_empty()
+            && let Ok(val) = std::env::var(name)
+        {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Some(ref keyring_name) = adapter.auth_keyring {
+        let name = keyring_name.trim();
+        if !name.is_empty()
+            && let Some(val) = kraut_config::get_api_key(name)
+        {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn select_json_results_array<'a>(val: &'a Value, pointer: Option<&str>) -> Option<&'a [Value]> {
+    if let Some(ptr) = pointer.map(str::trim).filter(|p| !p.is_empty()) {
+        if ptr.starts_with('/') {
+            return val
+                .pointer(ptr)
+                .and_then(Value::as_array)
+                .map(Vec::as_slice);
+        }
+        let mut cur = val;
+        for seg in ptr.split('.').filter(|s| !s.is_empty()) {
+            cur = cur.get(seg)?;
+        }
+        return cur.as_array().map(Vec::as_slice);
+    }
+    if let Some(arr) = val.as_array() {
+        return Some(arr.as_slice());
+    }
+    val.get("results")
+        .and_then(Value::as_array)
+        .or_else(|| {
+            val.get("web")
+                .and_then(|w| w.get("results"))
+                .and_then(Value::as_array)
+        })
+        .or_else(|| {
+            val.get("data")
+                .and_then(|d| d.get("results").or(Some(d)))
+                .and_then(Value::as_array)
+        })
+        .or_else(|| val.get("hits").and_then(Value::as_array))
+        .or_else(|| val.get("items").and_then(Value::as_array))
+        .map(Vec::as_slice)
+}
+
+fn extract_string_field(obj: &Value, primary: Option<&str>, fallbacks: &[&str]) -> String {
+    if let Some(field) = primary.map(str::trim).filter(|f| !f.is_empty()) {
+        if let Some(s) = obj.get(field).and_then(Value::as_str) {
+            return s.trim().to_string();
+        }
+        return String::new();
+    }
+    for field in fallbacks {
+        if let Some(s) = obj.get(*field).and_then(Value::as_str) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_rag_json_hits(
+    val: &Value,
+    adapter: &kraut_config::RagAdapterConfig,
+    count: usize,
+) -> Vec<SearchHit> {
+    let Some(items) = select_json_results_array(val, adapter.results_pointer.as_deref()) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .take(count)
+        .filter_map(|item| {
+            let title = extract_string_field(
+                item,
+                adapter.title_field.as_deref(),
+                &["title", "name", "id"],
+            );
+            let url = extract_string_field(
+                item,
+                adapter.url_field.as_deref(),
+                &["url", "link", "href", "path"],
+            );
+            let snippet = extract_string_field(
+                item,
+                adapter.snippet_field.as_deref(),
+                &["snippet", "description", "content", "text"],
+            );
+            if title.is_empty() && url.is_empty() && snippet.is_empty() {
+                None
+            } else {
+                Some(SearchHit {
+                    title,
+                    url,
+                    snippet,
+                })
+            }
+        })
+        .collect()
+}
+
+async fn search_rag_http_json(
+    client: &reqwest::Client,
+    adapter: &kraut_config::RagAdapterConfig,
+    query: &str,
+    count: usize,
+) -> Result<Vec<SearchHit>, String> {
+    let raw_url = adapter
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| format!("RAG adapter '{}' missing 'url'", adapter.name))?;
+    let has_query_placeholder = raw_url.contains("{query}");
+    let resolved_url = render_url_template(raw_url, query, count);
+    if !(resolved_url.starts_with("http://") || resolved_url.starts_with("https://")) {
+        return Err(format!(
+            "RAG adapter '{}' url must be http:// or https://",
+            adapter.name
+        ));
+    }
+    let host = extract_url_host(&resolved_url)
+        .ok_or_else(|| format!("RAG adapter '{}' has invalid URL host", adapter.name))?;
+    check_policy_net_read(&host, "WebSearch")?;
+
+    let method = adapter
+        .method
+        .as_deref()
+        .map(|m| m.trim().to_ascii_uppercase())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "GET".to_string());
+    let param = adapter
+        .query_param
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("q");
+
+    let mut req = match method.as_str() {
+        "POST" => client.post(&resolved_url),
+        "GET" => {
+            let r = client.get(&resolved_url);
+            if has_query_placeholder {
+                r
+            } else {
+                r.query(&[(param, query)])
+            }
+        }
+        other => {
+            return Err(format!(
+                "RAG adapter '{}' unsupported HTTP method '{other}' (expected GET or POST)",
+                adapter.name
+            ));
+        }
+    };
+
+    let mut has_auth_header = false;
+    let mut has_content_type = false;
+    for (k, v) in &adapter.headers {
+        let lower = k.trim().to_ascii_lowercase();
+        if lower == "authorization" {
+            has_auth_header = true;
+        }
+        if lower == "content-type" {
+            has_content_type = true;
+        }
+        if let (Ok(name), Ok(val)) = (
+            reqwest::header::HeaderName::from_bytes(k.trim().as_bytes()),
+            reqwest::header::HeaderValue::from_str(v.trim()),
+        ) {
+            req = req.header(name, val);
+        }
+    }
+    if !has_auth_header && let Some(tok) = resolve_adapter_auth_token(adapter) {
+        let header_val = if tok.to_ascii_lowercase().starts_with("bearer ") {
+            tok
+        } else {
+            format!("Bearer {tok}")
+        };
+        if let Ok(val) = reqwest::header::HeaderValue::from_str(&header_val) {
+            req = req.header(reqwest::header::AUTHORIZATION, val);
+        }
+    }
+    if method == "POST" {
+        let body = if let Some(ref tpl) = adapter.body_template {
+            render_json_template(tpl, query, count)
+        } else {
+            json!({ param: query, "limit": count }).to_string()
+        };
+        if !has_content_type {
+            req = req.header(reqwest::header::CONTENT_TYPE, "application/json");
+        }
+        req = req.body(body);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("RAG adapter '{}' request failed: {e}", adapter.name))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!(
+            "RAG adapter '{}' HTTP {status}: {}",
+            adapter.name,
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+    let val = resp
+        .json::<Value>()
+        .await
+        .map_err(|e| format!("RAG adapter '{}' JSON error: {e}", adapter.name))?;
+    Ok(parse_rag_json_hits(&val, adapter, count))
+}
+
+async fn search_rag_command(
+    adapter: &kraut_config::RagAdapterConfig,
+    query: &str,
+    count: usize,
+) -> Result<Vec<SearchHit>, String> {
+    let raw_cmd = adapter
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| format!("RAG adapter '{}' missing 'path'", adapter.name))?;
+
+    let (program, args) = if Path::new(raw_cmd).is_file() {
+        (
+            raw_cmd.to_string(),
+            vec![query.to_string(), count.to_string()],
+        )
+    } else {
+        let mut parts = raw_cmd.split_ascii_whitespace();
+        let prog = parts
+            .next()
+            .ok_or_else(|| format!("RAG adapter '{}' empty command path", adapter.name))?
+            .to_string();
+        let mut arg_list = Vec::new();
+        let mut injected_query = false;
+        for part in parts {
+            if part.contains("{query}") || part.contains("{count}") {
+                injected_query = true;
+                arg_list.push(
+                    part.replace("{{query}}", query)
+                        .replace("{query}", query)
+                        .replace("{{count}}", &count.to_string())
+                        .replace("{count}", &count.to_string()),
+                );
+            } else {
+                arg_list.push(part.to_string());
+            }
+        }
+        if !injected_query {
+            arg_list.push(query.to_string());
+        }
+        (prog, arg_list)
+    };
+
+    let mut cmd = Command::new(&program);
+    cmd.args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(ref env_name) = adapter.auth_env {
+        let name = env_name.trim();
+        if !name.is_empty()
+            && let Ok(val) = std::env::var(name)
+        {
+            cmd.env(name, val);
+        }
+    }
+
+    let out = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+        .await
+        .map_err(|_| format!("RAG adapter '{}' command timed out", adapter.name))?
+        .map_err(|e| format!("RAG adapter '{}' command failed: {e}", adapter.name))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "RAG adapter '{}' exited {}: {}",
+            adapter.name,
+            out.status,
+            err.chars().take(240).collect::<String>()
+        ));
+    }
+    if out.stdout.len() > 4 * 1024 * 1024 {
+        return Err(format!(
+            "RAG adapter '{}' stdout exceeded 4 MiB limit",
+            adapter.name
+        ));
+    }
+    let val: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("RAG adapter '{}' invalid JSON stdout: {e}", adapter.name))?;
+    Ok(parse_rag_json_hits(&val, adapter, count))
+}
+
+fn search_local_dir_adapter(
+    adapter: &kraut_config::RagAdapterConfig,
+    query: &str,
+    count: usize,
+) -> Result<Vec<SearchHit>, String> {
+    let raw_path = adapter
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| format!("RAG adapter '{}' missing 'path'", adapter.name))?;
+    let root = Path::new(raw_path);
+    let canon_root = root.canonicalize().map_err(|e| {
+        format!(
+            "RAG adapter '{}' invalid path '{raw_path}': {e}",
+            adapter.name
+        )
+    })?;
+    if !canon_root.is_dir() {
+        return Err(format!(
+            "RAG adapter '{}' path is not a directory: {}",
+            adapter.name,
+            canon_root.display()
+        ));
+    }
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut scored: Vec<(usize, PathBuf, SearchHit)> = Vec::new();
+    for entry in WalkBuilder::new(&canon_root)
+        .hidden(false)
+        .follow_links(false)
+        .build()
+        .flatten()
+    {
+        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+            continue;
+        }
+        let Ok(canon_file) = entry.path().canonicalize() else {
+            continue;
+        };
+        if !canon_file.starts_with(&canon_root) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(&canon_file) else {
+            continue;
+        };
+        if meta.len() > 1_048_576 {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&canon_file) else {
+            continue;
+        };
+        if bytes.iter().take(4096).any(|&b| b == 0) {
+            continue;
+        }
+        let Ok(content) = String::from_utf8(bytes) else {
+            continue;
+        };
+
+        let rel = canon_file
+            .strip_prefix(&canon_root)
+            .unwrap_or(&canon_file)
+            .to_path_buf();
+        let rel_display = rel.display().to_string();
+        let rel_lower = rel_display.to_ascii_lowercase();
+        let content_lower = content.to_ascii_lowercase();
+
+        let mut score = 0usize;
+        for term in &terms {
+            let content_hits = content_lower.matches(term.as_str()).count();
+            let path_hits = rel_lower.matches(term.as_str()).count();
+            if content_hits > 0 || path_hits > 0 {
+                score = score
+                    .saturating_add(10)
+                    .saturating_add(content_hits.min(20))
+                    .saturating_add(path_hits.saturating_mul(5));
+            }
+        }
+        if score == 0 {
+            continue;
+        }
+
+        let snippet_line = content
+            .lines()
+            .find(|line| {
+                let lower = line.to_ascii_lowercase();
+                terms.iter().any(|t| lower.contains(t.as_str()))
+            })
+            .map(str::trim)
+            .unwrap_or("");
+        let snippet: String = snippet_line.chars().take(240).collect();
+        let title = if adapter.name.trim().is_empty() {
+            rel_display
+        } else {
+            format!("{}: {}", adapter.name.trim(), rel_display)
+        };
+        let url = format!("file://{}", canon_file.display());
+        scored.push((
+            score,
+            rel,
+            SearchHit {
+                title,
+                url,
+                snippet,
+            },
+        ));
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(scored
+        .into_iter()
+        .take(count)
+        .map(|(_, _, hit)| hit)
+        .collect())
+}
+
+async fn search_rag_adapters(
+    client: &reqwest::Client,
+    adapters: &[kraut_config::RagAdapterConfig],
+    query: &str,
+    count: usize,
+) -> (Vec<SearchLayerResult>, Vec<String>) {
+    let mut results = Vec::new();
+    let mut notes = Vec::new();
+    for adapter in adapters {
+        if !adapter.is_enabled() {
+            continue;
+        }
+        let name = if adapter.name.trim().is_empty() {
+            adapter.kind.trim().to_string()
+        } else {
+            adapter.name.trim().to_string()
+        };
+        let kind = adapter.kind.trim().to_ascii_lowercase();
+        let res = match kind.as_str() {
+            "http_json" => search_rag_http_json(client, adapter, query, count).await,
+            "command" => search_rag_command(adapter, query, count).await,
+            "local_dir" => {
+                let cloned = adapter.clone();
+                let q = query.to_string();
+                match tokio::task::spawn_blocking(move || {
+                    search_local_dir_adapter(&cloned, &q, count)
+                })
+                .await
+                {
+                    Ok(inner) => inner,
+                    Err(e) => Err(format!("RAG adapter '{name}' task failed: {e}")),
+                }
+            }
+            other => Err(format!(
+                "RAG adapter '{name}' has unsupported kind '{other}' (expected http_json, command, or local_dir)"
+            )),
+        };
+        match res {
+            Ok(hits) => results.push(SearchLayerResult {
+                label: format!("RAG ({name})"),
+                hits,
+                notes: Vec::new(),
+            }),
+            Err(e) => notes.push(e),
+        }
+    }
+    (results, notes)
+}
+
+async fn search_brave(
+    client: &reqwest::Client,
+    key: &str,
+    query: &str,
+    count: usize,
+) -> Result<SearchLayerResult, String> {
+    check_policy_net_read("api.search.brave.com", "WebSearch")?;
+    let resp = client
+        .get("https://api.search.brave.com/res/v1/web/search")
+        .query(&[("q", query), ("count", &count.to_string())])
+        .header("X-Subscription-Token", key)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| format!("Brave Search request failed: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!(
+            "Brave Search HTTP {status}: {}",
+            body.chars().take(400).collect::<String>()
+        ));
+    }
+    let val = resp
+        .json::<Value>()
+        .await
+        .map_err(|e| format!("Brave Search JSON error: {e}"))?;
+    Ok(SearchLayerResult {
+        label: "Brave Search".to_string(),
+        hits: parse_brave_results(&val, count),
+        notes: Vec::new(),
+    })
+}
+
+async fn search_brave_x402(
+    client: &reqwest::Client,
+    query: &str,
+    count: usize,
+) -> Result<SearchLayerResult, String> {
+    let (x402_header, _) = x402_env_config();
+    let endpoint = std::env::var("KRAUT_BRAVE_X402_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "https://search.agent.s.brave.app/res/v1/web/search".to_string());
+    if let Some(host) = extract_url_host(&endpoint) {
+        check_policy_net_read(&host, "WebSearch")?;
+    }
+    let mut req = client
+        .get(&endpoint)
+        .query(&[("q", query), ("count", &count.to_string())])
+        .header("Accept", "application/json");
+    if let Some(payment) = x402_header {
+        req = req.header("X-PAYMENT", payment);
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| format!("Brave x402 request failed: {e}"))?;
+    if r.status().is_success() {
+        let receipt = r
+            .headers()
+            .get("x-payment-response")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let val = r
+            .json::<Value>()
+            .await
+            .map_err(|e| format!("Brave x402 JSON error: {e}"))?;
+        let mut notes = Vec::new();
+        if let Some(rec) = receipt {
+            notes.push(format!("x402 receipt: {rec}"));
+        }
+        return Ok(SearchLayerResult {
+            label: "Brave Search (x402)".to_string(),
+            hits: parse_brave_results(&val, count),
+            notes,
+        });
+    }
+    if r.status() == reqwest::StatusCode::PAYMENT_REQUIRED {
+        let header_challenge = r
+            .headers()
+            .get("x-payment-required")
+            .or_else(|| r.headers().get("payment-required"))
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let body = r.text().await.unwrap_or_default();
+        let challenge = header_challenge.unwrap_or_else(|| body.clone());
+        let cost_micros = crate::x402_budget::parse_challenge_amount_micros(&challenge);
+        let hold_id = format!("x402-{}", uuid::Uuid::new_v4());
+        let month = crate::x402_budget::current_utc_month();
+        let mut ledger = crate::x402_budget::X402BudgetLedger::load_default();
+        ledger.reserve(&hold_id, &endpoint, cost_micros, &month)?;
+        let _ = ledger.save_default();
+
+        if let Some(signed_payment) = sign_x402_challenge(&endpoint, &challenge).await {
+            let retry = client
+                .get(&endpoint)
+                .query(&[("q", query), ("count", &count.to_string())])
+                .header("Accept", "application/json")
+                .header("X-PAYMENT", signed_payment)
+                .send()
+                .await;
+            match retry {
+                Ok(r2) if r2.status().is_success() => {
+                    let receipt = r2
+                        .headers()
+                        .get("x-payment-response")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_string);
+                    ledger.settle(&hold_id, cost_micros, receipt.clone());
+                    let _ = ledger.save_default();
+                    let val = r2
+                        .json::<Value>()
+                        .await
+                        .map_err(|e| format!("Brave x402 JSON error after signing: {e}"))?;
+                    let mut notes = vec![format!(
+                        "x402 settled: ${} USDC (month total ${}/${})",
+                        crate::x402_budget::format_micros(cost_micros),
+                        crate::x402_budget::format_micros(ledger.spent_in_month(&month)),
+                        crate::x402_budget::format_micros(ledger.monthly_cap_micros),
+                    )];
+                    if let Some(rec) = receipt {
+                        notes.push(format!("x402 receipt: {rec}"));
+                    }
+                    return Ok(SearchLayerResult {
+                        label: "Brave Search (x402 auto-signed)".to_string(),
+                        hits: parse_brave_results(&val, count),
+                        notes,
+                    });
+                }
+                Ok(r2) => {
+                    ledger.release(&hold_id);
+                    let _ = ledger.save_default();
+                    let status = r2.status();
+                    let body2 = r2.text().await.unwrap_or_default();
+                    return Err(format!(
+                        "Brave x402 HTTP {status} after auto-signing: {}",
+                        body2.chars().take(400).collect::<String>()
+                    ));
+                }
+                Err(e) => {
+                    ledger.release(&hold_id);
+                    let _ = ledger.save_default();
+                    return Err(format!("Brave x402 retry failed after signing: {e}"));
+                }
+            }
+        }
+        ledger.release(&hold_id);
+        let _ = ledger.save_default();
+        return Err(format!(
+            "Brave x402 HTTP 402 Payment Required ($0.005/query via USDC on Base).\n\
+             Install `purl` (or set KRAUT_X402_SIGNER=/path/to/signer) for automatic x402 signing, \
+             pass KRAUT_X402_PAYMENT_HEADER directly, or store a Brave key in keyring via \
+             `kraut auth login --provider brave --key <KEY>`.\n\
+             Challenge: {}",
+            challenge.chars().take(600).collect::<String>()
+        ));
+    }
+    let status = r.status();
+    let body = r.text().await.unwrap_or_default();
+    Err(format!(
+        "Brave x402 HTTP {status}: {}",
+        body.chars().take(400).collect::<String>()
+    ))
+}
+
+async fn search_cdp(query: &str, count: usize) -> Result<Option<SearchLayerResult>, String> {
+    let Some(base) = probe_local_cdp().await else {
+        return Ok(None);
+    };
+    let hits = cdp_web_search(&base, query, count)
+        .await
+        .map_err(|e| format!("local Chrome CDP at {base} failed ({e})"))?;
+    Ok(Some(SearchLayerResult {
+        label: format!("WebSearch (Chrome CDP @ {base})"),
+        hits,
+        notes: Vec::new(),
+    }))
+}
+
+async fn search_duckduckgo(
+    client: &reqwest::Client,
+    query: &str,
+    count: usize,
+) -> Result<SearchLayerResult, String> {
+    check_policy_net_read("html.duckduckgo.com", "WebSearch")?;
+    let resp = client
+        .get("https://html.duckduckgo.com/html/")
+        .query(&[("q", query)])
+        .send()
+        .await
+        .map_err(|e| format!("WebSearch failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("WebSearch fallback HTTP {}", resp.status()));
+    }
+    let html = resp.text().await.unwrap_or_default();
+    Ok(SearchLayerResult {
+        label: "WebSearch (DuckDuckGo fallback)".to_string(),
+        hits: parse_ddg_html(&html, count),
+        notes: Vec::new(),
+    })
+}
+
+fn format_layer_result(result: &SearchLayerResult, extra_notes: &[String]) -> String {
+    let mut out = format_search_results(&result.label, &result.hits);
+    if !result.notes.is_empty() {
+        out.push_str(&format!("\n\n{}", result.notes.join("\n")));
+    }
+    if !extra_notes.is_empty() {
+        out.push_str(&format!("\n\n{}", extra_notes.join("\n")));
+    }
+    out
+}
+
 async fn tool_web_search(input: &Value) -> ToolResult {
     let Some(query) = input
         .get("query")
@@ -1773,7 +2583,13 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         .unwrap_or(5)
         .clamp(1, 10) as usize;
 
-    let search_mode = current_search_provider();
+    let settings = current_search_settings();
+    let search_mode = settings
+        .provider
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "brave".to_string());
     if let Some(msg) = search_disabled_message(&search_mode) {
         return ToolResult {
             output: msg.into(),
@@ -1793,275 +2609,290 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         }
     };
 
-    // 1. Brave Search API (env BRAVE_API_KEY or OS keyring entry "brave").
-    let brave_key = if search_mode == "brave" {
-        std::env::var("BRAVE_API_KEY")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .or_else(|| kraut_config::get_api_key("brave"))
-    } else {
-        None
-    };
+    let merge_mode =
+        settings.merge.unwrap_or(false) || matches!(search_mode.as_str(), "layered" | "all");
+    let (x402_header, x402_opt_in) = x402_env_config();
 
-    if let Some(key) = brave_key {
-        if let Err(e) = check_policy_net_read("api.search.brave.com", "WebSearch") {
+    if merge_mode {
+        let explicit_layers = !settings.layers.is_empty();
+        let layers: Vec<String> = if explicit_layers {
+            settings
+                .layers
+                .iter()
+                .map(|l| l.trim().to_ascii_lowercase())
+                .filter(|l| !l.is_empty())
+                .collect()
+        } else {
+            vec!["rag", "brave", "x402", "cdp", "ddg"]
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        };
+
+        let mut merged_hits = Vec::new();
+        let mut active_labels = Vec::new();
+        let mut notes = Vec::new();
+        let mut attempted_any = false;
+
+        for layer in layers {
+            match layer.as_str() {
+                "rag" => {
+                    if settings.rag_adapters.iter().any(|a| a.is_enabled()) {
+                        attempted_any = true;
+                        let (rag_results, rag_notes) =
+                            search_rag_adapters(&client, &settings.rag_adapters, query, count)
+                                .await;
+                        notes.extend(rag_notes);
+                        for res in rag_results {
+                            if !res.hits.is_empty() {
+                                active_labels.push(res.label);
+                                merged_hits.extend(res.hits);
+                            }
+                            notes.extend(res.notes);
+                        }
+                    } else if explicit_layers {
+                        notes.push(
+                            "Note: RAG layer enabled but no ragAdapters are configured".into(),
+                        );
+                    }
+                }
+                "brave" => {
+                    if let Some(key) = resolve_brave_api_key() {
+                        attempted_any = true;
+                        match search_brave(&client, &key, query, count).await {
+                            Ok(res) => {
+                                if !res.hits.is_empty() {
+                                    active_labels.push(res.label);
+                                    merged_hits.extend(res.hits);
+                                }
+                                notes.extend(res.notes);
+                            }
+                            Err(e) => notes.push(e),
+                        }
+                    } else if explicit_layers {
+                        notes
+                            .push("Note: Brave layer skipped (no BRAVE_API_KEY configured)".into());
+                    }
+                }
+                "x402" | "brave-x402" => {
+                    if explicit_layers || x402_header.is_some() || x402_opt_in {
+                        attempted_any = true;
+                        match search_brave_x402(&client, query, count).await {
+                            Ok(res) => {
+                                if !res.hits.is_empty() {
+                                    active_labels.push(res.label);
+                                    merged_hits.extend(res.hits);
+                                }
+                                notes.extend(res.notes);
+                            }
+                            Err(e) => notes.push(e),
+                        }
+                    }
+                }
+                "cdp" => {
+                    attempted_any = true;
+                    match search_cdp(query, count).await {
+                        Ok(Some(res)) => {
+                            if !res.hits.is_empty() {
+                                active_labels.push(res.label);
+                                merged_hits.extend(res.hits);
+                            } else if explicit_layers {
+                                notes.push(format!(
+                                    "Note: {} returned no parsed results",
+                                    res.label
+                                ));
+                            }
+                        }
+                        Ok(None) => {
+                            if explicit_layers {
+                                notes.push("Note: local Chrome CDP not detected".into());
+                            }
+                        }
+                        Err(e) => notes.push(e),
+                    }
+                }
+                "ddg" | "duckduckgo" => {
+                    attempted_any = true;
+                    match search_duckduckgo(&client, query, count).await {
+                        Ok(res) => {
+                            if !res.hits.is_empty() {
+                                active_labels.push(res.label);
+                                merged_hits.extend(res.hits);
+                            }
+                            notes.extend(res.notes);
+                        }
+                        Err(e) => notes.push(e),
+                    }
+                }
+                other => {
+                    notes.push(format!("Note: unknown search layer '{other}' ignored"));
+                }
+            }
+        }
+
+        let deduped = dedup_search_hits(merged_hits);
+        if deduped.is_empty() && !notes.is_empty() && (!attempted_any || active_labels.is_empty()) {
+            let any_policy_or_err = notes.iter().any(|n| !n.starts_with("Note:"));
             return ToolResult {
-                output: e,
-                is_error: true,
+                output: notes.join("\n"),
+                is_error: any_policy_or_err,
                 diff: None,
             };
         }
-        let resp = client
-            .get("https://api.search.brave.com/res/v1/web/search")
-            .query(&[("q", query), ("count", &count.to_string())])
-            .header("X-Subscription-Token", key)
-            .header("Accept", "application/json")
-            .send()
-            .await;
-        match resp {
-            Ok(r) if r.status().is_success() => match r.json::<Value>().await {
-                Ok(val) => {
-                    return ToolResult {
-                        output: format_search_results(
-                            "Brave Search",
-                            &parse_brave_results(&val, count),
-                        ),
-                        is_error: false,
-                        diff: None,
-                    };
-                }
-                Err(e) => {
-                    return ToolResult {
-                        output: format!("Brave Search JSON error: {e}"),
-                        is_error: true,
-                        diff: None,
-                    };
-                }
-            },
-            Ok(r) => {
-                let status = r.status();
-                let body = r.text().await.unwrap_or_default();
-                return ToolResult {
-                    output: format!(
-                        "Brave Search HTTP {status}: {}",
-                        body.chars().take(400).collect::<String>()
-                    ),
-                    is_error: true,
-                    diff: None,
-                };
-            }
-            Err(e) => {
-                return ToolResult {
-                    output: format!("Brave Search request failed: {e}"),
-                    is_error: true,
-                    diff: None,
-                };
-            }
+        let header = if active_labels.is_empty() {
+            "WebSearch (layered)".to_string()
+        } else {
+            format!("WebSearch (layered: {})", active_labels.join(" + "))
+        };
+        let mut out = format_search_results(&header, &deduped);
+        if !notes.is_empty() {
+            out.push_str(&format!("\n\n{}", notes.join("\n")));
         }
+        return ToolResult {
+            output: out,
+            is_error: false,
+            diff: None,
+        };
     }
 
-    // 2. Brave x402 agentic endpoint (pay-per-query $0.005 USDC on Base; opt-in or pre-signed header).
-    let x402_header = std::env::var("KRAUT_X402_PAYMENT_HEADER")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let x402_opt_in = matches!(
-        std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
-        Some("1" | "true" | "yes" | "on")
-    );
-    if search_mode == "brave-x402"
-        || (search_mode == "brave" && (x402_header.is_some() || x402_opt_in))
-    {
-        let endpoint = std::env::var("KRAUT_BRAVE_X402_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "https://search.agent.s.brave.app/res/v1/web/search".to_string());
-        if let Some(host) = extract_url_host(&endpoint)
-            && let Err(e) = check_policy_net_read(&host, "WebSearch")
-        {
-            return ToolResult {
-                output: e,
-                is_error: true,
-                diff: None,
-            };
-        }
-        let mut req = client
-            .get(&endpoint)
-            .query(&[("q", query), ("count", &count.to_string())])
-            .header("Accept", "application/json");
-        if let Some(payment) = x402_header {
-            req = req.header("X-PAYMENT", payment);
-        }
-        match req.send().await {
-            Ok(r) if r.status().is_success() => {
-                let receipt = r
-                    .headers()
-                    .get("x-payment-response")
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_string);
-                match r.json::<Value>().await {
-                    Ok(val) => {
-                        let mut out = format_search_results(
-                            "Brave Search (x402)",
-                            &parse_brave_results(&val, count),
-                        );
-                        if let Some(rec) = receipt {
-                            out.push_str(&format!("\n\nx402 receipt: {rec}"));
-                        }
+    // Configured ordered fallback cascade (`layers` non-empty, `merge` false/unset).
+    if !settings.layers.is_empty() {
+        let mut notes = Vec::new();
+        for layer in &settings.layers {
+            match layer.trim().to_ascii_lowercase().as_str() {
+                "rag" => {
+                    let (rag_results, rag_notes) =
+                        search_rag_adapters(&client, &settings.rag_adapters, query, count).await;
+                    notes.extend(rag_notes);
+                    if let Some(non_empty) = rag_results.into_iter().find(|r| !r.hits.is_empty()) {
                         return ToolResult {
-                            output: out,
+                            output: format_layer_result(&non_empty, &notes),
                             is_error: false,
                             diff: None,
                         };
                     }
-                    Err(e) => {
+                }
+                "brave" => {
+                    if let Some(key) = resolve_brave_api_key() {
+                        match search_brave(&client, &key, query, count).await {
+                            Ok(res) if !res.hits.is_empty() => {
+                                return ToolResult {
+                                    output: format_layer_result(&res, &notes),
+                                    is_error: false,
+                                    diff: None,
+                                };
+                            }
+                            Ok(_) => {}
+                            Err(e) => notes.push(e),
+                        }
+                    }
+                }
+                "x402" | "brave-x402" => match search_brave_x402(&client, query, count).await {
+                    Ok(res) if !res.hits.is_empty() => {
                         return ToolResult {
-                            output: format!("Brave x402 JSON error: {e}"),
-                            is_error: true,
+                            output: format_layer_result(&res, &notes),
+                            is_error: false,
                             diff: None,
                         };
                     }
-                }
-            }
-            Ok(r) if r.status() == reqwest::StatusCode::PAYMENT_REQUIRED => {
-                let header_challenge = r
-                    .headers()
-                    .get("x-payment-required")
-                    .or_else(|| r.headers().get("payment-required"))
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_string);
-                let body = r.text().await.unwrap_or_default();
-                let challenge = header_challenge.unwrap_or_else(|| body.clone());
-                let cost_micros = crate::x402_budget::parse_challenge_amount_micros(&challenge);
-                let hold_id = format!("x402-{}", uuid::Uuid::new_v4());
-                let month = crate::x402_budget::current_utc_month();
-                let mut ledger = crate::x402_budget::X402BudgetLedger::load_default();
-                if let Err(refusal) = ledger.reserve(&hold_id, &endpoint, cost_micros, &month) {
-                    return ToolResult {
-                        output: refusal,
-                        is_error: true,
-                        diff: None,
-                    };
-                }
-                let _ = ledger.save_default();
-
-                if let Some(signed_payment) = sign_x402_challenge(&endpoint, &challenge).await {
-                    let retry = client
-                        .get(&endpoint)
-                        .query(&[("q", query), ("count", &count.to_string())])
-                        .header("Accept", "application/json")
-                        .header("X-PAYMENT", signed_payment)
-                        .send()
-                        .await;
-                    match retry {
-                        Ok(r2) if r2.status().is_success() => {
-                            let receipt = r2
-                                .headers()
-                                .get("x-payment-response")
-                                .and_then(|v| v.to_str().ok())
-                                .map(str::to_string);
-                            ledger.settle(&hold_id, cost_micros, receipt.clone());
-                            let _ = ledger.save_default();
-                            match r2.json::<Value>().await {
-                                Ok(val) => {
-                                    let mut out = format_search_results(
-                                        "Brave Search (x402 auto-signed)",
-                                        &parse_brave_results(&val, count),
-                                    );
-                                    out.push_str(&format!(
-                                        "\n\nx402 settled: ${} USDC (month total ${}/${})",
-                                        crate::x402_budget::format_micros(cost_micros),
-                                        crate::x402_budget::format_micros(
-                                            ledger.spent_in_month(&month)
-                                        ),
-                                        crate::x402_budget::format_micros(
-                                            ledger.monthly_cap_micros
-                                        ),
-                                    ));
-                                    if let Some(rec) = receipt {
-                                        out.push_str(&format!("\nx402 receipt: {rec}"));
-                                    }
-                                    return ToolResult {
-                                        output: out,
-                                        is_error: false,
-                                        diff: None,
-                                    };
-                                }
-                                Err(e) => {
-                                    return ToolResult {
-                                        output: format!("Brave x402 JSON error after signing: {e}"),
-                                        is_error: true,
-                                        diff: None,
-                                    };
-                                }
-                            }
-                        }
-                        Ok(r2) => {
-                            ledger.release(&hold_id);
-                            let _ = ledger.save_default();
-                            let status = r2.status();
-                            let body2 = r2.text().await.unwrap_or_default();
-                            return ToolResult {
-                                output: format!(
-                                    "Brave x402 HTTP {status} after auto-signing: {}",
-                                    body2.chars().take(400).collect::<String>()
-                                ),
-                                is_error: true,
-                                diff: None,
-                            };
-                        }
-                        Err(e) => {
-                            ledger.release(&hold_id);
-                            let _ = ledger.save_default();
-                            return ToolResult {
-                                output: format!("Brave x402 retry failed after signing: {e}"),
-                                is_error: true,
-                                diff: None,
-                            };
-                        }
+                    Ok(_) => {}
+                    Err(e) => notes.push(e),
+                },
+                "cdp" => match search_cdp(query, count).await {
+                    Ok(Some(res)) if !res.hits.is_empty() => {
+                        return ToolResult {
+                            output: format_layer_result(&res, &notes),
+                            is_error: false,
+                            diff: None,
+                        };
                     }
-                }
-                ledger.release(&hold_id);
-                let _ = ledger.save_default();
-
-                return ToolResult {
-                    output: format!(
-                        "Brave x402 HTTP 402 Payment Required ($0.005/query via USDC on Base).\n\
-                         Install `purl` (or set KRAUT_X402_SIGNER=/path/to/signer) for automatic x402 signing, \
-                         pass KRAUT_X402_PAYMENT_HEADER directly, or store a Brave key in keyring via \
-                         `kraut auth login --provider brave --key <KEY>`.\n\
-                         Challenge: {}",
-                        challenge.chars().take(600).collect::<String>()
-                    ),
-                    is_error: true,
-                    diff: None,
-                };
-            }
-            Ok(r) => {
-                let status = r.status();
-                let body = r.text().await.unwrap_or_default();
-                return ToolResult {
-                    output: format!(
-                        "Brave x402 HTTP {status}: {}",
-                        body.chars().take(400).collect::<String>()
-                    ),
-                    is_error: true,
-                    diff: None,
-                };
-            }
-            Err(e) => {
-                return ToolResult {
-                    output: format!("Brave x402 request failed: {e}"),
-                    is_error: true,
-                    diff: None,
-                };
+                    Ok(_) => {}
+                    Err(e) => notes.push(e),
+                },
+                "ddg" | "duckduckgo" => match search_duckduckgo(&client, query, count).await {
+                    Ok(res) => {
+                        return ToolResult {
+                            output: format_layer_result(&res, &notes),
+                            is_error: false,
+                            diff: None,
+                        };
+                    }
+                    Err(e) => notes.push(e),
+                },
+                other => notes.push(format!("Note: unknown search layer '{other}' ignored")),
             }
         }
+        return ToolResult {
+            output: if notes.is_empty() {
+                "WebSearch: no results found.".into()
+            } else {
+                notes.join("\n")
+            },
+            is_error: !notes.is_empty(),
+            diff: None,
+        };
+    }
+
+    // Default single-backend fallback cascade (unchanged when `layers` is empty and `merge` is false).
+    if search_mode == "rag" {
+        let (rag_results, rag_notes) =
+            search_rag_adapters(&client, &settings.rag_adapters, query, count).await;
+        let hits = dedup_search_hits(rag_results.into_iter().flat_map(|r| r.hits).collect());
+        if hits.is_empty() && !rag_notes.is_empty() {
+            return ToolResult {
+                output: rag_notes.join("\n"),
+                is_error: true,
+                diff: None,
+            };
+        }
+        let mut out = format_search_results("RAG Search", &hits);
+        if !rag_notes.is_empty() {
+            out.push_str(&format!("\n\n{}", rag_notes.join("\n")));
+        }
+        return ToolResult {
+            output: out,
+            is_error: false,
+            diff: None,
+        };
+    }
+
+    // 1. Brave Search API (env BRAVE_API_KEY or OS keyring entry "brave").
+    if search_mode == "brave"
+        && let Some(key) = resolve_brave_api_key()
+    {
+        return match search_brave(&client, &key, query, count).await {
+            Ok(res) => ToolResult {
+                output: format_layer_result(&res, &[]),
+                is_error: false,
+                diff: None,
+            },
+            Err(e) => ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            },
+        };
+    }
+
+    // 2. Brave x402 agentic endpoint (pay-per-query $0.005 USDC on Base; opt-in or pre-signed header).
+    if matches!(search_mode.as_str(), "brave-x402" | "x402")
+        || (search_mode == "brave" && (x402_header.is_some() || x402_opt_in))
+    {
+        return match search_brave_x402(&client, query, count).await {
+            Ok(res) => ToolResult {
+                output: format_layer_result(&res, &[]),
+                is_error: false,
+                diff: None,
+            },
+            Err(e) => ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            },
+        };
     }
 
     // 3. Drive local Chrome CDP directly over WebSocket when 127.0.0.1:9222 is live.
-    // 3. Local Chrome CDP fallback + 4. Keyless DuckDuckGo HTML fallback.
     if let Err(e) = check_policy_net_read("html.duckduckgo.com", "WebSearch") {
         return ToolResult {
             output: e,
@@ -2070,59 +2901,36 @@ async fn tool_web_search(input: &Value) -> ToolResult {
         };
     }
 
-    let mut cdp_note: Option<String> = None;
-    if matches!(search_mode.as_str(), "brave" | "cdp")
-        && let Some(base) = probe_local_cdp().await
-    {
-        match cdp_web_search(&base, query, count).await {
-            Ok(hits) if !hits.is_empty() => {
+    let mut cdp_note: Vec<String> = Vec::new();
+    if matches!(search_mode.as_str(), "brave" | "cdp") {
+        match search_cdp(query, count).await {
+            Ok(Some(res)) if !res.hits.is_empty() => {
                 return ToolResult {
-                    output: format_search_results(
-                        &format!("WebSearch (Chrome CDP @ {base})"),
-                        &hits,
-                    ),
+                    output: format_layer_result(&res, &[]),
                     is_error: false,
                     diff: None,
                 };
             }
-            Ok(_) => {
-                cdp_note = Some(format!(
-                    "local Chrome CDP detected at {base} (no parsed results; fell back to DDG HTTP)"
+            Ok(Some(res)) => {
+                cdp_note.push(format!(
+                    "Note: {} (no parsed results; fell back to DDG HTTP)",
+                    res.label
                 ));
             }
-            Err(e) => {
-                cdp_note = Some(format!("local Chrome CDP at {base} failed ({e})"));
-            }
+            Ok(None) => {}
+            Err(e) => cdp_note.push(format!("Note: {e}")),
         }
     }
 
     // 4. Keyless DuckDuckGo HTML fallback.
-    let resp = client
-        .get("https://html.duckduckgo.com/html/")
-        .query(&[("q", query)])
-        .send()
-        .await;
-    match resp {
-        Ok(r) if r.status().is_success() => {
-            let html = r.text().await.unwrap_or_default();
-            let parsed = parse_ddg_html(&html, count);
-            let mut out = format_search_results("WebSearch (DuckDuckGo fallback)", &parsed);
-            if let Some(cdp) = cdp_note {
-                out.push_str(&format!("\n\nNote: {cdp}"));
-            }
-            ToolResult {
-                output: out,
-                is_error: false,
-                diff: None,
-            }
-        }
-        Ok(r) => ToolResult {
-            output: format!("WebSearch fallback HTTP {}", r.status()),
-            is_error: true,
+    match search_duckduckgo(&client, query, count).await {
+        Ok(res) => ToolResult {
+            output: format_layer_result(&res, &cdp_note),
+            is_error: false,
             diff: None,
         },
         Err(e) => ToolResult {
-            output: format!("WebSearch failed: {e}"),
+            output: e,
             is_error: true,
             diff: None,
         },
@@ -2963,5 +3771,83 @@ mod tests {
             parse_ws_url("ws://127.0.0.1:9222/devtools/page/1"),
             Some(("127.0.0.1:9222".into(), "/devtools/page/1".into()))
         );
+    }
+
+    #[test]
+    fn dedup_search_hits_and_rag_json_parsing_work() {
+        let hits = vec![
+            SearchHit {
+                title: "Docs".into(),
+                url: "https://example.com/docs/".into(),
+                snippet: "first".into(),
+            },
+            SearchHit {
+                title: "Docs dup".into(),
+                url: "https://EXAMPLE.com/docs".into(),
+                snippet: "second".into(),
+            },
+            SearchHit {
+                title: "Other".into(),
+                url: "https://example.com/other".into(),
+                snippet: "third".into(),
+            },
+        ];
+        let deduped = dedup_search_hits(hits);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].snippet, "first");
+        assert_eq!(deduped[1].title, "Other");
+
+        let adapter = kraut_config::RagAdapterConfig {
+            name: "corp".into(),
+            kind: "http_json".into(),
+            results_pointer: Some("/data/items".into()),
+            title_field: Some("heading".into()),
+            url_field: Some("href".into()),
+            snippet_field: Some("excerpt".into()),
+            ..Default::default()
+        };
+        let payload = json!({
+            "data": {
+                "items": [
+                    { "heading": "Handbook", "href": "https://intranet/hb", "excerpt": "Onboarding guide" },
+                    { "heading": "FAQ", "href": "https://intranet/faq", "excerpt": "Common questions" }
+                ]
+            }
+        });
+        let parsed = parse_rag_json_hits(&payload, &adapter, 5);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].title, "Handbook");
+        assert_eq!(parsed[0].url, "https://intranet/hb");
+        assert_eq!(parsed[0].snippet, "Onboarding guide");
+        assert_eq!(
+            render_json_template(r#"{"q":"{query}","limit":{count}}"#, "a \"b\"", 3),
+            r#"{"q":"a \"b\"","limit":3}"#
+        );
+    }
+
+    #[test]
+    fn search_local_dir_adapter_finds_plain_text_and_skips_binary() {
+        let dir = std::env::temp_dir().join(format!("kraut-rag-dir-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("notes.md"),
+            "# Architecture\nLayered search merges RAG results cleanly.\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("blob.bin"), b"rag\0\0\0binary").unwrap();
+
+        let adapter = kraut_config::RagAdapterConfig {
+            name: "local".into(),
+            kind: "local_dir".into(),
+            path: Some(dir.display().to_string()),
+            ..Default::default()
+        };
+        let hits = search_local_dir_adapter(&adapter, "layered search", 5).expect("local search");
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].title.contains("notes.md"));
+        assert!(hits[0].url.starts_with("file://"));
+        assert!(hits[0].snippet.contains("Layered search"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

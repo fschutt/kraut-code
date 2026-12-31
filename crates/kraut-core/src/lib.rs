@@ -22,6 +22,7 @@ pub mod checkpoint;
 pub mod decision;
 pub mod dedup;
 pub mod docs;
+pub mod freeze;
 pub mod git_backup;
 pub mod hooks;
 pub mod local_engine;
@@ -84,6 +85,9 @@ pub use decision::{
 };
 pub use dedup::ReadDedupCache;
 pub use docs::{BUILTIN_DOCS, BuiltinDoc, find_builtin_doc};
+#[cfg(target_os = "linux")]
+pub use freeze::try_cgroup_freeze;
+pub use freeze::{FrozenManager, FrozenSnapshot};
 pub use git_backup::{
     DetectedGitHost, GitBackupProgress, GitBackupReport, GitHost, backup_sessions_to_git,
     backup_sessions_to_git_with_progress, detect_git_hosts, ensure_private_backup_repo,
@@ -102,8 +106,9 @@ pub use modes::{
     permission_mode_glyph, permission_mode_label,
 };
 pub use office::{
-    docx_bytes_to_markdown, is_office_path, read_office_as_markdown, write_markdown_to_docx,
-    xlsx_bytes_to_markdown,
+    HtmlToPdfFn, docx_bytes_to_markdown, html_to_markdown, html_to_pdf_bytes, is_html_path,
+    is_office_path, read_office_as_markdown, register_html_to_pdf_fn, write_html_to_pdf,
+    write_markdown_to_docx, xlsx_bytes_to_markdown,
 };
 pub use output::{
     build_json_result_envelope, compile_and_validate_json_schema, format_stream_json_event,
@@ -146,10 +151,10 @@ pub use sandbox::{
     build_seatbelt_profile, build_seatbelt_profile_with_policy, bwrap_supports_overlay,
     clear_access_needs, clear_active_policy, current_sandbox_mode, detect_backend,
     effective_policy, find_in_path, format_shell_limits_note, list_access_needs, overlay_apply,
-    overlay_discard, overlay_modified_files, pending_access_needs_count, prepare_overlay,
-    prescan_shell_command, record_access_need, resolve_access_need, scan_stderr_for_denials,
-    secret_env_vars, secret_paths_to_hide, set_active_policy, set_sandbox_mode,
-    status as sandbox_status, update_active_policy,
+    overlay_discard, overlay_export_path, overlay_import_path, overlay_modified_files,
+    pending_access_needs_count, prepare_overlay, prescan_shell_command, record_access_need,
+    resolve_access_need, scan_stderr_for_denials, secret_env_vars, secret_paths_to_hide,
+    set_active_policy, set_sandbox_mode, status as sandbox_status, update_active_policy,
 };
 pub use session::{SessionEntry, SessionMeta, SessionStore, SessionSummary};
 pub use sessions_hub::{

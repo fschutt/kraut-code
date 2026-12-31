@@ -90,6 +90,9 @@ fn main() -> std::process::ExitCode {
 }
 
 async fn run_main() -> anyhow::Result<()> {
+    #[cfg(feature = "gui")]
+    kraut_core::office::register_html_to_pdf_fn(kraut_gui::html_to_pdf_bytes);
+
     let cli = Cli::parse();
 
     if cli.debug.is_some()
@@ -123,6 +126,9 @@ async fn run_main() -> anyhow::Result<()> {
         .and_then(|v| v.as_str())
     {
         kraut_core::tools::set_search_provider(mode);
+    }
+    if let Some(search_cfg) = settings.search_settings() {
+        kraut_core::tools::set_search_settings(search_cfg);
     }
     if let Some(ref sb) = settings.sandbox {
         let policy = kraut_core::SandboxPolicy::from_settings(sb, &initial_cwd);
@@ -284,7 +290,7 @@ async fn run_main() -> anyhow::Result<()> {
         .and_then(|pool| pool.first())
         .map(String::as_str)
         .unwrap_or(&raw_model);
-    let (provider_id, mut model_id) = if direct_local_path.is_some() {
+    let (mut provider_id, mut model_id) = if direct_local_path.is_some() {
         ("huggingface".to_string(), raw_model.clone())
     } else {
         registry.resolve_spec(effective_raw_model)
@@ -378,7 +384,7 @@ async fn run_main() -> anyhow::Result<()> {
         );
     }
 
-    let effort = match cli
+    let mut effort = match cli
         .effort
         .as_deref()
         .or_else(|| active_agent.and_then(|a| a.effort.as_deref()))
@@ -505,7 +511,27 @@ async fn run_main() -> anyhow::Result<()> {
     }
 
     // Session resolution (--continue / --resume / --from-pr / --session-id)
-    let session_id = if cli.continue_session {
+    let mut frozen_restored: Option<kraut_core::FrozenSnapshot> = None;
+    if !cli.continue_session
+        && let Some(Some(spec)) = &cli.resume
+        && let Some(snap) = kraut_core::FrozenManager::new().find(spec)
+    {
+        cwd = snap.cwd.clone();
+        if let Some(ref p) = snap.provider_id {
+            provider_id = p.clone();
+        }
+        if let Some(ref m) = snap.model {
+            model_id = m.clone();
+        }
+        if let Some(e) = snap.effort {
+            effort = e;
+        }
+        frozen_restored = Some(snap);
+    }
+
+    let session_id = if let Some(ref snap) = frozen_restored {
+        Some(snap.session_id.clone())
+    } else if cli.continue_session {
         SessionStore::latest_for_cwd(&cwd).map(|s| s.session_id)
     } else if let Some(r) = &cli.resume {
         r.as_deref()
@@ -524,7 +550,15 @@ async fn run_main() -> anyhow::Result<()> {
 
     let persist = !cli.no_session_persistence;
     let resume_store = SessionStore::new(&cwd, session_id.clone(), persist);
-    let mut existing_messages = if session_id.is_some() {
+    let mut existing_messages = if let Some(snap) = frozen_restored {
+        let msgs = if snap.messages.is_empty() {
+            resume_store.load_messages()
+        } else {
+            snap.messages
+        };
+        let _ = kraut_core::FrozenManager::new().remove(&snap.id);
+        msgs
+    } else if session_id.is_some() {
         resume_store.load_messages()
     } else {
         Vec::new()
@@ -1073,7 +1107,7 @@ async fn run_interactive_tui(
             policy.azci_network = sb.azci_network.clone();
         }
         initial_state.phase = tui_v2::ScreenPhase::SandboxConfig {
-            policy,
+            policy: Box::new(policy),
             selected: 0,
             editing: None,
         };
@@ -1159,6 +1193,8 @@ async fn run_interactive_tui(
     let turn_count = Arc::new(Mutex::new(0_u64));
     let last_overlay_files: Arc<std::sync::Mutex<Vec<String>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
+    let last_overlay: Arc<std::sync::Mutex<Option<kraut_core::OverlayPaths>>> =
+        Arc::new(std::sync::Mutex::new(None));
     let show_mascot = Arc::new(std::sync::atomic::AtomicBool::new(
         initial_state.show_mascot,
     ));
@@ -1587,6 +1623,7 @@ async fn run_interactive_tui(
                                     retry_target,
                                     cwd,
                                     policy,
+                                    Arc::clone(&last_overlay),
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
                                 );
@@ -1681,6 +1718,7 @@ async fn run_interactive_tui(
                                     retry_target,
                                     cwd,
                                     retry_policy,
+                                    Arc::clone(&last_overlay),
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
                                 );
@@ -1690,31 +1728,88 @@ async fn run_interactive_tui(
                     }
                 }
                 TuiCommand::ResumeSession(id) => {
-                    let cwd = cfg.lock().await.cwd.clone();
-                    let store = Arc::new(SessionStore::new(&cwd, Some(id.clone()), true));
-                    let loaded = store.load_messages();
-                    *session.lock().await = store;
-                    *checkpoints.lock().await = {
-                        let mut cp = CheckpointManager::new(&id);
-                        let _ = cp.load();
-                        cp
-                    };
-                    *messages.lock().await = loaded.clone();
-                    let _ = ev_tx.send(TuiEvent::ClearTranscript);
-                    for m in loaded {
-                        let txt = m.text();
-                        if !txt.trim().is_empty() {
-                            let entry = match m.role {
-                                Role::User => TranscriptEntry::User(txt),
-                                Role::Assistant => TranscriptEntry::Assistant(txt),
-                            };
-                            let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
+                    if let Some(snap) = kraut_core::FrozenManager::new().find(&id) {
+                        {
+                            let mut c = cfg.lock().await;
+                            c.cwd = snap.cwd.clone();
+                            if let Some(ref p) = snap.provider_id {
+                                c.provider_id = p.clone();
+                            }
+                            if let Some(ref m) = snap.model {
+                                c.model = m.clone();
+                            }
+                            if let Some(e) = snap.effort {
+                                c.effort = e;
+                            }
+                            let display = provider_display_name(&registry, &c.provider_id);
+                            let _ = ev_tx.send(TuiEvent::SetModel {
+                                display_name: c.model.clone(),
+                                provider: display,
+                            });
+                            let _ = ev_tx.send(TuiEvent::SetEffort(to_effort_view(c.effort)));
                         }
+                        let store = Arc::new(SessionStore::new(
+                            &snap.cwd,
+                            Some(snap.session_id.clone()),
+                            true,
+                        ));
+                        let loaded = if snap.messages.is_empty() {
+                            store.load_messages()
+                        } else {
+                            snap.messages.clone()
+                        };
+                        *session.lock().await = store;
+                        *checkpoints.lock().await = {
+                            let mut cp = CheckpointManager::new(&snap.session_id);
+                            let _ = cp.load();
+                            cp
+                        };
+                        *messages.lock().await = loaded.clone();
+                        let _ = ev_tx.send(TuiEvent::ClearTranscript);
+                        for m in loaded {
+                            let txt = m.text();
+                            if !txt.trim().is_empty() {
+                                let entry = match m.role {
+                                    Role::User => TranscriptEntry::User(txt),
+                                    Role::Assistant => TranscriptEntry::Assistant(txt),
+                                };
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
+                            }
+                        }
+                        let _ = ev_tx.send(TuiEvent::SetSessionId(snap.session_id.clone()));
+                        let _ = kraut_core::FrozenManager::new().remove(&snap.id);
+                        let _ =
+                            ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                                "Resumed frozen snapshot {} (session {})",
+                                snap.id, snap.session_id
+                            ))));
+                    } else {
+                        let cwd = cfg.lock().await.cwd.clone();
+                        let store = Arc::new(SessionStore::new(&cwd, Some(id.clone()), true));
+                        let loaded = store.load_messages();
+                        *session.lock().await = store;
+                        *checkpoints.lock().await = {
+                            let mut cp = CheckpointManager::new(&id);
+                            let _ = cp.load();
+                            cp
+                        };
+                        *messages.lock().await = loaded.clone();
+                        let _ = ev_tx.send(TuiEvent::ClearTranscript);
+                        for m in loaded {
+                            let txt = m.text();
+                            if !txt.trim().is_empty() {
+                                let entry = match m.role {
+                                    Role::User => TranscriptEntry::User(txt),
+                                    Role::Assistant => TranscriptEntry::Assistant(txt),
+                                };
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
+                            }
+                        }
+                        let _ = ev_tx.send(TuiEvent::SetSessionId(id.clone()));
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Resumed session {id}"),
+                        )));
                     }
-                    let _ = ev_tx.send(TuiEvent::SetSessionId(id.clone()));
-                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                        "Resumed session {id}"
-                    ))));
                 }
                 TuiCommand::RewindCheckpoint(id) => match checkpoints.lock().await.rewind_to(&id) {
                     Ok(files) => {
@@ -1788,6 +1883,62 @@ async fn run_interactive_tui(
                         }
                     });
                 }
+                TuiCommand::BranchBtw {
+                    question,
+                    answer,
+                    switch,
+                } => {
+                    let cur = session.lock().await.clone();
+                    let model = cfg.lock().await.model.clone();
+                    let mut branched_msgs = messages.lock().await.clone();
+                    branched_msgs.push(Message::user_text(question));
+                    branched_msgs.push(Message {
+                        role: Role::Assistant,
+                        content: vec![kraut_core::ContentBlock::Text { text: answer }],
+                    });
+                    match cur.fork_into(None, Some(&model), &branched_msgs) {
+                        Ok(forked) => {
+                            let new_id = forked.session_id.clone();
+                            let cur_mode = permissions.lock().await.mode();
+                            if switch {
+                                *session.lock().await = Arc::new(forked);
+                                *checkpoints.lock().await = {
+                                    let mut cp = CheckpointManager::new(&new_id);
+                                    let _ = cp.load();
+                                    cp
+                                };
+                                *messages.lock().await = branched_msgs.clone();
+                                let _ = ev_tx.send(TuiEvent::ClearTranscript);
+                                for m in branched_msgs {
+                                    let txt = m.text();
+                                    if !txt.trim().is_empty() {
+                                        let entry = match m.role {
+                                            Role::User => TranscriptEntry::User(txt),
+                                            Role::Assistant => TranscriptEntry::Assistant(txt),
+                                        };
+                                        let _ = ev_tx.send(TuiEvent::AppendEntry(entry));
+                                    }
+                                }
+                                let _ = ev_tx.send(TuiEvent::SetSessionId(new_id.clone()));
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    format!("Branched /btw and switched to session {new_id}."),
+                                )));
+                            } else {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    format!(
+                                        "Forked /btw into background session {new_id}.\nResume with: {}",
+                                        format_resume_command(&new_id, cur_mode)
+                                    ),
+                                )));
+                            }
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("Failed to branch /btw: {e}"),
+                            )));
+                        }
+                    }
+                }
                 TuiCommand::SubmitSlash { command, args } => {
                     handle_tui_slash(
                         &command,
@@ -1804,7 +1955,9 @@ async fn run_interactive_tui(
                         &permissions,
                         &session,
                         &checkpoints,
+                        &active_turn,
                         &usage_total,
+                        &last_overlay,
                         &last_overlay_files,
                         &show_mascot,
                         &initial_cmd_tx,
@@ -2146,11 +2299,15 @@ fn send_search_payments_modal(ev_tx: &mpsc::UnboundedSender<TuiEvent>) {
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "http://127.0.0.1:9222".into());
+    let rag_adapter_count = kraut_core::tools::current_search_settings()
+        .rag_adapters
+        .len();
     let selected = match provider.as_str() {
         "brave-x402" => 1,
         "cdp" => 2,
         "duckduckgo" => 3,
         "off" | "disabled" => 5,
+        "layered" => 6,
         _ => 0,
     };
     let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
@@ -2158,6 +2315,7 @@ fn send_search_payments_modal(ev_tx: &mpsc::UnboundedSender<TuiEvent>) {
         brave_key_status,
         x402_enabled,
         cdp_url,
+        rag_adapter_count,
         selected,
     }));
 }
@@ -2341,6 +2499,7 @@ fn spawn_local_sandbox_run(
     cmd: String,
     cwd: PathBuf,
     policy: kraut_core::SandboxPolicy,
+    last_overlay: Arc<std::sync::Mutex<Option<kraut_core::OverlayPaths>>>,
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
@@ -2372,6 +2531,11 @@ fn spawn_local_sandbox_run(
                     }
                     kraut_core::azci_bridge::RunEngine::Azci { .. } => "azci".to_string(),
                 };
+                if let Some(ref ov) = outcome.overlay
+                    && let Ok(mut slot) = last_overlay.lock()
+                {
+                    *slot = Some(ov.clone());
+                }
                 if !outcome.overlay_modified.is_empty()
                     && let Ok(mut files) = last_overlay_files.lock()
                 {
@@ -2457,7 +2621,9 @@ async fn handle_tui_slash(
     permissions: &Arc<Mutex<PermissionEngine>>,
     session: &Arc<Mutex<Arc<SessionStore>>>,
     checkpoints: &Arc<Mutex<CheckpointManager>>,
+    active_turn: &Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
     usage_total: &Arc<Mutex<Usage>>,
+    last_overlay: &Arc<std::sync::Mutex<Option<kraut_core::OverlayPaths>>>,
     last_overlay_files: &Arc<std::sync::Mutex<Vec<String>>>,
     show_mascot: &Arc<std::sync::atomic::AtomicBool>,
     cmd_tx: &mpsc::UnboundedSender<TuiCommand>,
@@ -3013,6 +3179,7 @@ async fn handle_tui_slash(
                         cmd,
                         cwd,
                         policy,
+                        Arc::clone(last_overlay),
                         Arc::clone(last_overlay_files),
                         ev_tx.clone(),
                     );
@@ -3271,17 +3438,400 @@ async fn handle_tui_slash(
                 }
             }
         }
+        "import" => {
+            let trimmed = args.trim();
+            match split_shell_args(trimmed) {
+                Err(err) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "/import: {err}"
+                    ))));
+                }
+                Ok(parsed) if parsed.is_empty() || parsed.len() > 2 => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                        "Usage: /import <host-path> [overlay-rel-dest]".to_string(),
+                    )));
+                }
+                Ok(parsed) => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let policy = kraut_core::effective_policy(&cwd);
+                    let src_raw = PathBuf::from(&parsed[0]);
+                    let host_src = if src_raw.is_absolute() {
+                        src_raw
+                    } else {
+                        cwd.join(src_raw)
+                    };
+                    let rel_dst = parsed.get(1).map(PathBuf::from);
+                    let existing_ov = last_overlay.lock().ok().and_then(|g| g.clone());
+                    let overlay_res = if let Some(ov) = existing_ov {
+                        Ok(ov)
+                    } else if policy.overlay_cwd {
+                        let ov_id = format!("run-{}", std::process::id());
+                        match kraut_core::prepare_overlay(&ov_id, &cwd) {
+                            Ok(ov) => {
+                                if let Ok(mut slot) = last_overlay.lock() {
+                                    *slot = Some(ov.clone());
+                                }
+                                Ok(ov)
+                            }
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        Err("No active sandbox overlay and overlay_cwd is disabled (enable it in /sandbox).".to_string())
+                    };
+                    match overlay_res.and_then(|ov| {
+                        let written =
+                            kraut_core::overlay_import_path(&ov, &host_src, rel_dst.as_deref())?;
+                        let modified = kraut_core::overlay_modified_files(&ov).unwrap_or_default();
+                        if let Ok(mut files) = last_overlay_files.lock() {
+                            *files = modified.iter().map(|p| p.display().to_string()).collect();
+                        }
+                        Ok(written)
+                    }) {
+                        Ok(written) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                format!(
+                                    "Imported {} path(s) into sandbox overlay: {}",
+                                    written.len(),
+                                    written
+                                        .iter()
+                                        .take(8)
+                                        .map(|p| p.display().to_string())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                ),
+                            )));
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("/import failed: {e}"),
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        "overview" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let policy = kraut_core::effective_policy(&cwd);
+            let overlay_count = last_overlay_files.lock().ok().map(|g| g.len()).unwrap_or(0);
+            let mascot_enabled = show_mascot.load(std::sync::atomic::Ordering::Relaxed);
+            let tx = ev_tx.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let sessions = kraut_core::scan_all_sessions();
+                let disk = kraut_core::compute_disk_overview(&sessions);
+                let usage = kraut_core::UsageLog::new().summarize();
+                let retro = kraut_core::analyze_retro_sessions(25);
+                let bg = BgManager::new().list();
+                let frozen = kraut_core::FrozenManager::new().list();
+                let pending_access_needs = kraut_core::pending_access_needs_count();
+
+                let mut sessions_by_source: Vec<(String, usize, String)> = disk
+                    .by_source
+                    .into_iter()
+                    .map(|(src, (count, bytes))| (src, count, kraut_core::format_bytes(bytes)))
+                    .collect();
+                sessions_by_source.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+                let bg_agents = bg
+                    .into_iter()
+                    .take(10)
+                    .map(|r| {
+                        let id = r
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| r.id.chars().take(8).collect());
+                        let detail = r
+                            .model
+                            .unwrap_or_else(|| r.prompt.chars().take(36).collect());
+                        (id, r.status.to_string(), detail)
+                    })
+                    .collect();
+                let frozen_snapshots = frozen
+                    .into_iter()
+                    .take(10)
+                    .map(|s| {
+                        let label = s.label.unwrap_or_else(|| "(unlabeled)".to_string());
+                        (
+                            s.id,
+                            label,
+                            s.messages.len(),
+                            s.frozen_at.format("%Y-%m-%d %H:%M").to_string(),
+                        )
+                    })
+                    .collect();
+
+                let data = tui_v2::view_model::OverviewData {
+                    total_sessions: disk.total_sessions,
+                    total_disk_label: kraut_core::format_bytes(disk.total_bytes),
+                    sessions_by_source,
+                    today_spend: format!("${:.4}", usage.today_cost_usd),
+                    week_spend: format!("${:.4}", usage.last_7d_cost_usd),
+                    month_spend: format!("${:.4}", usage.this_month_cost_usd),
+                    all_time_spend: format!("${:.4}", usage.total_cost_usd),
+                    total_turns: usage.total_turns,
+                    retro_sessions_scanned: retro.sessions_scanned,
+                    retro_findings_count: retro.findings.len(),
+                    retro_savings: format!("${:.4}", retro.total_savings_usd),
+                    sandbox_mode: policy.mode.to_string(),
+                    sandbox_overlay: if policy.overlay_cwd {
+                        format!("on ({overlay_count} modified)")
+                    } else {
+                        "off".to_string()
+                    },
+                    sandbox_secrets: policy.secrets_store.unwrap_or_else(|| "off".to_string()),
+                    sandbox_cache: policy.cache_url.unwrap_or_else(|| "off".to_string()),
+                    pending_access_needs,
+                    mascot_enabled,
+                    bg_agents,
+                    frozen_snapshots,
+                };
+                let _ = tx.send(TuiEvent::OpenModal(ActiveModal::OverviewModal {
+                    data: Box::new(data),
+                    scroll: 0,
+                }));
+            })
+            .await;
+        }
+        "freeze" => {
+            let trimmed = args.trim();
+            let mgr = kraut_core::FrozenManager::new();
+            if trimmed == "list" {
+                let snaps = mgr.list();
+                if snaps.is_empty() {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                        "No frozen snapshots saved.".to_string(),
+                    )));
+                } else {
+                    let mut out = format!("Frozen snapshots ({}):", snaps.len());
+                    for s in snaps {
+                        let lbl = s.label.as_deref().unwrap_or("-");
+                        let mdl = s.model.as_deref().unwrap_or("-");
+                        out.push_str(&format!(
+                            "\n  {} · label={lbl} · model={mdl} · msgs={} · {}",
+                            s.id,
+                            s.messages.len(),
+                            s.frozen_at.format("%Y-%m-%d %H:%M")
+                        ));
+                    }
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(out)));
+                }
+            } else if let Some(id) = trimmed.strip_prefix("rm ").map(str::trim) {
+                match mgr.remove(id) {
+                    Ok(removed) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Removed frozen snapshot {}.", removed.id),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Failed to remove frozen snapshot: {e}"
+                        ))));
+                    }
+                }
+            } else if let Some(id) = trimmed.strip_prefix("resume ").map(str::trim) {
+                let _ = cmd_tx.send(TuiCommand::ResumeSession(id.to_string()));
+            } else {
+                if let Some(handle) = active_turn.lock().await.take() {
+                    handle.abort();
+                    let _ = ev_tx.send(TuiEvent::SetBusy(false));
+                }
+                let bg_mgr = BgManager::new();
+                let short_uid: String = uuid::Uuid::new_v4()
+                    .simple()
+                    .to_string()
+                    .chars()
+                    .take(10)
+                    .collect();
+                let snap_id = format!("frz-{short_uid}");
+                let snapshot = if !trimmed.is_empty()
+                    && let Some(bg_rec) = bg_mgr.find(trimmed)
+                {
+                    let _ = bg_mgr.stop(&bg_rec.id);
+                    let bg_msgs =
+                        SessionStore::new(&bg_rec.cwd, Some(bg_rec.session_id.clone()), false)
+                            .load_messages();
+                    kraut_core::FrozenSnapshot {
+                        id: snap_id.clone(),
+                        label: bg_rec.name.or_else(|| Some(trimmed.to_string())),
+                        cwd: bg_rec.cwd,
+                        session_id: bg_rec.session_id,
+                        parent_session_id: None,
+                        provider_id: None,
+                        model: bg_rec.model,
+                        effort: None,
+                        messages: bg_msgs,
+                        pending_prompt: None,
+                        bg_id: Some(bg_rec.id),
+                        worktree: bg_rec.worktree,
+                        overlay_root: None,
+                        frozen_at: chrono::Utc::now(),
+                    }
+                } else {
+                    let cur = session.lock().await.clone();
+                    let c = cfg.lock().await.clone();
+                    let msgs = messages.lock().await.clone();
+                    let overlay_root = last_overlay.lock().ok().and_then(|g| {
+                        g.as_ref().map(|ov| {
+                            if ov.is_cow_clone {
+                                ov.merged_dir.clone()
+                            } else {
+                                ov.upper_dir.clone()
+                            }
+                        })
+                    });
+                    kraut_core::FrozenSnapshot {
+                        id: snap_id.clone(),
+                        label: (!trimmed.is_empty()).then(|| trimmed.to_string()),
+                        cwd: c.cwd,
+                        session_id: cur.session_id.clone(),
+                        parent_session_id: None,
+                        provider_id: Some(c.provider_id),
+                        model: Some(c.model),
+                        effort: Some(c.effort),
+                        messages: msgs,
+                        pending_prompt: None,
+                        bg_id: None,
+                        worktree: None,
+                        overlay_root,
+                        frozen_at: chrono::Utc::now(),
+                    }
+                };
+                match mgr.save(&snapshot) {
+                    Ok(_) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                            "Frozen snapshot saved as {} ({} message(s)). Resume with: /resume {}",
+                            snapshot.id,
+                            snapshot.messages.len(),
+                            snapshot.id
+                        ))));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "Failed to freeze snapshot: {e}"
+                        ))));
+                    }
+                }
+            }
+        }
         "export" => {
+            let trimmed = args.trim();
+            let parsed = match split_shell_args(trimmed) {
+                Ok(p) => p,
+                Err(err) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "/export: {err}"
+                    ))));
+                    return;
+                }
+            };
+            let existing_ov = last_overlay.lock().ok().and_then(|g| g.clone());
+            if parsed.len() == 1 && parsed[0] == "overlay" {
+                match existing_ov {
+                    Some(ov) => match kraut_core::overlay_apply(&ov) {
+                        Ok(applied) => {
+                            let modified =
+                                kraut_core::overlay_modified_files(&ov).unwrap_or_default();
+                            if let Ok(mut files) = last_overlay_files.lock() {
+                                *files = modified.iter().map(|p| p.display().to_string()).collect();
+                            }
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                format!(
+                                    "Applied {} overlay file(s) to {}.",
+                                    applied.len(),
+                                    ov.original_cwd.display()
+                                ),
+                            )));
+                        }
+                        Err(e) => {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("/export overlay failed: {e}"),
+                            )));
+                        }
+                    },
+                    None => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                            "No active sandbox overlay to apply.".to_string(),
+                        )));
+                    }
+                }
+                return;
+            }
+            if parsed.len() == 2 {
+                match existing_ov {
+                    Some(ov) => {
+                        let dst_raw = PathBuf::from(&parsed[1]);
+                        let host_dst = if dst_raw.is_absolute() {
+                            dst_raw
+                        } else {
+                            ov.original_cwd.join(dst_raw)
+                        };
+                        match kraut_core::overlay_export_path(&ov, Path::new(&parsed[0]), &host_dst)
+                        {
+                            Ok(written) => {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    format!(
+                                        "Exported {} path(s) from overlay '{}' to {}.",
+                                        written.len(),
+                                        parsed[0],
+                                        host_dst.display()
+                                    ),
+                                )));
+                            }
+                            Err(e) => {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                    format!("/export failed: {e}"),
+                                )));
+                            }
+                        }
+                    }
+                    None => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                            "No active sandbox overlay for path export.".to_string(),
+                        )));
+                    }
+                }
+                return;
+            }
+            if parsed.len() == 1
+                && let Some(ref ov) = existing_ov
+                && !Path::new(&parsed[0]).is_absolute()
+                && {
+                    let ov_root = if ov.is_cow_clone {
+                        &ov.merged_dir
+                    } else {
+                        &ov.upper_dir
+                    };
+                    ov_root.join(&parsed[0]).exists()
+                }
+            {
+                let host_dst = ov.original_cwd.join(&parsed[0]);
+                match kraut_core::overlay_export_path(ov, Path::new(&parsed[0]), &host_dst) {
+                    Ok(written) => {
+                        let _ =
+                            ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                                "Exported {} overlay path(s) to {}.",
+                                written.len(),
+                                host_dst.display()
+                            ))));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                            "/export failed: {e}"
+                        ))));
+                    }
+                }
+                return;
+            }
             let cur = session.lock().await.clone();
             let msgs = messages.lock().await.clone();
             let short_id: String = cur.session_id.chars().take(8).collect();
-            let dest = if args.trim().is_empty() {
+            let dest = if parsed.is_empty() {
                 cfg.lock()
                     .await
                     .cwd
                     .join(format!("kraut-session-{short_id}.md"))
             } else {
-                let p = PathBuf::from(args.trim());
+                let p = PathBuf::from(&parsed[0]);
                 if p.is_absolute() {
                     p
                 } else {
@@ -3969,11 +4519,15 @@ async fn handle_tui_slash(
         "chrome" => {
             let cdp_url =
                 std::env::var("KRAUT_CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+            let rag_adapter_count = kraut_core::tools::current_search_settings()
+                .rag_adapters
+                .len();
             let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
                 provider: kraut_core::tools::current_search_provider(),
                 brave_key_status: "check /search".into(),
                 x402_enabled: false,
                 cdp_url,
+                rag_adapter_count,
                 selected: 2,
             }));
         }
@@ -4168,18 +4722,41 @@ fn build_model_items(registry: &ProviderRegistry) -> Vec<ProviderModelItem> {
 }
 
 fn build_session_items(cwd: &Path) -> Vec<SessionItem> {
-    SessionStore::list_for_cwd(cwd)
+    let mut items: Vec<SessionItem> = kraut_core::FrozenManager::new()
+        .list_for_cwd(cwd)
         .into_iter()
-        .map(|s| SessionItem {
-            id: s.session_id,
-            title: s.title.unwrap_or_else(|| s.preview.clone()),
-            preview: s.preview,
-            message_count: s.message_count,
-            updated_at: s.updated.format("%Y-%m-%d %H:%M").to_string(),
-            cwd: cwd.display().to_string(),
-            model: None,
+        .map(|snap| {
+            let label = snap.label.clone().unwrap_or_else(|| snap.id.clone());
+            let preview = snap
+                .messages
+                .last()
+                .map(|m| m.text().chars().take(60).collect())
+                .unwrap_or_default();
+            SessionItem {
+                id: snap.id,
+                title: format!("[frozen] {label}"),
+                preview,
+                message_count: snap.messages.len(),
+                updated_at: snap.frozen_at.format("%Y-%m-%d %H:%M").to_string(),
+                cwd: snap.cwd.display().to_string(),
+                model: snap.model,
+            }
         })
-        .collect()
+        .collect();
+    items.extend(
+        SessionStore::list_for_cwd(cwd)
+            .into_iter()
+            .map(|s| SessionItem {
+                id: s.session_id,
+                title: s.title.unwrap_or_else(|| s.preview.clone()),
+                preview: s.preview,
+                message_count: s.message_count,
+                updated_at: s.updated.format("%Y-%m-%d %H:%M").to_string(),
+                cwd: cwd.display().to_string(),
+                model: None,
+            }),
+    );
+    items
 }
 
 fn provider_display_name(registry: &ProviderRegistry, id: &str) -> String {

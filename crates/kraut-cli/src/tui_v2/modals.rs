@@ -4,8 +4,8 @@ use crate::tui_v2::render::{
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
     ActiveModal, ApiErrorKind, ArchiveRow, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
-    PermissionModeView, PermissionPromptState, SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE,
-    SandboxModalTab, TuiState, sandbox_field_rows,
+    OverviewData, PermissionModeView, PermissionPromptState, SANDBOX_ROW_CACHE_URL,
+    SANDBOX_ROW_SECRETS_STORE, SandboxModalTab, TuiState, sandbox_field_rows,
 };
 use kraut_core::{AccessNeed, AzciActionKind, SandboxPolicy};
 use ratatui::Frame;
@@ -51,6 +51,7 @@ pub fn render_modal(
             brave_key_status,
             x402_enabled,
             cdp_url,
+            rag_adapter_count,
             selected,
         } => {
             render_search_payments_modal(
@@ -60,9 +61,14 @@ pub fn render_modal(
                 brave_key_status,
                 *x402_enabled,
                 cdp_url,
+                *rag_adapter_count,
                 *selected,
                 theme,
             );
+            None
+        }
+        ActiveModal::OverviewModal { data, scroll } => {
+            render_overview_modal(frame, full_area, data, *scroll, theme);
             None
         }
         ActiveModal::ArchiveModal {
@@ -2131,7 +2137,9 @@ fn render_btw_overlay(
     } else {
         " /btw "
     };
-    let footer = if submitted {
+    let footer = if submitted && !streaming && !answer.trim().is_empty() {
+        " f fork · b branch & switch · enter ask again · esc dismiss "
+    } else if submitted {
         " enter ask again · esc dismiss "
     } else {
         " enter ask · esc cancel "
@@ -2348,10 +2356,11 @@ fn render_search_payments_modal(
     brave_key_status: &str,
     x402_enabled: bool,
     cdp_url: &str,
+    rag_adapter_count: usize,
     selected: usize,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 84, 78, 68, 22);
+    let rect = centered_modal_rect(area, 84, 78, 72, 24);
     frame.render_widget(Clear, rect);
 
     let block = Block::default()
@@ -2381,7 +2390,10 @@ fn render_search_payments_modal(
             Style::default().fg(theme.fg_muted),
         )),
         Line::from(Span::styled(
-            truncate_chars(&format!("Chrome CDP: {cdp_url}"), max_w),
+            truncate_chars(
+                &format!("Chrome CDP: {cdp_url}  ·  RAG adapters: {rag_adapter_count} configured"),
+                max_w,
+            ),
             Style::default().fg(theme.fg_dim),
         )),
         Line::from(""),
@@ -2419,6 +2431,12 @@ fn render_search_payments_modal(
             "Saved under service 'kraut-code', account 'brave'",
         ),
         ("6", "off", "Disable WebSearch", "Turn off web search tool"),
+        (
+            "7",
+            "layered",
+            "Layered multi-search (RAG + web)",
+            "Combine configured search layers and custom RAG adapters",
+        ),
     ];
 
     for (i, (num, id, label, desc)) in options.iter().enumerate() {
@@ -2444,10 +2462,166 @@ fn render_search_payments_modal(
 
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        " ↑/↓ or 1-6 select · enter save · esc close",
+        " ↑/↓ or 1-7 select · enter save · esc close",
         Style::default().fg(theme.fg_dim),
     )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn render_overview_modal(
+    frame: &mut Frame,
+    area: Rect,
+    data: &OverviewData,
+    scroll: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 86, 94, 82, 30);
+    frame.render_widget(Clear, rect);
+    let block = modal_block("Overview (/overview)", "↑/↓ scroll · esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let w = inner.width as usize;
+    let section = |title: &'static str| {
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                title,
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    };
+    let rule = || {
+        Line::from(Span::styled(
+            format!("  {}", "─".repeat(w.saturating_sub(4))),
+            Style::default().fg(theme.rule),
+        ))
+    };
+
+    let mut lines: Vec<Line<'static>> = vec![
+        Line::from(""),
+        section("Sessions & Archive Disk"),
+        kv_line(
+            "Total",
+            &format!(
+                "{} session(s) · {}",
+                data.total_sessions, data.total_disk_label
+            ),
+            20,
+            w,
+            theme,
+        ),
+    ];
+    if data.sessions_by_source.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "    (no local sessions discovered)",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        for (src, count, size) in &data.sessions_by_source {
+            lines.push(kv_line(
+                &format!("  {src}"),
+                &format!("{count} session(s) · {size}"),
+                20,
+                w,
+                theme,
+            ));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(rule());
+    lines.push(section("Spend & Retro Savings"));
+    lines.push(kv_line(
+        "Today / 7d",
+        &format!("{}  ·  {}", data.today_spend, data.week_spend),
+        20,
+        w,
+        theme,
+    ));
+    lines.push(kv_line(
+        "Month / All-time",
+        &format!(
+            "{}  ·  {} ({} turn(s))",
+            data.month_spend, data.all_time_spend, data.total_turns
+        ),
+        20,
+        w,
+        theme,
+    ));
+    lines.push(kv_line(
+        "Retro Estimate",
+        &format!(
+            "{} potential savings ({} finding(s) across {} session(s))",
+            data.retro_savings, data.retro_findings_count, data.retro_sessions_scanned
+        ),
+        20,
+        w,
+        theme,
+    ));
+
+    lines.push(Line::from(""));
+    lines.push(rule());
+    lines.push(section("Sandbox & Environment"));
+    lines.push(kv_line(
+        "Mode / Overlay",
+        &format!("{}  ·  {}", data.sandbox_mode, data.sandbox_overlay),
+        20,
+        w,
+        theme,
+    ));
+    lines.push(kv_line(
+        "Secrets / Cache",
+        &format!("{}  ·  {}", data.sandbox_secrets, data.sandbox_cache),
+        20,
+        w,
+        theme,
+    ));
+    lines.push(kv_line(
+        "Pending Needs",
+        &format!(
+            "{}  ·  mascot: {}",
+            data.pending_access_needs,
+            if data.mascot_enabled { "on" } else { "off" }
+        ),
+        20,
+        w,
+        theme,
+    ));
+
+    lines.push(Line::from(""));
+    lines.push(rule());
+    lines.push(section("Background & Frozen Agents"));
+    if data.bg_agents.is_empty() {
+        lines.push(kv_line("Background", "none", 20, w, theme));
+    } else {
+        for (id, status, detail) in &data.bg_agents {
+            lines.push(kv_line(
+                &format!("  bg:{id}"),
+                &format!("{status} · {detail}"),
+                20,
+                w,
+                theme,
+            ));
+        }
+    }
+    if data.frozen_snapshots.is_empty() {
+        lines.push(kv_line("Frozen", "none", 20, w, theme));
+    } else {
+        for (id, label, count, when) in &data.frozen_snapshots {
+            lines.push(kv_line(
+                &format!("  frz:{id}"),
+                &format!("{label} · {count} msg(s) · {when}"),
+                20,
+                w,
+                theme,
+            ));
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
 }
 
 #[allow(clippy::too_many_arguments)]

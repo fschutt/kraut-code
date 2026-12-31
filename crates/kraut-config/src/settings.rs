@@ -270,6 +270,88 @@ impl SandboxSettings {
     }
 }
 
+/// Configuration for a custom RAG or internal search adapter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RagAdapterConfig {
+    pub name: String,
+    /// Adapter kind: `"http_json"`, `"command"`, or `"local_dir"`.
+    pub kind: String,
+    pub url: Option<String>,
+    pub method: Option<String>,
+    #[serde(alias = "query_param")]
+    pub query_param: Option<String>,
+    #[serde(alias = "body_template")]
+    pub body_template: Option<String>,
+    pub headers: BTreeMap<String, String>,
+    #[serde(alias = "auth_env")]
+    pub auth_env: Option<String>,
+    #[serde(alias = "auth_keyring")]
+    pub auth_keyring: Option<String>,
+    #[serde(alias = "results_pointer")]
+    pub results_pointer: Option<String>,
+    #[serde(alias = "title_field")]
+    pub title_field: Option<String>,
+    #[serde(alias = "url_field")]
+    pub url_field: Option<String>,
+    #[serde(alias = "snippet_field")]
+    pub snippet_field: Option<String>,
+    pub path: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+impl RagAdapterConfig {
+    /// Returns `true` unless `enabled` is explicitly set to `false`.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.unwrap_or(true)
+    }
+}
+
+/// Typed `search` section in `settings.json` (`~/.kraut/settings.json`, `.kraut/settings.json`).
+///
+/// Kept in `Settings::extra["search"]` and decoded via [`Settings::search_settings`] so legacy
+/// callers reading `settings.extra.get("search").and_then(|v| v.get("provider"))` remain valid.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchSettings {
+    pub provider: Option<String>,
+    /// Ordered layers to query (`"rag"`, `"brave"`, `"x402"`, `"cdp"`, `"ddg"`).
+    pub layers: Vec<String>,
+    /// When `true`, query all enabled layers and merge/deduplicate results by URL.
+    pub merge: Option<bool>,
+    #[serde(alias = "rag_adapters")]
+    pub rag_adapters: Vec<RagAdapterConfig>,
+}
+
+impl SearchSettings {
+    /// Merge `other` into `self`: scalar `Some(_)` values override, `layers` appends uniquely,
+    /// and `rag_adapters` replaces matching names or appends new adapters.
+    pub fn merge_from(&mut self, other: &Self) {
+        if other.provider.is_some() {
+            self.provider = other.provider.clone();
+        }
+        for layer in &other.layers {
+            if !self.layers.iter().any(|l| l.eq_ignore_ascii_case(layer)) {
+                self.layers.push(layer.clone());
+            }
+        }
+        if other.merge.is_some() {
+            self.merge = other.merge;
+        }
+        for adapter in &other.rag_adapters {
+            if let Some(existing) = self
+                .rag_adapters
+                .iter_mut()
+                .find(|a| !adapter.name.is_empty() && a.name.eq_ignore_ascii_case(&adapter.name))
+            {
+                *existing = adapter.clone();
+            } else {
+                self.rag_adapters.push(adapter.clone());
+            }
+        }
+    }
+}
+
 /// Full Claude Code `settings.json`-compatible configuration.
 /// Unknown keys are preserved in `extra` so existing Claude configs carry over losslessly.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -428,6 +510,13 @@ impl Settings {
 
     pub fn kraut_home() -> Option<PathBuf> {
         dirs::home_dir().map(|h| h.join(".kraut"))
+    }
+
+    /// Decode the `search` section from `extra["search"]` while keeping `extra` intact for
+    /// legacy callers checking `settings.extra.get("search").and_then(|v| v.get("provider"))`.
+    pub fn search_settings(&self) -> Option<SearchSettings> {
+        let val = self.extra.get("search")?;
+        serde_json::from_value(val.clone()).ok()
     }
 }
 
@@ -809,5 +898,71 @@ mod tests {
         let enabled: Settings =
             serde_json::from_str(r#"{"showMascot": true}"#).expect("showMascot settings");
         assert_eq!(enabled.show_mascot, Some(true));
+    }
+
+    #[test]
+    fn search_settings_decode_legacy_and_layered_while_preserving_extra() {
+        let legacy: Settings =
+            serde_json::from_str(r#"{"search": {"provider": "ddg"}}"#).expect("legacy search");
+        assert_eq!(
+            legacy
+                .extra
+                .get("search")
+                .and_then(|v| v.get("provider"))
+                .and_then(|v| v.as_str()),
+            Some("ddg")
+        );
+        let mut merged = legacy.search_settings().expect("decoded legacy search");
+        assert_eq!(merged.provider.as_deref(), Some("ddg"));
+        assert!(merged.layers.is_empty());
+        assert_eq!(merged.merge, None);
+
+        let full: Settings = serde_json::from_str(
+            r#"{
+                "search": {
+                    "provider": "layered",
+                    "layers": ["rag", "brave", "ddg"],
+                    "merge": true,
+                    "rag_adapters": [
+                        {
+                            "name": "docs",
+                            "kind": "local_dir",
+                            "path": "/tmp/docs",
+                            "enabled": true
+                        },
+                        {
+                            "name": "corp-api",
+                            "kind": "http_json",
+                            "url": "https://search.internal.example/query",
+                            "method": "POST",
+                            "query_param": "q",
+                            "body_template": "{\"q\":\"{query}\",\"limit\":{count}}",
+                            "headers": {"X-App": "kraut"},
+                            "auth_env": "CORP_SEARCH_TOKEN",
+                            "results_pointer": "/data/items",
+                            "title_field": "heading",
+                            "url_field": "href",
+                            "snippet_field": "excerpt"
+                        }
+                    ]
+                }
+            }"#,
+        )
+        .expect("full search");
+        merged.merge_from(&full.search_settings().expect("decoded full search"));
+        assert_eq!(merged.provider.as_deref(), Some("layered"));
+        assert_eq!(merged.layers, vec!["rag", "brave", "ddg"]);
+        assert_eq!(merged.merge, Some(true));
+        assert_eq!(merged.rag_adapters.len(), 2);
+        assert_eq!(merged.rag_adapters[0].name, "docs");
+        assert!(merged.rag_adapters[0].is_enabled());
+        assert_eq!(
+            merged.rag_adapters[1].results_pointer.as_deref(),
+            Some("/data/items")
+        );
+        assert_eq!(
+            merged.rag_adapters[1].auth_env.as_deref(),
+            Some("CORP_SEARCH_TOKEN")
+        );
     }
 }

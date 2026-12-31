@@ -4473,6 +4473,26 @@ fn render_inline_md_row(prefix: &str, text: &str, base_css: &str) -> Dom {
     row
 }
 
+/// Renders HTML to A4 PDF bytes using Azul's already-linked HTML parser and PDF engine.
+///
+/// Returns an error if the linked Azul build was compiled without the `pdf` feature
+/// (in which case `dom_to_pdf` returns an empty buffer).
+pub fn html_to_pdf_bytes(html: &str) -> Result<Vec<u8>, String> {
+    const A4_WIDTH_PX: f32 = 793.7;
+    const A4_HEIGHT_PX: f32 = 1122.5;
+    let xml = azul::desktop::xml::parse_html(html);
+    let dom = azul::desktop::xml::dom_from_parsed_xml(xml);
+    let pdf = azul::desktop::extra::pdf::dom_to_pdf(dom, A4_WIDTH_PX, A4_HEIGHT_PX);
+    let bytes = pdf.as_slice();
+    if bytes.is_empty() {
+        return Err(
+            "HTML -> PDF export requires rebuilding kraut-gui with Azul's `pdf` feature enabled"
+                .to_string(),
+        );
+    }
+    Ok(bytes.to_vec())
+}
+
 pub fn run_gui() {
     let mut config = AppConfig::create().with_theme("flora");
     config.add_font("Calmet UI", CALMET_REGULAR.to_vec());

@@ -70,7 +70,8 @@ pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCom
             | ActiveModal::DiffModal { scroll, .. }
             | ActiveModal::HelpModal { scroll, .. }
             | ActiveModal::PermissionsModal { scroll, .. }
-            | ActiveModal::ListInspectorModal { scroll, .. } => {
+            | ActiveModal::ListInspectorModal { scroll, .. }
+            | ActiveModal::OverviewModal { scroll, .. } => {
                 if up {
                     *scroll = scroll.saturating_sub(step);
                 } else {
@@ -187,11 +188,11 @@ fn handle_sandbox_config_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiComm
                     *selected = (*selected + 1) % SANDBOX_CONFIG_ROW_COUNT;
                 }
                 KeyCode::Char('s') => {
-                    confirm_policy = Some(policy.clone());
+                    confirm_policy = Some((**policy).clone());
                 }
                 KeyCode::Char(' ') => {
                     if *selected >= SANDBOX_FIELD_COUNT {
-                        confirm_policy = Some(policy.clone());
+                        confirm_policy = Some((**policy).clone());
                     } else if !toggle_sandbox_field(policy, *selected)
                         && let Some(seed) = sandbox_field_edit_seed(policy, *selected)
                     {
@@ -200,7 +201,7 @@ fn handle_sandbox_config_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiComm
                 }
                 KeyCode::Enter => {
                     if *selected >= SANDBOX_FIELD_COUNT {
-                        confirm_policy = Some(policy.clone());
+                        confirm_policy = Some((**policy).clone());
                     } else if let Some(seed) = sandbox_field_edit_seed(policy, *selected) {
                         *editing = Some((*selected, seed));
                     } else {
@@ -769,8 +770,15 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
         }
         ActiveModal::SearchPaymentsModal { selected, .. } => {
-            const SEARCH_OPTIONS: &[&str] =
-                &["brave", "brave-x402", "cdp", "duckduckgo", "key", "off"];
+            const SEARCH_OPTIONS: &[&str] = &[
+                "brave",
+                "brave-x402",
+                "cdp",
+                "duckduckgo",
+                "key",
+                "off",
+                "layered",
+            ];
             let mut opened_key_modal = false;
             let mut apply =
                 |idx: usize, state: &mut TuiState, cmds: &mut Vec<TuiCommand>| match SEARCH_OPTIONS
@@ -803,7 +811,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 KeyCode::Down | KeyCode::Char('j') => {
                     *selected = (*selected + 1).min(SEARCH_OPTIONS.len() - 1);
                 }
-                KeyCode::Char(d @ '1'..='6') => {
+                KeyCode::Char(d @ '1'..='7') => {
                     let idx = (d as u8 - b'1') as usize;
                     apply(idx, state, &mut cmds);
                     if opened_key_modal {
@@ -821,6 +829,14 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 _ => {}
             }
         }
+        ActiveModal::OverviewModal { scroll, .. } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => close = true,
+            KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+            KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
+            KeyCode::PageDown => *scroll = scroll.saturating_add(10),
+            _ => {}
+        },
         ActiveModal::ArchiveModal {
             rows,
             selected,
@@ -1410,6 +1426,26 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             submitted,
         } => match key.code {
             KeyCode::Esc => close = true,
+            KeyCode::Char('f')
+                if !ctrl && *submitted && !*streaming && !answer.trim().is_empty() =>
+            {
+                cmds.push(TuiCommand::BranchBtw {
+                    question: question.clone(),
+                    answer: answer.clone(),
+                    switch: false,
+                });
+                close = true;
+            }
+            KeyCode::Char('b')
+                if !ctrl && *submitted && !*streaming && !answer.trim().is_empty() =>
+            {
+                cmds.push(TuiCommand::BranchBtw {
+                    question: question.clone(),
+                    answer: answer.clone(),
+                    switch: true,
+                });
+                close = true;
+            }
             KeyCode::Enter => {
                 if *submitted {
                     question.clear();

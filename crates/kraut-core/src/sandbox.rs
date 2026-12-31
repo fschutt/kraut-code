@@ -1196,6 +1196,295 @@ pub fn overlay_discard(overlay: &OverlayPaths) -> Result<(), String> {
     Ok(())
 }
 
+fn overlay_active_root(overlay: &OverlayPaths) -> &Path {
+    if overlay.is_cow_clone {
+        &overlay.merged_dir
+    } else {
+        &overlay.upper_dir
+    }
+}
+
+fn validate_rel_overlay_path(rel: &Path) -> Result<PathBuf, String> {
+    if rel.as_os_str().is_empty() {
+        return Err("overlay relative path must not be empty".to_string());
+    }
+    if rel.is_absolute() {
+        return Err(format!(
+            "overlay path must be relative, not absolute: {}",
+            rel.display()
+        ));
+    }
+    let mut clean = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(part) => clean.push(part),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                return Err(format!(
+                    "overlay path must not contain '..': {}",
+                    rel.display()
+                ));
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                return Err(format!("overlay path must be relative: {}", rel.display()));
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return Err("overlay relative path resolves to empty".to_string());
+    }
+    Ok(clean)
+}
+
+fn ensure_contained_in_root(root: &Path, candidate: &Path) -> Result<PathBuf, String> {
+    let canon_root = root
+        .canonicalize()
+        .map_err(|e| format!("failed to resolve overlay root {}: {e}", root.display()))?;
+    if candidate.exists() || candidate.symlink_metadata().is_ok() {
+        let canon = candidate.canonicalize().map_err(|e| {
+            format!(
+                "failed to resolve overlay path {}: {e}",
+                candidate.display()
+            )
+        })?;
+        if !canon.starts_with(&canon_root) {
+            return Err(format!(
+                "path escapes overlay root ({}): {}",
+                canon_root.display(),
+                candidate.display()
+            ));
+        }
+        return Ok(canon);
+    }
+
+    let mut existing = candidate;
+    let mut suffix = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            return Err(format!(
+                "path escapes overlay root ({}): {}",
+                canon_root.display(),
+                candidate.display()
+            ));
+        };
+        suffix.push(name.to_os_string());
+        let Some(parent) = existing.parent() else {
+            return Err(format!(
+                "path escapes overlay root ({}): {}",
+                canon_root.display(),
+                candidate.display()
+            ));
+        };
+        existing = parent;
+    }
+    let mut resolved = existing
+        .canonicalize()
+        .map_err(|e| format!("failed to resolve parent {}: {e}", existing.display()))?;
+    if !resolved.starts_with(&canon_root) {
+        return Err(format!(
+            "path escapes overlay root ({}): {}",
+            canon_root.display(),
+            candidate.display()
+        ));
+    }
+    for part in suffix.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
+fn copy_file_preserve_perms(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
+    }
+    std::fs::copy(src, dst)
+        .map_err(|e| format!("failed to copy {} -> {}: {e}", src.display(), dst.display()))?;
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::metadata(src) {
+        let _ = std::fs::set_permissions(dst, meta.permissions());
+    }
+    Ok(())
+}
+
+fn copy_dir_safe(
+    src_canon_root: &Path,
+    src: &Path,
+    dst: &Path,
+    out_files: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(dst)
+        .map_err(|e| format!("failed to create dir {}: {e}", dst.display()))?;
+    let read_dir =
+        std::fs::read_dir(src).map_err(|e| format!("failed to read dir {}: {e}", src.display()))?;
+    for entry in read_dir {
+        let entry = entry.map_err(|e| format!("dir entry error in {}: {e}", src.display()))?;
+        let from = entry.path();
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("file_type error for {}: {e}", from.display()))?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let canon_from = from
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve {}: {e}", from.display()))?;
+        if !canon_from.starts_with(src_canon_root) {
+            continue;
+        }
+        let to = dst.join(entry.file_name());
+        if ft.is_dir() {
+            copy_dir_safe(src_canon_root, &canon_from, &to, out_files)?;
+        } else if ft.is_file() {
+            copy_file_preserve_perms(&canon_from, &to)?;
+            out_files.push(to);
+        }
+    }
+    Ok(())
+}
+
+/// Import a host file or directory into `overlay` (`merged_dir` for CoW clones, `upper_dir` for
+/// Linux `bwrap` overlays).
+///
+/// Rejects `..` traversal, absolute destination paths, and symlink escapes outside the overlay
+/// root. Returns the list of relative paths written inside the overlay.
+pub fn overlay_import_path(
+    overlay: &OverlayPaths,
+    host_src: &Path,
+    overlay_rel_dst: Option<&Path>,
+) -> Result<Vec<PathBuf>, String> {
+    if !host_src.exists() {
+        return Err(format!(
+            "source path does not exist: {}",
+            host_src.display()
+        ));
+    }
+    let overlay_root = overlay_active_root(overlay);
+    std::fs::create_dir_all(overlay_root).map_err(|e| {
+        format!(
+            "failed to create overlay dir {}: {e}",
+            overlay_root.display()
+        )
+    })?;
+    let canon_root = overlay_root.canonicalize().map_err(|e| {
+        format!(
+            "failed to resolve overlay root {}: {e}",
+            overlay_root.display()
+        )
+    })?;
+
+    let rel_dst = match overlay_rel_dst {
+        Some(rel) => validate_rel_overlay_path(rel)?,
+        None => {
+            let name = host_src
+                .file_name()
+                .ok_or_else(|| format!("source path has no file name: {}", host_src.display()))?;
+            validate_rel_overlay_path(Path::new(name))?
+        }
+    };
+    let candidate = overlay_root.join(&rel_dst);
+    let mut dst = ensure_contained_in_root(&canon_root, &candidate)?;
+
+    if host_src.is_file() {
+        if dst.is_dir() {
+            let name = host_src
+                .file_name()
+                .ok_or_else(|| format!("source path has no file name: {}", host_src.display()))?;
+            dst = ensure_contained_in_root(&canon_root, &dst.join(name))?;
+        }
+        copy_file_preserve_perms(host_src, &dst)?;
+        let rel = dst.strip_prefix(&canon_root).unwrap_or(&dst).to_path_buf();
+        return Ok(vec![rel]);
+    }
+    if host_src.is_dir() {
+        if dst.is_file() {
+            return Err(format!(
+                "cannot import directory onto existing file in overlay: {}",
+                rel_dst.display()
+            ));
+        }
+        let canon_src = host_src
+            .canonicalize()
+            .map_err(|e| format!("failed to resolve source dir {}: {e}", host_src.display()))?;
+        let mut written = Vec::new();
+        copy_dir_safe(&canon_src, &canon_src, &dst, &mut written)?;
+        let mut rels: Vec<PathBuf> = written
+            .into_iter()
+            .map(|p| p.strip_prefix(&canon_root).unwrap_or(&p).to_path_buf())
+            .collect();
+        rels.sort();
+        return Ok(rels);
+    }
+    Err(format!(
+        "unsupported source file type for overlay import: {}",
+        host_src.display()
+    ))
+}
+
+/// Export a file or directory from `overlay` (`merged_dir` for CoW clones, `upper_dir` for Linux
+/// `bwrap` overlays) to `host_dst`.
+///
+/// Rejects `..` traversal, absolute overlay source paths, and symlink escapes outside the
+/// overlay root. Returns the list of host destination paths written.
+pub fn overlay_export_path(
+    overlay: &OverlayPaths,
+    overlay_rel_src: &Path,
+    host_dst: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let overlay_root = overlay_active_root(overlay);
+    if !overlay_root.is_dir() {
+        return Err(format!(
+            "overlay directory does not exist: {}",
+            overlay_root.display()
+        ));
+    }
+    let canon_root = overlay_root.canonicalize().map_err(|e| {
+        format!(
+            "failed to resolve overlay root {}: {e}",
+            overlay_root.display()
+        )
+    })?;
+    let rel_src = validate_rel_overlay_path(overlay_rel_src)?;
+    let candidate = overlay_root.join(&rel_src);
+    let src = ensure_contained_in_root(&canon_root, &candidate)?;
+    if !src.exists() {
+        return Err(format!(
+            "path not found in overlay ({}): {}",
+            overlay_root.display(),
+            rel_src.display()
+        ));
+    }
+
+    if src.is_file() {
+        let final_dst = if host_dst.is_dir() {
+            let name = rel_src
+                .file_name()
+                .ok_or_else(|| format!("overlay path has no file name: {}", rel_src.display()))?;
+            host_dst.join(name)
+        } else {
+            host_dst.to_path_buf()
+        };
+        copy_file_preserve_perms(&src, &final_dst)?;
+        return Ok(vec![final_dst]);
+    }
+    if src.is_dir() {
+        if host_dst.is_file() {
+            return Err(format!(
+                "cannot export directory onto existing file: {}",
+                host_dst.display()
+            ));
+        }
+        let mut exported = Vec::new();
+        copy_dir_safe(&canon_root, &src, host_dst, &mut exported)?;
+        exported.sort();
+        return Ok(exported);
+    }
+    Err(format!(
+        "unsupported source file type in overlay: {}",
+        rel_src.display()
+    ))
+}
+
 fn escape_sbpl(path: &Path) -> String {
     path.display()
         .to_string()
@@ -2028,5 +2317,89 @@ mod tests {
 
         let default_url = SandboxPolicy::from_settings(&SandboxSettings::default(), cwd);
         assert_eq!(default_url.cache_url.as_deref(), Some(DEFAULT_CACHE_URL));
+    }
+
+    #[test]
+    fn overlay_import_and_export_roundtrip_and_traversal_rejection() {
+        let base = std::env::temp_dir().join(format!("kraut-ov-io-{}", uuid::Uuid::new_v4()));
+        let host_in = base.join("in");
+        let host_out = base.join("out");
+        let root_dir = base.join("overlays").join("sess1");
+        let merged_dir = root_dir.join("merged");
+        let upper_dir = root_dir.join("upper");
+        let work_dir = root_dir.join("work");
+        std::fs::create_dir_all(host_in.join("dir/sub")).unwrap();
+        std::fs::create_dir_all(&merged_dir).unwrap();
+        std::fs::create_dir_all(&upper_dir).unwrap();
+        std::fs::create_dir_all(&work_dir).unwrap();
+        let src_file = host_in.join("hello.txt");
+        std::fs::write(&src_file, "hello overlay").unwrap();
+        std::fs::write(host_in.join("dir/sub/nested.txt"), "nested data").unwrap();
+
+        let cow_ov = OverlayPaths {
+            session_id: "sess1".into(),
+            original_cwd: base.join("orig"),
+            root_dir: root_dir.clone(),
+            upper_dir: upper_dir.clone(),
+            work_dir: work_dir.clone(),
+            merged_dir: merged_dir.clone(),
+            manifest_path: root_dir.join("manifest.json"),
+            is_cow_clone: true,
+        };
+
+        let imported_file = overlay_import_path(&cow_ov, &src_file, None).expect("import file");
+        assert_eq!(imported_file, vec![PathBuf::from("hello.txt")]);
+        assert_eq!(
+            std::fs::read_to_string(merged_dir.join("hello.txt")).unwrap(),
+            "hello overlay"
+        );
+
+        let imported_dir =
+            overlay_import_path(&cow_ov, &host_in.join("dir"), Some(Path::new("copied")))
+                .expect("import dir");
+        assert_eq!(imported_dir, vec![PathBuf::from("copied/sub/nested.txt")]);
+
+        let exported_file = overlay_export_path(
+            &cow_ov,
+            Path::new("hello.txt"),
+            &host_out.join("hello-copy.txt"),
+        )
+        .expect("export file");
+        assert_eq!(exported_file, vec![host_out.join("hello-copy.txt")]);
+        assert_eq!(
+            std::fs::read_to_string(host_out.join("hello-copy.txt")).unwrap(),
+            "hello overlay"
+        );
+
+        let exported_dir =
+            overlay_export_path(&cow_ov, Path::new("copied"), &host_out.join("copied-out"))
+                .expect("export dir");
+        assert_eq!(
+            exported_dir,
+            vec![host_out.join("copied-out/sub/nested.txt")]
+        );
+
+        assert!(overlay_import_path(&cow_ov, &src_file, Some(Path::new("../escape.txt"))).is_err());
+        assert!(overlay_import_path(&cow_ov, &src_file, Some(Path::new("/abs.txt"))).is_err());
+        assert!(overlay_export_path(&cow_ov, Path::new("../secret"), &host_out).is_err());
+        assert!(overlay_export_path(&cow_ov, Path::new("/etc/hosts"), &host_out).is_err());
+
+        let bwrap_ov = OverlayPaths {
+            is_cow_clone: false,
+            ..cow_ov
+        };
+        let bwrap_imp = overlay_import_path(&bwrap_ov, &src_file, Some(Path::new("bwrap.txt")))
+            .expect("bwrap import");
+        assert_eq!(bwrap_imp, vec![PathBuf::from("bwrap.txt")]);
+        assert!(upper_dir.join("bwrap.txt").is_file());
+        let bwrap_exp = overlay_export_path(
+            &bwrap_ov,
+            Path::new("bwrap.txt"),
+            &host_out.join("bwrap-out.txt"),
+        )
+        .expect("bwrap export");
+        assert_eq!(bwrap_exp, vec![host_out.join("bwrap-out.txt")]);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -303,8 +303,35 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         "export",
         &[],
         SlashCategory::Session,
-        "Export the current conversation to a markdown or JSON file",
-        Some("[path]"),
+        "Export the current conversation (md/json) or copy files out of the active sandbox overlay",
+        Some("[path] | <overlay-src> <host-dst>"),
+        false,
+        SlashAction::LocalAction,
+    ),
+    cmd(
+        "import",
+        &[],
+        SlashCategory::Session,
+        "Import a host file or directory into the active sandbox overlay",
+        Some("<host-path> [overlay-rel-dest]"),
+        false,
+        SlashAction::LocalAction,
+    ),
+    cmd(
+        "overview",
+        &["dashboard"],
+        SlashCategory::Session,
+        "Show live overview of subagents, background tasks, frozen snapshots, and overlay edits",
+        None,
+        false,
+        SlashAction::LocalAction,
+    ),
+    cmd(
+        "freeze",
+        &["pause"],
+        SlashCategory::Session,
+        "Freeze and save the current session or subagent snapshot to resume later",
+        Some("[label | list | resume <id> | rm <id>]"),
         false,
         SlashAction::LocalAction,
     ),
@@ -1443,13 +1470,13 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 8 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`, `mascot`, `ci`) = 112 visible; 8 hidden; 120 total.
-        assert_eq!(visible, 112);
+        // 104 Claude Code visible + 11 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`, `mascot`, `ci`, `import`, `overview`, `freeze`) = 115 visible; 8 hidden; 123 total.
+        assert_eq!(visible, 115);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 120);
+        assert_eq!(all.len(), 123);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
-        assert_eq!(count_cat(SlashCategory::Session), 26);
+        assert_eq!(count_cat(SlashCategory::Session), 29);
         assert_eq!(count_cat(SlashCategory::ConfigUi), 33);
         assert_eq!(count_cat(SlashCategory::AccountInfo), 21);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
@@ -1512,11 +1539,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 112);
+        assert_eq!(default_list.len(), 115);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 120);
+        assert_eq!(with_hidden.len(), 123);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);
