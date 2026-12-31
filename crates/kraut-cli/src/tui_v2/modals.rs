@@ -1548,11 +1548,10 @@ fn render_btw_overlay(
             "─".repeat(inner.width as usize),
             Style::default().fg(theme.rule),
         )));
-        for l in answer.lines().take(6) {
-            lines.push(Line::from(Span::styled(
-                l.to_string(),
-                Style::default().fg(theme.fg_muted),
-            )));
+        let mut md_lines = Vec::new();
+        crate::tui_v2::render::render_markdown_light(answer, theme, &mut md_lines);
+        for l in md_lines.into_iter().take(6) {
+            lines.push(l);
         }
     }
 

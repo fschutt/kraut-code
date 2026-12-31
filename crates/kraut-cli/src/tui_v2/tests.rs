@@ -626,3 +626,49 @@ fn ctrl_c_clears_draft_first_then_quits_and_busy_interrupts_first() {
     assert_eq!(b2, vec![TuiCommand::Quit]);
     assert!(busy.should_quit);
 }
+
+#[test]
+fn drag_and_drop_file_paths_unescape_and_attach_cleanly() {
+    let dir = std::env::temp_dir().join(format!("kraut dnd test {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("my notes.md");
+    std::fs::write(&file, "# Hello\n").unwrap();
+
+    let escaped = file.display().to_string().replace(' ', "\\ ");
+    assert_eq!(
+        crate::tui_v2::normalize_dropped_path(&escaped).as_deref(),
+        Some(file.to_string_lossy().as_ref())
+    );
+    let quoted = format!("'{}'", file.display());
+    assert_eq!(
+        crate::tui_v2::normalize_dropped_path(&quoted).as_deref(),
+        Some(file.to_string_lossy().as_ref())
+    );
+    let uri = format!("file://{}", file.display().to_string().replace(' ', "%20"));
+    assert_eq!(
+        crate::tui_v2::normalize_dropped_path(&uri).as_deref(),
+        Some(file.to_string_lossy().as_ref())
+    );
+    assert!(crate::tui_v2::normalize_dropped_path("just normal text").is_none());
+
+    let mut s = sample_state(false);
+    handle_paste_event(&mut s, &escaped);
+    assert_eq!(s.input, format!("@{} ", file.display()));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn btw_overlay_renders_markdown_without_raw_heading_hashes() {
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::BtwOverlay {
+        question: "How does sandboxing work?".into(),
+        answer: "## Summary\n- Seatbelt hides `~/.ssh`".into(),
+        streaming: false,
+        submitted: true,
+    });
+    let screen = render_to_string(&mut s, 90, 22);
+    assert!(screen.contains("Summary"));
+    assert!(screen.contains("Seatbelt hides"));
+    assert!(!screen.contains("## Summary"));
+}

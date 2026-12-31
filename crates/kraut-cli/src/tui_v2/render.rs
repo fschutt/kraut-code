@@ -498,7 +498,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
     frame.render_widget(paragraph, area);
 }
 
-fn render_markdown_light(text: &str, theme: &Theme, out: &mut Vec<Line<'static>>) {
+pub(crate) fn render_markdown_light(text: &str, theme: &Theme, out: &mut Vec<Line<'static>>) {
     let mut in_code_block = false;
     for raw_line in text.lines() {
         let trimmed = raw_line.trim_start();

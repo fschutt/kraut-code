@@ -633,12 +633,9 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         );
         main_pane.add_child(webview);
     } else {
-        // Scrollable conversation preview
-        let mut preview = Dom::create_div();
-        preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px;");
-        let mut body_text = Dom::create_p_with_text(state.preview_text.as_str());
-        body_text.set_css("font-size: 12px; color: #d6e6d8; margin: 0; white-space: pre-wrap;");
-        preview.add_child(body_text);
+        // Scrollable Markdown-rendered conversation preview
+        let mut preview = render_markdown_dom(state.preview_text.as_str());
+        preview.set_css("flex-grow: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px;");
         main_pane.add_child(preview);
     }
 
@@ -650,6 +647,63 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     body.add_child(sidebar);
     body.add_child(main_pane);
     body
+}
+
+fn render_markdown_dom(text: &str) -> Dom {
+    let mut container = Dom::create_div();
+    let mut in_code = false;
+    let mut code_buf: Vec<&str> = Vec::new();
+    let flush_code = |container: &mut Dom, buf: &mut Vec<&str>| {
+        if buf.is_empty() {
+            return;
+        }
+        let mut box_div = Dom::create_div();
+        box_div.set_css(
+            "background-color: #121a14; border: 1px solid #263529; border-radius: 6px; \
+             padding: 8px 10px; margin: 4px 0;",
+        );
+        let mut pre = Dom::create_p_with_text(buf.join("\n").as_str());
+        pre.set_css(
+            "font-family: monospace; font-size: 11px; color: #cbe7cb; margin: 0; white-space: pre-wrap;",
+        );
+        box_div.add_child(pre);
+        container.add_child(box_div);
+        buf.clear();
+    };
+
+    for raw in text.lines() {
+        let trimmed = raw.trim_start();
+        if trimmed.starts_with("```") {
+            if in_code {
+                flush_code(&mut container, &mut code_buf);
+            }
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            code_buf.push(raw);
+            continue;
+        }
+        if let Some(heading) = trimmed.strip_prefix("#") {
+            let level_stripped = heading.trim_start_matches('#').trim_start();
+            let mut h = Dom::create_p_with_text(level_stripped);
+            h.set_css("font-size: 13px; font-weight: bold; color: #8de08b; margin: 8px 0 2px 0;");
+            container.add_child(h);
+        } else if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            let mut li = Dom::create_p_with_text(format!("• {item}").as_str());
+            li.set_css("font-size: 12px; color: #d6e6d8; margin: 0 0 2px 10px;");
+            container.add_child(li);
+        } else if !trimmed.is_empty() {
+            let mut p = Dom::create_p_with_text(raw);
+            p.set_css("font-size: 12px; color: #d6e6d8; margin: 0 0 4px 0;");
+            container.add_child(p);
+        }
+    }
+    flush_code(&mut container, &mut code_buf);
+    container
 }
 
 pub fn run_gui() {

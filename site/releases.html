@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Releases — Kraut Code</title>
+  <meta name="description" content="Release history, binary downloads, checksums, and changelog for Kraut Code." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span class="mascot-dot">∿(•◡•)∿</span>
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/releases.html" class="active">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <h1>Releases &amp; Downloads</h1>
+        <p class="tagline">Prebuilt single binaries for Linux, macOS, and Windows with SHA-256 checksums published via GitHub Actions.</p>
+        <div class="install-box">
+          <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="container">
+      <div class="release-list">
+        <article class="release-entry">
+          <h2>v0.1.2 (on <code>main</code> — next tag)</h2>
+          <p class="release-meta">CLI + Static Azul CPU GUI (fix verified) · Strict zero-unsafe / zero-panic lints</p>
+          <ul>
+            <li>Added <code>/search</code> &amp; agentic payments modal, x402 auto-signing (<code>purl</code> / <code>KRAUT_X402_SIGNER</code>), 6-decimal <code>Micros</code> spend-cap ledger, and local Chrome CDP WebSocket search.</li>
+            <li>Added <code>/archive</code> interactive TUI modal, <code>/rename</code>, <code>/fork</code>, <code>/branch</code>, <code>/export</code>, <code>/recap</code>, double-<code>Ctrl+C</code> draft-clear guard, and exit resume hints.</li>
+            <li>Added OS sandboxing (<code>sandbox-exec</code> Seatbelt / <code>bwrap --cap-drop ALL</code> + secret env scrubbing) and <code>/sandbox</code> inspector.</li>
+            <li>Added opt-in Kev-0.6B download modal for <code>--model auto</code>, <code>.jsonl</code> retro routing profile, and <code>check_prompt_injection_risk</code> on <code>WebFetch</code>.</li>
+            <li>Added <code>ppq:</code> and <code>routstr:</code> providers (32 total) and <code>kraut auth web3-login</code> for Venice Web3 key minting.</li>
+            <li>Added Markdown rendering in <code>/btw</code> and <code>kraut-gui</code>, drag-and-drop file path unescaping, and <code>kraut ui-render --script</code> SVG/TXT replay.</li>
+            <li>Fixed <code>kraut-gui</code> <code>RefAny</code> borrow conflict and added Azul ephemeral origin-checked <code>&lt;webview&gt;</code> popups.</li>
+          </ul>
+        </article>
+
+        <article class="release-entry">
+          <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.1" style="color:inherit;text-decoration:none;">v0.1.1</a></h2>
+          <p class="release-meta">Published · 5 CLI binaries (aarch64/x86_64 macOS, aarch64/x86_64 Linux, x86_64 Windows)</p>
+          <ul>
+            <li>Added <code>opencode:</code>, <code>github:</code> (GitHub Models), and <code>nvidia:</code> providers (30 total).</li>
+            <li>Fixed <code>/</code> command palette resizing and narrow-terminal clipping.</li>
+            <li>Added monthly spend tracking and <code>kraut usage --retro</code> deterministic cost analysis.</li>
+            <li>Added Smart API Key Vault (<code>/keys</code>, <code>kraut auth scan|import|prune</code>) and native terminal text selection.</li>
+            <li>Added orange spaghetti mascot and auto-opened API error recovery modal.</li>
+          </ul>
+        </article>
+
+        <article class="release-entry">
+          <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.0" style="color:inherit;text-decoration:none;">v0.1.0</a></h2>
+          <p class="release-meta">Initial public release · 5 CLI binaries + SHA-256 checksums</p>
+          <ul>
+            <li>Initial Claude Code 2.1.358 CLI parity, ratatui TUI, MCP runtime (<code>rmcp</code>), plugins, worktrees, and session archiving.</li>
+          </ul>
+        </article>
+      </div>
+
+      <h2>Build Targets</h2>
+      <table>
+        <thead>
+          <tr><th>Target</th><th>Artifact</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>macOS (Apple Silicon)</td><td><code>kraut-aarch64-apple-darwin.tar.gz</code></td></tr>
+          <tr><td>macOS (Intel)</td><td><code>kraut-x86_64-apple-darwin.tar.gz</code></td></tr>
+          <tr><td>Linux (x86_64)</td><td><code>kraut-x86_64-unknown-linux-gnu.tar.gz</code></td></tr>
+          <tr><td>Linux (ARM64)</td><td><code>kraut-aarch64-unknown-linux-gnu.tar.gz</code></td></tr>
+          <tr><td>Windows (x86_64)</td><td><code>kraut-x86_64-pc-windows-msvc.zip</code></td></tr>
+        </tbody>
+      </table>
+      <p style="margin: 14px 0 48px; color: var(--muted); font-size: 0.86rem;">
+        Browse all tagged artifacts and checksums on <a href="https://github.com/fschutt/kraut-code/releases" style="color: var(--accent);">GitHub Releases</a>.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/">Overview</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

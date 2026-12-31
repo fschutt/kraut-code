@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Features — Kraut Code</title>
+  <meta name="description" content="Detailed screens, providers, sandboxing, x402 Brave Search, Kev-0.6B opt-in routing, and session management in Kraut Code." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span class="mascot-dot">∿(•◡•)∿</span>
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html" class="active">Features</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <h1>Features &amp; Screens</h1>
+        <p class="tagline">Every major capability built into the single <code>kraut</code> binary, with screenshots generated from reproducible JSON UI scripts.</p>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>Search &amp; Agentic Payments (<code>/search</code>)</h2>
+            <p>Brave Search API is the default (key in OS keyring or <code>BRAVE_API_KEY</code>). Without a key, Kraut supports <strong>Brave x402</strong> (\$0.005/query USDC on Base, auto-signed via <code>purl</code> or <code>KRAUT_X402_SIGNER</code>), direct <strong>Chrome CDP WebSocket</strong> browsing on <code>127.0.0.1:9222</code>, or DuckDuckGo HTML fallback.</p>
+            <p>A 6-decimal integer <code>Micros</code> spend-cap ledger (default \$5/month, \$0.05/query) holds and settles every paid query so runaway loops cannot drain a wallet.</p>
+            <pre class="snippet">kraut auth x402-budget --monthly-usd 5 --max-query-usd 0.05</pre>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and agentic payments modal" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section alt">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>Session Archive &amp; Base64 Dedup (<code>/archive</code>)</h2>
+            <p>Scans Claude Code, Antigravity, Gemini CLI, Codex, and OpenCode sessions in one view sorted by disk usage with percentage share.</p>
+            <p>Inline base64 PNG/JPEG/WebP blocks inside <code>.jsonl</code> logs are extracted into deduplicated <code>media/&lt;hash&gt;</code> entries inside a portable <code>.zip</code> — or backed up to a private GitHub/GitLab repo inside <code>kraut gui</code>.</p>
+            <pre class="snippet">kraut archive --list --min-size 10</pre>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive modal" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>Opt-In Kev-0.6B &amp; <code>.jsonl</code> Retro Routing</h2>
+            <p>When you run <code>--model auto</code>, Kraut asks once whether to download <strong>Kev-0.6B</strong> (383 MB <code>q4</code>, Apache-2.0, pinned SHA-256) in the background. Decline once and it never prompts again.</p>
+            <p>Running <code>kraut usage --retro</code> learns keyword routing weights from your past <code>.jsonl</code> sessions while keeping a strict security/review safety floor on strong models.</p>
+            <pre class="snippet">kraut --model auto
+kraut usage --retro</pre>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/kev-optin.svg" alt="Kraut Code Kev-0.6B opt-in modal" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section alt">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>Side Questions (<code>/btw</code>)</h2>
+            <p>Ask quick side questions without adding noise to your active transcript or invalidating prompt caches. Answers stream with Markdown formatting and remain visible until dismissed.</p>
+            <pre class="snippet">/btw Does Seatbelt block reading ~/.ssh?</pre>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/btw-overlay.svg" alt="Kraut Code /btw side question overlay" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>OS Sandboxing &amp; Smart Key Vault (<code>/sandbox</code> · <code>/keys</code>)</h2>
+            <p>Shell commands run inside macOS Seatbelt (<code>sandbox-exec</code>) or Linux Bubblewrap (<code>bwrap --cap-drop ALL --unshare-pid</code>). Secret folders (<code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.gnupg</code>, <code>~/.kraut/key-index.json</code>) are hidden and all 32 provider secret env vars are scrubbed.</p>
+            <p>Keys are detected by prefix, stored in the OS keyring, checked for stale/mismatched copies, or minted directly from a Base wallet via Venice Web3.</p>
+            <pre class="snippet">kraut auth scan
+kraut auth web3-login --provider venice --address 0xYourWallet</pre>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /sandbox and /keys inspector modal" loading="lazy" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="providers" class="table-section">
+      <div class="container">
+        <h2>32 Built-In Providers</h2>
+        <table>
+          <thead>
+            <tr><th>Category</th><th>Prefixes</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Frontier</td>
+              <td><code>anthropic:</code> <code>openai:</code> <code>gemini:</code> <code>xai:</code> <code>deepseek:</code> <code>mistral:</code> <code>groq:</code> <code>together:</code> <code>fireworks:</code></td>
+              <td>Prompt caching (incl. 1h TTL), extended thinking, fallback models</td>
+            </tr>
+            <tr>
+              <td>Free &amp; Aggregators</td>
+              <td><code>opencode:</code> <code>openrouter:</code> <code>github:</code> <code>nvidia:</code></td>
+              <td>Free routes, GitHub token prototyping, OpenCode Zen</td>
+            </tr>
+            <tr>
+              <td>Private / EU / ZDR / TEE</td>
+              <td><code>hetzner:</code> <code>scaleway:</code> <code>nebius:</code> <code>chutes:</code> <code>tinfoil:</code> <code>phala:</code> <code>zai:</code> <code>featherless:</code> <code>arcee:</code></td>
+              <td>EU hosting, TEE enclaves, fail-closed ZDR, GLM tag parsers</td>
+            </tr>
+            <tr>
+              <td>Crypto &amp; No-KYC</td>
+              <td><code>venice:</code> <code>nanogpt:</code> <code>ppq:</code> <code>routstr:</code></td>
+              <td>Venice VVV/DIEM Web3 key minting, Lightning/XMR/BTC, Cashu eCash</td>
+            </tr>
+            <tr>
+              <td>Local &amp; Cloud</td>
+              <td><code>ollama:</code> <code>lmstudio:</code> <code>hf:</code> <code>bedrock:</code> <code>vertex:</code> <code>azure:</code></td>
+              <td>Direct local model filepaths, optional HF/Unsloth engine installer</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="faq-section">
+      <div class="container">
+        <h2>FAQ</h2>
+        <div class="faq-list">
+          <div class="faq-item active">
+            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Does dragging and dropping files work in the terminal?</button></h3>
+            <div class="faq-answer">Yes. Terminal bracketed paste normalizes <code>file://</code> URIs, quoted paths, and backslash-escaped spaces into clean <code>@/path/to/file </code> references in your prompt.</div>
+          </div>
+          <div class="faq-item active">
+            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">How are screenshots reproduced?</button></h3>
+            <div class="faq-answer">Via JSON UI scripts inspired by Azul’s E2E fixtures: <code>kraut ui-render --script docs/ui-scripts/kev-optin.json</code> mounts state, opens modals, replays keys, and emits deterministic TXT/SVG output.</div>
+          </div>
+          <div class="faq-item active">
+            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Does it keep my Claude Code settings and sessions?</button></h3>
+            <div class="faq-answer">Yes. <code>~/.claude/settings.json</code>, <code>.mcp.json</code>, <code>~/.omp/agent/mcp.json</code>, hooks, and JSONL sessions load directly. Titles from <code>/rename</code> live in sidecar <code>.meta.json</code> files so your JSONL stays compatible.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/">Overview</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kraut Code — Fast, Private, Multi-Provider Claude Code CLI in Rust</title>
-  <meta name="description" content="Single-binary Claude Code CLI clone in Rust with 32 built-in providers, OS sandboxing (Seatbelt/Bubblewrap), opt-in Kev-0.6B decision model, x402 Brave Search, Smart API Key Vault, and static Azul CPU GUI." />
+  <title>Kraut Code — Claude Code CLI in Rust</title>
+  <meta name="description" content="A single-binary coding agent in Rust compatible with Claude Code settings, hooks, MCP configs, and JSONL sessions — with 32 providers, OS sandboxing, x402 search, and session archiving." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -16,11 +16,9 @@
         <span>Kraut Code</span>
       </a>
       <nav>
-        <a href="#features">Features</a>
-        <a href="#showcase">Screens</a>
-        <a href="#providers">Providers</a>
-        <a href="#faq">FAQ</a>
-        <a href="https://github.com/fschutt/kraut-code/releases">Releases</a>
+        <a href="/" class="active">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/releases.html">Releases</a>
         <a href="https://github.com/fschutt/kraut-code">GitHub</a>
       </nav>
     </div>
@@ -30,207 +28,66 @@
     <section class="ui-hero">
       <div class="container">
         <div class="hero-content">
-          <div class="badge">Rust · ratatui · Static Azul GUI · #![forbid(unsafe_code)]</div>
-          <h1>Coding agents, rebuilt as one sharp Rust binary.</h1>
+          <h1>One Rust binary for every coding model.</h1>
           <p class="tagline">
-            <strong>Kraut Code</strong> carries over your <code>~/.claude/settings.json</code>, hooks,
-            <code>CLAUDE.md</code>, MCP servers, OMP/Pi skills, and JSONL sessions — then adds
-            32 providers, OS sandboxing, x402 agentic payments, and local disk archiving.
+            <strong>Kraut Code</strong> reads your existing <code>~/.claude/settings.json</code>,
+            hooks, <code>CLAUDE.md</code>, MCP configs, OMP/Pi skills, and JSONL sessions.
+            Run Anthropic, OpenRouter, ZDR European hosts, crypto-funded keys, or local models
+            without switching tools.
           </p>
           <div class="install-box">
             <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
             <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
           </div>
+          <div class="hero-links">
+            <a href="/features.html">Explore all features &amp; screens →</a>
+            <a href="/releases.html">Downloads &amp; changelog →</a>
+          </div>
         </div>
-        <aside class="release-card">
-          <h3>Engineering Snapshot</h3>
-          <ul class="stat-list">
-            <li><span>Built-in providers</span><strong>32 (incl. ZDR &amp; Crypto)</strong></li>
-            <li><span>Slash commands</span><strong>109 visible · 117 total</strong></li>
-            <li><span>Non-test panics / unsafe</span><strong>0 (clippy-enforced)</strong></li>
-            <li><span>Prompt overhead vs Claude</span><strong>~16× smaller</strong></li>
-            <li><span>GUI renderer</span><strong>Static Azul (CPU)</strong></li>
-            <li><span>Session format</span><strong>Claude JSONL + .meta.json</strong></li>
-          </ul>
-        </aside>
+        <div class="native-shot">
+          <img class="shot-frame" src="/screenshots/haiku-code-review.svg" alt="Live Kraut Code terminal session reviewing Cargo.toml and sandbox.rs with Anthropic Haiku 4.5" />
+          <p class="shot-caption">Real <code>kraut -p</code> Haiku 4.5 review of this repo (11 s, 1,175 input tokens)</p>
+        </div>
       </div>
     </section>
 
-    <section class="hero-shot-wrap">
+    <section class="features-section">
       <div class="container">
-        <img class="shot-frame" src="/screenshots/haiku-code-review.svg" alt="Live Kraut Code session running Anthropic Haiku 4.5 code review on kraut-code" />
-        <p class="hero-shot-caption">Actual output from running <code>kraut -p</code> with Haiku 4.5 reviewing this repository’s own <code>Cargo.toml</code> and <code>sandbox.rs</code> (~11 s, 1,175 input tokens).</p>
-      </div>
-    </section>
-
-    <section id="features" class="features-section">
-      <div class="container">
-        <h2>Everything you expect from Claude Code — plus what you actually wished for.</h2>
+        <h2>Built for speed, privacy, and everyday terminal use.</h2>
         <div class="features-grid">
           <article class="feature-card">
-            <h3>Native Text Selection &amp; Spaghetti Mascot</h3>
-            <p>Flicker-free <code>ratatui</code> TUI with mouse capture disabled so drag-selecting and copying terminal output works naturally, bracketed paste, unified diffs, and <code>--ax-screen-reader</code>.</p>
+            <h3>Native Markdown &amp; Selection</h3>
+            <p>Rendered headings, lists, and fenced code blocks in both terminal and GUI. Mouse capture stays off so dragging text and pasting files works naturally.</p>
           </article>
           <article class="feature-card">
-            <h3>Drop-in Claude + OMP/Pi Compatibility</h3>
-            <p>Reads <code>~/.claude/settings.json</code>, <code>.mcp.json</code>, <code>~/.omp/agent/mcp.json</code>, OMP/Pi <code>SKILL.md</code> skills, hooks, plugins (<code>--plugin-url</code> zip), and JSONL sessions.</p>
+            <h3>32 Providers &amp; OS Keyring</h3>
+            <p>Frontier, free (<code>opencode:</code>, <code>github:</code>, <code>openrouter:</code>), EU/ZDR/TEE hosts, and crypto-funded keys (<code>venice:</code>, <code>ppq:</code>, <code>nanogpt:</code>, <code>routstr:</code>) stored in the OS keyring.</p>
           </article>
           <article class="feature-card">
-            <h3>Full Claude-Parity Toolset</h3>
-            <p><code>Read</code>, <code>Write</code>, <code>Edit</code>, atomic <code>MultiEdit</code>, <code>LS</code>, <code>Bash</code>, <code>Glob</code>, <code>Grep</code>, <code>TodoWrite/Read</code>, <code>NotebookEdit</code>, <code>Task</code>, <code>AskUserQuestion</code>, <code>WebSearch</code>, and <code>WebFetch</code>.</p>
+            <h3>Sandboxed by Default</h3>
+            <p>Runs shell commands under macOS Seatbelt or Linux Bubblewrap (<code>--cap-drop ALL</code>), hides secret folders, and scrubs provider API env vars.</p>
           </article>
           <article class="feature-card">
-            <h3>Session Continuity &amp; Safety</h3>
-            <p>Double-<code>Ctrl+C</code> draft-clear guard, exact <code>Resume this session with:</code> command on exit, <code>/rename</code>, <code>/fork</code>, <code>/branch</code>, <code>/export</code> (Markdown), and <code>/recap</code>.</p>
-          </article>
-          <article class="feature-card">
-            <h3>Zero Unsafety, Zero Non-Test Panics</h3>
-            <p>All 4 crates enforce <code>#![forbid(unsafe_code)]</code> and deny <code>unwrap_used</code>, <code>expect_used</code>, <code>panic</code>, <code>todo</code>, <code>unimplemented</code>, and <code>unreachable</code> across Linux, macOS, and Windows CI.</p>
-          </article>
-          <article class="feature-card">
-            <h3>Deterministic UI Script Replay</h3>
-            <p>Mount any state, open any modal, simulate keystrokes, and emit crisp SVG/TXT snapshots via <code>kraut ui-render --script docs/ui-scripts/search-payments.json</code> — inspired by Azul’s E2E fixtures.</p>
+            <h3>Session Control &amp; Archiving</h3>
+            <p>Exit prints the exact <code>--resume</code> command. Rename, fork, export to Markdown, or archive bloated base64-heavy chats into deduplicated <code>.zip</code> backups.</p>
           </article>
         </div>
       </div>
     </section>
 
-    <div id="showcase">
-      <section class="feature-section alt">
-        <div class="container">
-          <div class="ui-example-grid">
-            <div class="feature-intro">
-              <h2>Search &amp; Agentic Payments (<code>/search</code>)</h2>
-              <p>Default search uses Brave Search API (from OS keyring or <code>BRAVE_API_KEY</code>). When no key is configured, Kraut supports <strong>Brave x402</strong> (\$0.005/query USDC on Base, auto-signed via <code>purl</code> / <code>KRAUT_X402_SIGNER</code>), direct <strong>Chrome CDP WebSocket</strong> browsing on <code>127.0.0.1:9222</code>, or keyless DuckDuckGo HTML fallback.</p>
-              <p>A 6-decimal integer <strong><code>Micros</code> spend-cap ledger</strong> (default \$5/month, \$0.05/query) holds and settles every payment so an agent loop can never drain your wallet.</p>
-              <pre class="snippet">kraut auth x402-budget --monthly-usd 5 --max-query-usd 0.05</pre>
-            </div>
-            <div>
-              <img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and agentic payments modal" loading="lazy" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="feature-section">
-        <div class="container">
-          <div class="ui-example-grid">
-            <div class="feature-intro">
-              <h2>Archive Chats &amp; Deduplicate Base64 Images (<code>/archive</code>)</h2>
-              <p>AI coding transcripts bloat to hundreds of megabytes fast — mostly from repeated inline base64 screenshots. Kraut scans Claude Code, Antigravity, Gemini CLI, Codex, and OpenCode sessions in one view with disk size and percentage share.</p>
-              <p>Check the chats you want, press <code>Enter</code>, and Kraut extracts unique PNG/JPEG/WebP images into <code>media/&lt;hash&gt;</code> inside a portable <code>.zip</code> — or backs up directly to a private GitHub/GitLab repo via <code>kraut gui</code>.</p>
-              <pre class="snippet">kraut archive --list --min-size 10</pre>
-            </div>
-            <div>
-              <img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive disk usage and zip modal" loading="lazy" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="feature-section alt">
-        <div class="container">
-          <div class="ui-example-grid">
-            <div class="feature-intro">
-              <h2>Opt-In Kev-0.6B Decision Model &amp; <code>.jsonl</code> Routing</h2>
-              <p>Start with <code>--model auto</code> and Kraut asks once whether to download <strong>Kev-0.6B</strong> (383 MB <code>q4</code>, Apache-2.0, pinned SHA-256) in the background. Decline once and it never nags again.</p>
-              <p>Running <code>kraut usage --retro</code> distills a local routing profile from your past <code>.jsonl</code> sessions — while our deterministic security floor guarantees audits, auth, and code reviews always keep the strongest model.</p>
-              <pre class="snippet">kraut --model auto
-kraut usage --retro</pre>
-            </div>
-            <div>
-              <img class="shot-frame" src="/screenshots/kev-optin.svg" alt="Kraut Code Kev-0.6B opt-in download modal" loading="lazy" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="feature-section">
-        <div class="container">
-          <div class="ui-example-grid">
-            <div class="feature-intro">
-              <h2>Side Questions Without History Pollution (<code>/btw</code>)</h2>
-              <p>Ask a quick clarifying question mid-turn without cluttering your main transcript or breaking prompt caches. Streams live into a compact overlay and keeps your answer visible until you press <code>Esc</code>.</p>
-              <pre class="snippet">/btw Does Seatbelt block reading ~/.ssh?</pre>
-            </div>
-            <div>
-              <img class="shot-frame" src="/screenshots/btw-overlay.svg" alt="Kraut Code /btw side question overlay" loading="lazy" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="feature-section alt">
-        <div class="container">
-          <div class="ui-example-grid">
-            <div class="feature-intro">
-              <h2>OS Sandboxing &amp; Smart API Key Vault (<code>/sandbox</code> · <code>/keys</code>)</h2>
-              <p>Shell commands run inside <strong>macOS Seatbelt</strong> (<code>sandbox-exec</code>) or <strong>Linux Bubblewrap</strong> (<code>bwrap --cap-drop ALL --unshare-pid</code>) with writes confined to your working directory and <code>~/.ssh</code>, <code>~/.aws</code>, <code>~/.gnupg</code>, and <code>~/.kraut/key-index.json</code> hidden. All 32 provider secret env vars are scrubbed from child processes.</p>
-              <p>API keys live in the OS keyring — auto-detected by prefix (<code>sk-ant-</code>, <code>sk-or-</code>, <code>AIza</code>, <code>gsk_</code>, <code>oc_sk_</code>, <code>nvapi-</code>), flagged when plaintext copies linger on disk, or minted directly from a Base wallet via Venice Web3.</p>
-              <pre class="snippet">kraut auth scan
-kraut auth web3-login --provider venice --address 0xYourWallet</pre>
-            </div>
-            <div>
-              <img class="shot-frame" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /sandbox and /keys inspector modal" loading="lazy" />
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <section id="providers" class="table-section">
+    <section class="feature-section alt">
       <div class="container">
-        <h2>32 Built-In Providers — Frontier, Free, Private &amp; Crypto</h2>
-        <table>
-          <thead>
-            <tr><th>Category</th><th>Providers</th><th>Highlights</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Frontier</td>
-              <td><code>anthropic:</code> <code>openai:</code> <code>gemini:</code> <code>xai:</code> <code>deepseek:</code> <code>mistral:</code> <code>groq:</code> <code>together:</code> <code>fireworks:</code></td>
-              <td>Native prompt caching (incl. 1h TTL), thinking effort, auto-fallback</td>
-            </tr>
-            <tr>
-              <td>Free &amp; Aggregators</td>
-              <td><code>opencode:</code> <code>openrouter:</code> <code>github:</code> <code>nvidia:</code></td>
-              <td><code>:free</code> routes, GitHub Models token, OpenCode Zen subscription</td>
-            </tr>
-            <tr>
-              <td>Private / EU / ZDR / TEE</td>
-              <td><code>hetzner:</code> <code>scaleway:</code> <code>nebius:</code> <code>chutes:</code> <code>tinfoil:</code> <code>phala:</code> <code>zai:</code> <code>featherless:</code> <code>arcee:</code></td>
-              <td>EU hosting, TEE enclaves, fail-closed ZDR, GLM 4.7/5.3 tag parsers</td>
-            </tr>
-            <tr>
-              <td>Crypto &amp; No-KYC</td>
-              <td><code>venice:</code> <code>nanogpt:</code> <code>ppq:</code> <code>routstr:</code></td>
-              <td>Venice VVV/DIEM Web3 key minting, Lightning/XMR/BTC, Cashu eCash</td>
-            </tr>
-            <tr>
-              <td>Local &amp; Cloud</td>
-              <td><code>ollama:</code> <code>lmstudio:</code> <code>hf:</code> <code>bedrock:</code> <code>vertex:</code> <code>azure:</code></td>
-              <td>Direct local model filepaths, built-in HF/Unsloth engine auto-install</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="faq" class="faq-section">
-      <div class="container">
-        <h2>Frequently Asked Questions</h2>
-        <div class="faq-list">
-          <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Does it keep my existing Claude Code config and history?</button></h3>
-            <div class="faq-answer">Yes. Kraut merges <code>~/.claude/settings.json</code>, project <code>.claude/settings.json</code>, <code>.mcp.json</code>, and <code>CLAUDE.md</code>, and persists sessions in <code>~/.claude/projects/</code> with sidecar <code>.meta.json</code> titles so your <code>.jsonl</code> files stay compatible.</div>
+        <div class="ui-example-grid">
+          <div class="feature-intro">
+            <h2>Drop-in workflow, smaller footprint.</h2>
+            <p>Keep your existing configuration, permission modes, and session history under <code>~/.claude/</code>. Launch headless in CI with <code>-p</code> and <code>--output-format stream-json</code>, or open the static Azul desktop session hub with <code>kraut gui</code>.</p>
+            <p>Every crate enforces <code>#![forbid(unsafe_code)]</code> and denies non-test <code>unwrap</code>, <code>expect</code>, <code>panic</code>, and <code>unreachable!</code>.</p>
+            <pre class="snippet">kraut --model haiku --effort low
+kraut --model auto
+kraut archive --list --min-size 10</pre>
           </div>
-          <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Is the local Kev-0.6B model downloaded automatically?</button></h3>
-            <div class="faq-answer">No — it is strictly opt-in. Only when you run <code>--model auto</code> does Kraut ask once if you want to download Kev-0.6B in the background (with pinned SHA-256 hashes). Heuristic rules and your <code>.jsonl</code> retro profile always work offline with zero downloads.</div>
-          </div>
-          <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Can I open crypto top-ups or web search inside the GUI?</button></h3>
-            <div class="faq-answer">Yes. <code>kraut gui</code> links Azul statically in pure CPU mode and includes an ephemeral, origin-checked <code>&lt;webview&gt;</code> popup (<code>ppq.ai</code>, <code>nano-gpt.com</code>, <code>venice.ai</code>, <code>search.brave.com</code>, <code>duckduckgo.com</code>) that blocks off-origin navigation.</div>
+          <div>
+            <img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive modal" loading="lazy" />
           </div>
         </div>
       </div>
@@ -239,11 +96,11 @@ kraut auth web3-login --provider venice --address 0xYourWallet</pre>
 
   <footer>
     <div class="container">
-      <span>Kraut Code · MIT License · Set in Calmet UI (MIT / SIL OFL 1.1)</span>
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
       <span>
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
         <a href="https://github.com/fschutt/kraut-code">GitHub</a> ·
-        <a href="https://github.com/fschutt/kraut-code/releases">Releases</a> ·
-        <a href="/install.sh">install.sh</a> ·
         <a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a>
       </span>
     </div>

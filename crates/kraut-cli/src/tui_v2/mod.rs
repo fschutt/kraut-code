@@ -174,7 +174,50 @@ pub(crate) fn handle_paste_event(state: &mut TuiState, text: &str) {
         return;
     }
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    if let Some(dropped) = normalize_dropped_path(&normalized) {
+        let formatted = format!("@{dropped} ");
+        for ch in formatted.chars() {
+            state.insert_char(ch);
+        }
+        return;
+    }
     for ch in normalized.chars() {
         state.insert_char(ch);
     }
+}
+
+/// Parse a terminal drag-and-drop paste payload into a clean existing filesystem path.
+/// Handles `file://` URIs, surrounding single/double quotes, and backslash-escaped spaces.
+pub(crate) fn normalize_dropped_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return None;
+    }
+    let unquoted = if trimmed.len() >= 2
+        && ((trimmed.starts_with('\'') && trimmed.ends_with('\''))
+            || (trimmed.starts_with('"') && trimmed.ends_with('"')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    };
+    let candidate = if let Some(rest) = unquoted.strip_prefix("file://") {
+        rest.replace("%20", " ")
+    } else {
+        // Unescape shell-escaped spaces/specials emitted by macOS Terminal / iTerm2 / GNOME Terminal.
+        let mut buf = String::with_capacity(unquoted.len());
+        let mut chars = unquoted.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\'
+                && let Some(next) = chars.next()
+            {
+                buf.push(next);
+            } else {
+                buf.push(c);
+            }
+        }
+        buf
+    };
+    let p = std::path::Path::new(&candidate);
+    (p.is_absolute() && p.exists()).then_some(candidate)
 }
