@@ -1901,34 +1901,100 @@ td { color: var(--muted); }
   margin: 0;
 }
 .cta-band-actions .btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 18px;
+  position: relative;
+  display: inline-block;
+  padding: 7px 22px;
+  font-family: var(--font-caps);
+  font-size: 19px;
+  font-weight: 700;
+  font-variant: all-small-caps;
+  line-height: 1.25;
   border-radius: var(--fl-r);
-  font-family: var(--font-ui);
-  font-size: 0.94rem;
-  font-weight: 600;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
   text-decoration: none;
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform var(--fl-dur, 0.16s) var(--fl-ease-out, ease-out),
+              filter var(--fl-dur-slow, 0.34s) var(--fl-ease, ease),
+              background var(--fl-dur-slow, 0.34s) var(--fl-ease, ease),
+              border-color var(--fl-dur-slow, 0.34s) ease,
+              box-shadow var(--fl-dur-slow, 0.34s) ease;
 }
 .cta-band-actions .btn-primary {
-  color: #fff;
-  background: linear-gradient(180deg, #3f7c58 0%, #26543a 100%);
-  border: 1px solid var(--fl-gold-b);
-  box-shadow: var(--fl-shadow-1);
+  color: var(--fl-on-acc);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(175deg, #27583b 0%, #3d7d57 96%) padding-box,
+    var(--fl-rolled) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3),
+              inset 0 -2px 4px rgba(0, 0, 0, 0.3),
+              var(--fl-shadow-1);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+}
+.cta-band-actions .btn-primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(115deg,
+    rgba(255, 248, 215, 0) 4%,
+    rgba(255, 248, 215, 0.34) 14%,
+    rgba(255, 248, 215, 0.10) 23%,
+    rgba(255, 248, 215, 0) 34%);
+  filter: blur(1px);
+  opacity: 0.6;
+  transition: opacity var(--fl-dur-slow, 0.34s) ease-out;
+}
+.cta-band-actions .btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.85;
+  background:
+    radial-gradient(ellipse 58% 150% at 2% -20%,
+      rgba(255, 253, 238, 0.32) 0%, rgba(255, 253, 238, 0) 68%),
+    linear-gradient(180deg, rgba(12, 10, 4, 0.34) 0%, rgba(12, 10, 4, 0) 32%),
+    linear-gradient(90deg, rgba(12, 10, 4, 0.22) 0%, rgba(12, 10, 4, 0) 15%),
+    radial-gradient(ellipse 72% 155% at 106% 126%,
+      rgba(12, 10, 4, 0.40) 0%, rgba(12, 10, 4, 0) 66%);
+  transition: opacity var(--fl-dur-slow, 0.34s) ease-in-out;
 }
 .cta-band-actions .btn-primary:hover {
-  transform: translateY(-1px);
-  background: linear-gradient(180deg, #4a8f66 0%, #2d6244 100%);
+  color: var(--fl-on-acc);
+  filter: brightness(1.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3),
+              inset 0 -2px 4px rgba(0, 0, 0, 0.3),
+              var(--fl-shadow-2, var(--fl-shadow-1));
+}
+.cta-band-actions .btn-primary:hover::before,
+.cta-band-actions .btn-primary:hover::after {
+  opacity: 1;
+}
+.cta-band-actions .btn-primary:active {
+  filter: brightness(0.94);
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
 }
 .cta-band-actions .btn-secondary {
-  color: var(--band-ink);
-  background: rgba(11, 16, 12, 0.45);
-  border: 1px solid rgba(232, 222, 198, 0.3);
+  color: var(--fl-ink);
+  background: linear-gradient(var(--fl-rT), var(--fl-rB));
+  border: 1px solid var(--fl-bd2);
+  box-shadow: var(--fl-lip), var(--fl-shadow-1);
 }
 .cta-band-actions .btn-secondary:hover {
-  border-color: var(--fl-gold-b);
-  background: rgba(11, 16, 12, 0.65);
+  background: linear-gradient(var(--fl-hT), var(--fl-hB));
+  border-color: var(--fl-bd3);
+  color: var(--fl-ink);
+}
+.cta-band-actions .btn-secondary:active {
+  background: linear-gradient(var(--fl-pT), var(--fl-pB));
+  box-shadow: inset 0 1px 3px rgba(48, 45, 38, 0.18);
+  transform: translateY(1px);
 }
 @media (max-width: 600px) {
   .cta-band { padding: 44px 0 48px; }
