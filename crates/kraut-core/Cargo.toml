@@ -10,8 +10,10 @@ homepage.workspace = true
 [dependencies]
 anyhow.workspace = true
 azlin-appkit.workspace = true
+azlin-cloud-kit.workspace = true
 azlin-crypto.workspace = true
 azlin-review-link.workspace = true
+azlin-storage.workspace = true
 base64.workspace = true
 chrono.workspace = true
 dirs.workspace = true

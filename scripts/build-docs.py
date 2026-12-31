@@ -322,7 +322,10 @@ Check for updates locally with `/upgrade` or `kraut update --check`.
 Kraut Code recognizes the `bedrock:` (`amazon-bedrock`, `aws-bedrock`) provider prefix and `AWS_BEARER_TOKEN_BEDROCK` / `AWS_ACCESS_KEY_ID` metadata.
 
 ## Current Support
-Today, `crates/kraut-core/src/providers/registry.rs` routes `bedrock:` through `OpenAiCompatProvider` when you configure an OpenAI-compatible proxy `base_url` (e.g. LiteLLM or AWS Bedrock Gateway) in `~/.kraut/providers.json`. Native AWS SigV4 request signing is not yet compiled in.
+Kraut Code ships a **native Amazon Bedrock Runtime Converse provider** (`crates/kraut-core/src/providers/bedrock.rs`) supporting:
+1. **Bearer token**: `AWS_BEARER_TOKEN_BEDROCK`
+2. **Native AWS SigV4** (directly reusing `azlin-storage::sigv4::sign`, zero duplicated crypto): `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional `AWS_SESSION_TOKEN`, region via `AWS_REGION` / `AWS_DEFAULT_REGION`, default `us-east-1`).
+3. **Custom OpenAI-compatible proxy**: set `baseUrl` in `~/.kraut/providers.json` if routing through LiteLLM or an internal gateway.
 
 ```json
 {
@@ -383,14 +386,16 @@ Kraut Code is designed for self-hosted and local-first setups, reusing crates fr
 - **QR codes**: `azlin-appkit::qr::QrCode` in CLI, TUI, and desktop GUI.
 - **Voice dictation**: `azul::speech::Speech` push-to-talk in `kraut gui`.
 - **Site / app shipping (`kraut ship`)**: delegates directly to `azproxy deploy <folder> --site <host> --network <net>` (so secret scanning via `azlin-keyfind`, `.sdt` signing, and SSH rollout stay inside `azproxy`).
+- **Azlin Drive encrypted archive backup (`kraut archive --azlin`)**: reuses `azlin-cloud-kit` (`AzlinSession`) and `azlin-storage::sigv4` directly to upload session `.zip` archives to S3-compatible Azlin Drives (`AZLIN_S3_ENDPOINT` or `~/.azlin/config.json` `endpoints.s3`, `AZLIN_S3_BUCKET`, keyring account `azlin-drive-session`).
+- **Native AWS SigV4 for Bedrock**: reuses `azlin-storage::sigv4::sign` directly (`crates/kraut-core/src/providers/bedrock.rs`).
 
 ```sh
 kraut ship ./dist --site app.example.org --network prod
 kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
+kraut archive --azlin --azlin-bucket my-drive-bucket
 ```
 
 ## Ready for Next Integrations (`../azul/libs/`)
-- `azlin-cloud-kit`: encrypted S3-backed session archive backups with OS-keyring refresh (no GitHub required).
 - `azlin-sync-node`: compare-and-swap append logs for multi-device session sync.
 - `azlin-azrun` / `azlin-azci`: self-hosted WASIX app hosting and CI runner workflows.
 """,

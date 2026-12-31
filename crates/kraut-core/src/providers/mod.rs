@@ -1,4 +1,5 @@
 pub mod anthropic;
+pub mod bedrock;
 pub mod gemini;
 pub mod openai_compat;
 pub mod registry;
@@ -10,6 +11,7 @@ use thiserror::Error;
 
 pub use crate::modes::ThinkingMode;
 pub use anthropic::AnthropicProvider;
+pub use bedrock::{BedrockAuth, BedrockProvider, resolve_bedrock_region};
 pub use gemini::GeminiProvider;
 pub use openai_compat::OpenAiCompatProvider;
 pub use registry::{ProviderInfo, ProviderRegistry};
@@ -92,6 +94,7 @@ pub enum ProviderError {
 #[derive(Clone)]
 pub enum AnyProvider {
     Anthropic(AnthropicProvider),
+    Bedrock(BedrockProvider),
     OpenAiCompat(OpenAiCompatProvider),
     Gemini(GeminiProvider),
 }
@@ -100,6 +103,7 @@ impl AnyProvider {
     pub fn provider_id(&self) -> &str {
         match self {
             Self::Anthropic(p) => p.provider_id(),
+            Self::Bedrock(p) => p.provider_id(),
             Self::OpenAiCompat(p) => p.provider_id(),
             Self::Gemini(p) => p.provider_id(),
         }
@@ -115,6 +119,7 @@ impl AnyProvider {
     {
         match self {
             Self::Anthropic(p) => p.stream_message(req, on_delta).await,
+            Self::Bedrock(p) => p.stream_message(req, on_delta).await,
             Self::OpenAiCompat(p) => p.stream_message(req, on_delta).await,
             Self::Gemini(p) => p.stream_message(req, on_delta).await,
         }

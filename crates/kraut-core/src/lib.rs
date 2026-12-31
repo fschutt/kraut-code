@@ -14,6 +14,7 @@
 pub mod agent;
 pub mod anthropic;
 pub mod auto_router;
+pub mod azlin_backup;
 pub mod bg;
 pub mod cactus;
 pub mod checkpoint;
@@ -55,6 +56,10 @@ pub use auto_router::{
     AutoRouteDecision, MODEL_RANKINGS, ModelRanking, TaskComplexity, build_accessible_pool,
     classify_task, detect_ollama_installed_models, format_rankings_table, is_auto_all,
     is_local_spec, parse_auto_pool, rank_model, select_from_pool,
+};
+pub use azlin_backup::{
+    AzlinBackupStatus, KEYRING_AZLIN_SESSION, azlin_backup_status, load_azlin_session,
+    resolve_azlin_bucket, resolve_azlin_s3_endpoint, upload_archive_to_azlin_drive,
 };
 pub use bg::{BgAgentRecord, BgManager, BgStatus};
 pub use cactus::{

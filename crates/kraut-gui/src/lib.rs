@@ -31,9 +31,9 @@ use chrono::Utc;
 use kraut_core::{
     CompanionHostEvent, CompanionHostState, DetectedGitHost, DiskOverview, KRAUT_ALPN, QrCode,
     RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession, archive_sessions_to_zip,
-    backup_sessions_to_git, companion_state_path, compute_disk_overview, default_archive_dir,
-    detect_git_hosts, format_bytes, generate_pairing_offer, read_session_preview,
-    save_pairing_offer, scan_all_sessions,
+    azlin_backup_status, backup_sessions_to_git, companion_state_path, compute_disk_overview,
+    default_archive_dir, detect_git_hosts, format_bytes, generate_pairing_offer,
+    read_session_preview, save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -458,6 +458,25 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Up
     Update::RefreshDom
 }
 
+extern "C" fn on_check_azlin_drive(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let st = azlin_backup_status();
+        d.status_message = if st.has_session {
+            format!(
+                "Azlin Drive ready (drive={}, refresh_needed={}, endpoint={}, bucket={}) — run `kraut archive --azlin`.",
+                st.drive_id.as_deref().unwrap_or("?"),
+                st.needs_refresh,
+                st.endpoint.as_deref().unwrap_or("unset"),
+                st.bucket.as_deref().unwrap_or("unset"),
+            )
+        } else {
+            "Azlin Drive not linked yet — store session JSON in keyring 'azlin-drive-session' or AZLIN_SESSION_JSON.".into()
+        };
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
 extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.popup_url = Some("https://html.duckduckgo.com/html/".to_string());
@@ -854,6 +873,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         },
         data_handle.clone(),
         on_pair_mobile_lan,
+    ));
+    actions.add_child(action_btn(
+        "Azlin Drive",
+        "#25363d",
+        "#bcecff",
+        data_handle.clone(),
+        on_check_azlin_drive,
     ));
     actions.add_child(action_btn(
         "Web Search",

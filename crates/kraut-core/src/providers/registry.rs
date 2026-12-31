@@ -1,4 +1,5 @@
 use super::anthropic::AnthropicProvider;
+use super::bedrock::{BedrockAuth, BedrockProvider, resolve_bedrock_region};
 use super::gemini::GeminiProvider;
 use super::openai_compat::OpenAiCompatProvider;
 use super::{AnyProvider, ProviderError};
@@ -280,7 +281,29 @@ impl ProviderRegistry {
                 let provider = GeminiProvider::new(api_key, base_url, headers);
                 Ok(AnyProvider::Gemini(provider))
             }
-            ProviderKind::Bedrock | ProviderKind::Vertex => {
+            ProviderKind::Bedrock => {
+                if let Some(custom_base) = custom_cfg.and_then(|c| c.base_url.clone()) {
+                    let provider = OpenAiCompatProvider::new(
+                        canonical,
+                        custom_base,
+                        key,
+                        headers,
+                        custom_cfg.and_then(|c| c.bearer_auth),
+                    );
+                    Ok(AnyProvider::OpenAiCompat(provider))
+                } else if let Some(auth) = BedrockAuth::from_env(key) {
+                    let region = resolve_bedrock_region();
+                    Ok(AnyProvider::Bedrock(BedrockProvider::new(
+                        region, auth, headers,
+                    )))
+                } else {
+                    Err(ProviderError::MissingApiKey {
+                        provider: canonical,
+                        checked: "AWS_BEARER_TOKEN_BEDROCK, AWS_ACCESS_KEY_ID+AWS_SECRET_ACCESS_KEY, or proxy base_url in ~/.kraut/providers.json".into(),
+                    })
+                }
+            }
+            ProviderKind::Vertex => {
                 if let Some(custom_base) = custom_cfg.and_then(|c| c.base_url.clone()) {
                     let provider = OpenAiCompatProvider::new(
                         canonical,

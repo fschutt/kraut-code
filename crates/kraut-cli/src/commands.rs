@@ -162,17 +162,26 @@ pub async fn handle_subcommand(
             out,
             no_extract_images,
             json,
-        } => cmd_archive(
-            *list,
-            source.as_deref(),
-            id.as_deref(),
-            *min_size_mb,
-            *limit,
-            *pick,
-            out.as_deref(),
-            !*no_extract_images,
-            *json,
-        ),
+            azlin,
+            azlin_bucket,
+            azlin_region,
+        } => {
+            cmd_archive(
+                *list,
+                source.as_deref(),
+                id.as_deref(),
+                *min_size_mb,
+                *limit,
+                *pick,
+                out.as_deref(),
+                !*no_extract_images,
+                *json,
+                *azlin,
+                azlin_bucket.as_deref(),
+                azlin_region,
+            )
+            .await
+        }
         Commands::Purge {
             path,
             all,
@@ -2165,7 +2174,8 @@ fn interactive_pick_sessions(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn cmd_archive(
+#[allow(clippy::too_many_arguments)]
+async fn cmd_archive(
     list_only: bool,
     source_filter: Option<&str>,
     id_prefix: Option<&str>,
@@ -2175,6 +2185,9 @@ fn cmd_archive(
     out_path: Option<&Path>,
     extract_images: bool,
     as_json: bool,
+    upload_azlin: bool,
+    azlin_bucket: Option<&str>,
+    azlin_region: &str,
 ) -> anyhow::Result<()> {
     let mut sessions = filter_sessions(source_filter, id_prefix, min_size_mb);
     let ov = kraut_core::compute_disk_overview(&sessions);
@@ -2244,6 +2257,32 @@ fn cmd_archive(
             report.duplicate_images_deduped,
             kraut_core::format_bytes(report.base64_bytes_saved)
         );
+    }
+    if upload_azlin {
+        let session = kraut_core::load_azlin_session().map_err(anyhow::Error::msg)?;
+        let endpoint = kraut_core::resolve_azlin_s3_endpoint()
+            .ok_or_else(|| anyhow::anyhow!("No Azlin S3 endpoint configured (set AZLIN_S3_ENDPOINT or ~/.azlin/config.json endpoints.s3)"))?;
+        let bucket = azlin_bucket
+            .map(str::to_string)
+            .or_else(kraut_core::resolve_azlin_bucket)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "No Azlin S3 bucket configured (pass --azlin-bucket or set AZLIN_S3_BUCKET)"
+                )
+            })?;
+        let url = kraut_core::upload_archive_to_azlin_drive(
+            &report.zip_path,
+            &bucket,
+            "kraut-archives",
+            &endpoint,
+            azlin_region,
+            &session,
+        )
+        .await
+        .map_err(anyhow::Error::msg)?;
+        if !as_json {
+            println!("Uploaded to Azlin Drive (azlin-cloud-kit + SigV4): {url}");
+        }
     }
     Ok(())
 }

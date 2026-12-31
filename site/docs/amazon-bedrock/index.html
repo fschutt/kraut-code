@@ -63,7 +63,12 @@
         <h1>Amazon Bedrock</h1>
 <p>Kraut Code recognizes the <code>bedrock:</code> (<code>amazon-bedrock</code>, <code>aws-bedrock</code>) provider prefix and <code>AWS_BEARER_TOKEN_BEDROCK</code> / <code>AWS_ACCESS_KEY_ID</code> metadata.</p>
 <h2>Current Support</h2>
-<p>Today, <code>crates/kraut-core/src/providers/registry.rs</code> routes <code>bedrock:</code> through <code>OpenAiCompatProvider</code> when you configure an OpenAI-compatible proxy <code>base_url</code> (e.g. LiteLLM or AWS Bedrock Gateway) in <code>~/.kraut/providers.json</code>. Native AWS SigV4 request signing is not yet compiled in.</p>
+<p>Kraut Code ships a <strong>native Amazon Bedrock Runtime Converse provider</strong> (<code>crates/kraut-core/src/providers/bedrock.rs</code>) supporting:</p>
+<ul>
+<li>1. <strong>Bearer token</strong>: <code>AWS_BEARER_TOKEN_BEDROCK</code></li>
+<li>2. <strong>Native AWS SigV4</strong> (directly reusing <code>azlin-storage::sigv4::sign</code>, zero duplicated crypto): <code>AWS_ACCESS_KEY_ID</code> + <code>AWS_SECRET_ACCESS_KEY</code> (+ optional <code>AWS_SESSION_TOKEN</code>, region via <code>AWS_REGION</code> / <code>AWS_DEFAULT_REGION</code>, default <code>us-east-1</code>).</li>
+<li>3. <strong>Custom OpenAI-compatible proxy</strong>: set <code>baseUrl</code> in <code>~/.kraut/providers.json</code> if routing through LiteLLM or an internal gateway.</li>
+</ul>
 <pre class="snippet"><code>{
   &quot;bedrock&quot;: {
     &quot;baseUrl&quot;: &quot;https://your-bedrock-proxy.example/v1&quot;,

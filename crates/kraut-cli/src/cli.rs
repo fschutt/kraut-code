@@ -844,6 +844,15 @@ pub enum Commands {
         /// Output JSON
         #[arg(long = "json")]
         json: bool,
+        /// Upload the created archive .zip to your configured Azlin Drive (S3 via azlin-cloud-kit)
+        #[arg(long = "azlin")]
+        azlin: bool,
+        /// Target Azlin S3 bucket (overrides AZLIN_S3_BUCKET)
+        #[arg(long = "azlin-bucket", env = "AZLIN_S3_BUCKET")]
+        azlin_bucket: Option<String>,
+        /// S3 region for Azlin Drive SigV4 upload
+        #[arg(long = "azlin-region", default_value = "auto")]
+        azlin_region: String,
     },
 
     /// Delete a project's stored data from this computer only
