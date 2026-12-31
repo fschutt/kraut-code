@@ -73,6 +73,11 @@ pub fn find_builtin_doc(query: &str) -> Option<&'static BuiltinDoc> {
         .or_else(|| {
             BUILTIN_DOCS
                 .iter()
+                .find(|d| d.summary.to_ascii_lowercase().contains(&q))
+        })
+        .or_else(|| {
+            BUILTIN_DOCS
+                .iter()
                 .find(|d| d.markdown.to_ascii_lowercase().contains(&q))
         })
 }

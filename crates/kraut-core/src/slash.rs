@@ -1338,7 +1338,7 @@ mod tests {
         // 104 Claude Code visible + 6 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`) = 110 visible; 8 hidden; 118 total.
         assert_eq!(visible, 110);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 117);
+        assert_eq!(all.len(), 118);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
         assert_eq!(count_cat(SlashCategory::Session), 26);
@@ -1404,11 +1404,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 109);
+        assert_eq!(default_list.len(), 110);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 117);
+        assert_eq!(with_hidden.len(), 118);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);
