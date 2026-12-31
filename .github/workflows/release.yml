@@ -184,12 +184,13 @@ jobs:
           KEYS="$(mktemp -d)"
           STMT="$(mktemp -d)"
           trap 'rm -rf "$KEYS" "$STMT"' EXIT
-          printf '%s\n' "$KRAUT_SIGNING_KEY" > "$KEYS/signing.sec"
+          printf '%s\n' "$KRAUT_SIGNING_KEY" > "$KEYS/signing.key"
           printf '%s\n' "$KRAUT_SIGNING_PUB" > "$KEYS/signing.pub"
           printf '%s\n' "$KRAUT_ROOT_PUB" > "$KEYS/root.pub"
           printf '%s' "$KRAUT_KEY_STATEMENT" > "$STMT/signing-key-statement.txt"
           printf '%s\n' "$KRAUT_KEY_STATEMENT_SIG" > "$STMT/signing-key-statement.txt.minisig"
-          chmod 600 "$KEYS/signing.sec"
+          chmod 600 "$KEYS/signing.key"
+          touch "$KEYS/signing.unencrypted"
           mkdir -p /tmp/kraut-verifier
           tar -xzf artifacts/kraut-x86_64-unknown-linux-gnu.tar.gz -C /tmp/kraut-verifier
           chmod +x /tmp/kraut-verifier/kraut

@@ -126,6 +126,37 @@ done
 # Either CLI works. rsign2 is preferred where both exist: it ALWAYS prehashes (its -H flag is a
 # no-op kept for compatibility), which is exactly what the client requires, whereas some minisign
 # builds need -H to be passed. SIGN_RELEASE_SIGNER=rsign|minisign chooses one.
+auto_install_signer() {
+  if [ "${SIGN_RELEASE_AUTO_INSTALL:-1}" = "0" ]; then
+    return 1
+  fi
+  if command -v brew >/dev/null 2>&1; then
+    note "no signing tool found — installing minisign via Homebrew…"
+    brew install minisign && command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
+  elif command -v apt-get >/dev/null 2>&1; then
+    note "no signing tool found — installing minisign via apt-get…"
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get update -qq && apt-get install -y -qq minisign
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+    fi
+    command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
+  elif command -v dnf >/dev/null 2>&1; then
+    note "no signing tool found — installing minisign via dnf…"
+    ( [ "$(id -u)" -eq 0 ] && dnf install -y minisign || sudo dnf install -y minisign ) || true
+    command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
+  elif command -v pacman >/dev/null 2>&1; then
+    note "no signing tool found — installing minisign via pacman…"
+    ( [ "$(id -u)" -eq 0 ] && pacman -S --noconfirm minisign || sudo pacman -S --noconfirm minisign ) || true
+    command -v minisign >/dev/null 2>&1 && { SIGNER=minisign; return 0; }
+  fi
+  if command -v cargo >/dev/null 2>&1; then
+    note "installing rsign2 via cargo…"
+    cargo install rsign2 && command -v rsign >/dev/null 2>&1 && { SIGNER=rsign; return 0; }
+  fi
+  return 1
+}
+
 case "${SIGN_RELEASE_SIGNER:-}" in
   rsign|minisign)
     SIGNER="$SIGN_RELEASE_SIGNER"
@@ -135,8 +166,10 @@ case "${SIGN_RELEASE_SIGNER:-}" in
       SIGNER=rsign
     elif command -v minisign >/dev/null 2>&1; then
       SIGNER=minisign
+    elif auto_install_signer; then
+      note "using installed signer: $SIGNER"
     else
-      die "no signing tool found. Either: cargo install rsign2   (recommended)
+      die "no signing tool found and auto-install failed. Either: cargo install rsign2 (recommended)
                             or: apt install minisign / brew install minisign"
     fi ;;
   *) die "SIGN_RELEASE_SIGNER is rsign or minisign" ;;

@@ -12,7 +12,7 @@ Install `minisign` (e.g. `brew install minisign` / `apt install minisign`) or `r
 
 ```sh
 # 1. On an OFFLINE machine: create the encrypted ROOT key pair.
-#    NEVER upload root.sec to GitHub Actions or commit it to git!
+#    NEVER upload root.key to GitHub Actions or commit it to git!
 scripts/sign-release.sh init-root
 
 # 2. Create the rotatable CI SIGNING key pair (unencrypted so GitHub Actions can sign non-interactively).
@@ -22,7 +22,7 @@ scripts/sign-release.sh init-signing --unencrypted
 scripts/sign-release.sh statement --generation 1 --expires-days 365
 ```
 
-By default, keys are written to `$KRAUT_RELEASE_KEYS` (falling back to `$AZUL_RELEASE_KEYS`, else `~/.kraut-release-keys`). Store encrypted backups of `root.sec` safely offline.
+By default, keys are written to `$KRAUT_RELEASE_KEYS` (falling back to `$AZUL_RELEASE_KEYS`, else `~/.kraut-release-keys`). Store encrypted backups of `root.key` safely offline.
 
 ### Pin the Root Public Key
 
@@ -42,7 +42,7 @@ Add these 5 repository secrets under **Settings → Secrets and variables → Ac
 
 | Secret | Value |
 |---|---|
-| `KRAUT_SIGNING_KEY` | Full contents of `~/.kraut-release-keys/signing.sec` |
+| `KRAUT_SIGNING_KEY` | Full contents of `~/.kraut-release-keys/signing.key` |
 | `KRAUT_SIGNING_PUB` | Full contents of `~/.kraut-release-keys/signing.pub` |
 | `KRAUT_ROOT_PUB` | Full contents of `~/.kraut-release-keys/root.pub` |
 | `KRAUT_KEY_STATEMENT` | Full contents of `~/.kraut-release-keys/signing-key-statement.txt` |
