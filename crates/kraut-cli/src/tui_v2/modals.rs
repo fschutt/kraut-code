@@ -141,6 +141,10 @@ pub fn render_modal(
             render_usage_modal(frame, full_area, state, theme);
             None
         }
+        ActiveModal::AboutModal => {
+            render_about_modal(frame, full_area, state, theme);
+            None
+        }
         ActiveModal::ListInspectorModal {
             title,
             subtitle,
@@ -1505,6 +1509,142 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
     let max_scroll = lines.len().saturating_sub(inner.height as usize);
     let scroll = state.usage_scroll.min(max_scroll);
     frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+}
+
+const ABOUT_OURLADY_ART: &str = include_str!("../../../../art/ourlady-16.txt");
+
+/// About & version dialog displaying the Our Lady Braille portrait beside detailed
+/// build, binary SHA-384, and PQC signing status.
+fn render_about_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+    let rect = centered_modal_rect(area, 86, 86, 80, 19);
+    frame.render_widget(Clear, rect);
+    let block = modal_block("About Kraut Code", "esc close", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let marian_blue = match theme.id {
+        crate::tui_v2::theme::ThemeId::Ansi => ratatui::style::Color::Blue,
+        crate::tui_v2::theme::ThemeId::Light => ratatui::style::Color::Rgb(32, 98, 204),
+        _ => ratatui::style::Color::Rgb(96, 168, 252),
+    };
+    let art_style = Style::default().fg(marian_blue);
+    let sha384 = kraut_core::program_sha384();
+    let (sha_hi, sha_lo) = if sha384.len() >= 96 {
+        (&sha384[..48], &sha384[48..96])
+    } else if !sha384.is_empty() {
+        (sha384.as_str(), "")
+    } else {
+        ("(unavailable)", "")
+    };
+    let pqc_status = if kraut_core::PQC_ROOT_PUBLIC_KEYS.is_empty() {
+        "Suite 4 -> Suite 3 (unpinned dev build)".to_string()
+    } else {
+        format!(
+            "Suite 4 -> Suite 3 ({} root key(s) pinned)",
+            kraut_core::PQC_ROOT_PUBLIC_KEYS.len()
+        )
+    };
+    let install_kind = kraut_core::InstallKind::detect().description();
+    let platform = format!(
+        "{} ({})",
+        kraut_core::current_platform(),
+        kraut_core::current_target_triple().unwrap_or("unknown")
+    );
+    let pcolor = theme.provider_color(&state.provider_name);
+
+    let info_rows: Vec<Vec<Span<'static>>> = vec![
+        vec![
+            Span::styled(
+                format!("{} ", state.app_name),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("v{}", state.app_version),
+                Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+            ),
+        ],
+        vec![Span::styled(
+            "One Rust binary for every coding model".to_string(),
+            Style::default().fg(theme.fg_muted),
+        )],
+        vec![Span::styled(
+            "────────────────────────────────────────────────".to_string(),
+            Style::default().fg(theme.rule),
+        )],
+        vec![
+            Span::styled("Platform   ", Style::default().fg(theme.fg_dim)),
+            Span::styled(platform, Style::default().fg(theme.fg)),
+        ],
+        vec![
+            Span::styled("Install    ", Style::default().fg(theme.fg_dim)),
+            Span::styled(install_kind.to_string(), Style::default().fg(theme.fg)),
+        ],
+        vec![
+            Span::styled("Signing    ", Style::default().fg(theme.fg_dim)),
+            Span::styled(pqc_status, Style::default().fg(theme.success)),
+        ],
+        vec![
+            Span::styled("SHA-384    ", Style::default().fg(theme.fg_dim)),
+            Span::styled(sha_hi.to_string(), Style::default().fg(theme.code_fg)),
+        ],
+        vec![
+            Span::styled("           ", Style::default().fg(theme.fg_dim)),
+            Span::styled(sha_lo.to_string(), Style::default().fg(theme.code_fg)),
+        ],
+        vec![
+            Span::styled("Model      ", Style::default().fg(theme.fg_dim)),
+            Span::styled(
+                state.provider_name.clone(),
+                Style::default().fg(pcolor).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(":{} ({})", state.model_name, state.effort),
+                Style::default().fg(theme.fg),
+            ),
+        ],
+        vec![
+            Span::styled("Session    ", Style::default().fg(theme.fg_dim)),
+            Span::styled(
+                state.session_id.clone(),
+                Style::default().fg(theme.fg_muted),
+            ),
+        ],
+        vec![
+            Span::styled("Homepage   ", Style::default().fg(theme.fg_dim)),
+            Span::styled(
+                "https://krautcode.app".to_string(),
+                Style::default().fg(theme.info),
+            ),
+        ],
+        vec![
+            Span::styled("License    ", Style::default().fg(theme.fg_dim)),
+            Span::styled(
+                "MIT · #![forbid(unsafe_code)]".to_string(),
+                Style::default().fg(theme.fg_muted),
+            ),
+        ],
+    ];
+
+    let art_lines: Vec<&str> = ABOUT_OURLADY_ART.lines().collect();
+    let row_count = art_lines.len().max(info_rows.len());
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(row_count + 2);
+    lines.push(Line::from(""));
+    for i in 0..row_count {
+        let art = art_lines.get(i).copied().unwrap_or("                ");
+        let mut spans = vec![
+            Span::raw("  "),
+            Span::styled(art.to_string(), art_style),
+            Span::raw("   "),
+        ];
+        if let Some(info) = info_rows.get(i) {
+            spans.extend(info.iter().cloned());
+        }
+        lines.push(Line::from(spans));
+    }
+
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// 12. Reusable ListInspectorModal for `/mcp`, `/hooks`, `/memory`, `/skills`,

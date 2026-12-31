@@ -49,8 +49,25 @@ else
   curl -fsSL "$BASE/$ARCHIVE" -o "$TMP/$ARCHIVE"
 fi
 
-# Verify SHA-256 checksum sidecar when published by the release.
-if curl -fsSL "$BASE/$SELECTED_ARCHIVE.sha256" -o "$TMP/$SELECTED_ARCHIVE.sha256" 2>/dev/null; then
+# Verify SHA-384 checksum sidecar (matching tools.azlin.io / azci convention), falling back to SHA-256.
+if curl -fsSL "$BASE/$SELECTED_ARCHIVE.sha384" -o "$TMP/$SELECTED_ARCHIVE.sha384" 2>/dev/null; then
+  EXPECTED_SHA="$(awk '{print $1}' "$TMP/$SELECTED_ARCHIVE.sha384" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  EXPECTED_SHA="${EXPECTED_SHA#sha384:}"
+  if command -v sha384sum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(sha384sum "$TMP/$SELECTED_ARCHIVE" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(shasum -a 384 "$TMP/$SELECTED_ARCHIVE" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  else
+    ACTUAL_SHA=""
+  fi
+  if [ -n "$EXPECTED_SHA" ] && [ -n "$ACTUAL_SHA" ]; then
+    if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+      echo "SHA-384 mismatch for $SELECTED_ARCHIVE! Expected $EXPECTED_SHA, got $ACTUAL_SHA" >&2
+      exit 1
+    fi
+    echo "Verified SHA-384 (sha384:$ACTUAL_SHA)"
+  fi
+elif curl -fsSL "$BASE/$SELECTED_ARCHIVE.sha256" -o "$TMP/$SELECTED_ARCHIVE.sha256" 2>/dev/null; then
   EXPECTED_SHA="$(awk '{print $1}' "$TMP/$SELECTED_ARCHIVE.sha256" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
   if command -v sha256sum >/dev/null 2>&1; then
     ACTUAL_SHA="$(sha256sum "$TMP/$SELECTED_ARCHIVE" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"

@@ -11,7 +11,7 @@
 
 use crate::updater::{
     ReleaseStatement, SigningKeyStatement, UpdateState, VerifyExpect, compare_versions,
-    sha256_file_hex,
+    sha384_file_hex,
 };
 use azul_crypto::Policy;
 use azul_crypto::registry::{SUITE_ROOT_1024, SUITE_STRONG_1024};
@@ -160,9 +160,9 @@ pub fn sign_pqc_release_artifact(
     if signing_keys.suite() != SUITE_STRONG_1024 {
         return Err("signing key must be Suite 3 (strong-1024: Ed25519 + ML-DSA-87)".into());
     }
-    let sha_hex = sha256_file_hex(artifact_path)
+    let sha_hex = sha384_file_hex(artifact_path)
         .map_err(|e| format!("hash artifact {}: {e}", artifact_path.display()))?;
-    let digest = format!("sha256:{sha_hex}");
+    let digest = format!("sha384:{sha_hex}");
     let policy = Policy::strongest().at(now_unix);
     let mut rng = OsRng;
 
@@ -177,7 +177,7 @@ pub fn sign_pqc_release_artifact(
     let sig_b64 = base64::engine::general_purpose::STANDARD.encode(art_sigset.to_bytes());
 
     let rel_statement = format!(
-        "kraut-pqc-release-v1|app={app}|version={version}|platform={platform}|sha256={sha_hex}|released={now_unix}|min_generation={min_generation}"
+        "kraut-pqc-release-v1|app={app}|version={version}|platform={platform}|sha384={sha_hex}|released={now_unix}|min_generation={min_generation}"
     );
     let rel_sigset = sign(
         &policy,
@@ -268,7 +268,7 @@ fn parse_pqc_release_statement(statement: &str) -> Result<ReleaseStatement, Stri
                     return Err(dup());
                 }
             }
-            "sha256" => {
+            "sha384" | "sha256" => {
                 if sha256_hex.replace(v.to_ascii_lowercase()).is_some() {
                     return Err(dup());
                 }
@@ -295,7 +295,7 @@ fn parse_pqc_release_statement(statement: &str) -> Result<ReleaseStatement, Stri
         app: app.ok_or_else(|| "missing app=".to_string())?,
         version: version.ok_or_else(|| "missing version=".to_string())?,
         platform: platform.ok_or_else(|| "missing platform=".to_string())?,
-        sha256_hex: sha256_hex.ok_or_else(|| "missing sha256=".to_string())?,
+        sha256_hex: sha256_hex.ok_or_else(|| "missing sha384=".to_string())?,
         released_unix: released_unix.ok_or_else(|| "missing released=".to_string())?,
         min_generation: min_generation.ok_or_else(|| "missing min_generation=".to_string())?,
     })
@@ -410,15 +410,15 @@ pub fn verify_pqc_release_chain(
     let signing_pub = VerifyKeys::from_bytes(SUITE_STRONG_1024, &signing_bytes)
         .map_err(|e| format!("invalid Suite 3 signing key bundle: {e:?}"))?;
 
-    let actual_sha = sha256_file_hex(artifact_path)
+    let actual_sha = sha384_file_hex(artifact_path)
         .map_err(|e| format!("read artifact {}: {e}", artifact_path.display()))?;
-    let actual_digest = format!("sha256:{actual_sha}");
+    let actual_digest = format!("sha384:{actual_sha}");
     if !release.digest.trim().is_empty() {
         let pin = release.digest.trim().to_ascii_lowercase();
-        let expected_pin = if pin.starts_with("sha256:") {
+        let expected_pin = if pin.starts_with("sha384:") {
             pin
         } else {
-            format!("sha256:{pin}")
+            format!("sha384:{pin}")
         };
         if expected_pin != actual_digest {
             return Err(format!(
@@ -629,7 +629,7 @@ mod tests {
         let mut state = UpdateState::default();
         let sha =
             verify_pqc_release_chain(&art, &info, &[&root_hex], &expect, &mut state, now).unwrap();
-        assert_eq!(sha.len(), 64);
+        assert_eq!(sha.len(), 96);
         assert_eq!(state.key_generation, 2);
         assert_eq!(state.highest_version, "0.2.0");
         assert_eq!(state.clock_floor_unix, now);

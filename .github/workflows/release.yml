@@ -168,11 +168,13 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Generate SHA-256 checksums for GUI archives
+      - name: Generate SHA-384 and SHA-256 checksums for all release archives
         run: |
           cd artifacts
-          for f in kraut-with-gui-*.tar.gz; do
-            [ -f "$f" ] && sha256sum "$f" > "$f.sha256"
+          for f in kraut-*.tar.gz kraut-*.zip; do
+            [ -f "$f" ] || continue
+            sha384sum "$f" > "$f.sha384"
+            sha256sum "$f" > "$f.sha256"
           done
       - name: Sign release artifacts with Azul azlin-crypto PQC chain (Suite 4 root -> Suite 3 signing)
         run: |

@@ -138,8 +138,9 @@ pub use updater::{
     UpdateCheckResult, UpdateState, VerifyExpect, atomic_swap_binary, auto_update_disabled_by_env,
     background_check_if_due, check_latest_release, compare_versions, current_platform,
     current_target_triple, download_to_file, extract_kraut_binary, fetch_text_optional,
-    parse_release_statement, parse_signing_key_statement, rollback_binary, safe_version,
-    sha256_file_hex, staging_dir, verify_manifest_file, verify_release_chain, verify_sha256_pin,
+    parse_release_statement, parse_signing_key_statement, program_sha384, rollback_binary,
+    safe_version, sha256_file_hex, sha384_file_hex, staging_dir, verify_manifest_file,
+    verify_release_chain, verify_sha256_pin, verify_sha384_pin,
 };
 pub use usage_log::{
     ModelUsageTotals, RetroFinding, RetroReport, UsageLog, UsageRecord, UsageSummary,

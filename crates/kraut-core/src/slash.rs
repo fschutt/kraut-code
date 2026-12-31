@@ -689,6 +689,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         SlashAction::OpenModal(ModalKind::Status),
     ),
     cmd(
+        "about",
+        &["ver", "version"],
+        SlashCategory::AccountInfo,
+        "Show Kraut Code version, Our Lady art, binary SHA-384, and PQC signing info",
+        None,
+        false,
+        SlashAction::OpenModal(ModalKind::Status),
+    ),
+    cmd(
         "help",
         &[],
         SlashCategory::AccountInfo,
@@ -1326,15 +1335,15 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 5 Kraut (`providers`, `search`, `kev`, `keys`, `archive`) = 109 visible; 8 hidden; 117 total.
-        assert_eq!(visible, 109);
+        // 104 Claude Code visible + 6 Kraut (`providers`, `search`, `kev`, `keys`, `archive`, `about`) = 110 visible; 8 hidden; 118 total.
+        assert_eq!(visible, 110);
         assert_eq!(hidden, 8);
         assert_eq!(all.len(), 117);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
         assert_eq!(count_cat(SlashCategory::Session), 26);
         assert_eq!(count_cat(SlashCategory::ConfigUi), 32);
-        assert_eq!(count_cat(SlashCategory::AccountInfo), 20);
+        assert_eq!(count_cat(SlashCategory::AccountInfo), 21);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
         assert_eq!(count_cat(SlashCategory::Skills), 22);
         assert_eq!(count_cat(SlashCategory::Hidden), 8);

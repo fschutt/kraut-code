@@ -321,33 +321,40 @@ fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
 }
 
 #[test]
-fn header_renders_ourlady_braille_mascot_in_marian_blue() {
+fn header_is_clean_without_braille_mascot() {
     let mut s = sample_state(false);
     let backend = TestBackend::new(88, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|f| render_app(f, &mut s)).unwrap();
     let screen = buffer_to_string(&terminal);
-    let expected_row = include_str!("../../../../art/ourlady-12.txt")
+    assert!(screen.contains("Kraut Code"));
+    assert!(
+        !screen
+            .chars()
+            .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c)),
+        "expected no Braille mascot in main header"
+    );
+}
+
+#[test]
+fn about_modal_renders_ourlady_mascot_and_sha384() {
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::AboutModal);
+    let backend = TestBackend::new(100, 28);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| render_app(f, &mut s)).unwrap();
+    let screen = buffer_to_string(&terminal);
+    let expected_row = include_str!("../../../../art/ourlady-16.txt")
         .lines()
-        .nth(1)
+        .nth(2)
         .unwrap();
     assert!(
         screen.contains(expected_row),
-        "missing Our Lady Braille mascot row in header"
+        "missing Our Lady Braille portrait in AboutModal"
     );
-
-    // Verify mascot is rendered in Marian sky-blue RGB.
-    let buf = terminal.backend().buffer();
-    let has_blue = (0..20)
-        .flat_map(|x| (0..10).map(move |y| (x, y)))
-        .any(|(x, y)| {
-            buf[(x, y)]
-                .symbol()
-                .chars()
-                .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
-                && buf[(x, y)].fg == ratatui::style::Color::Rgb(96, 168, 252)
-        });
-    assert!(has_blue, "expected Marian blue RGB foreground on mascot");
+    assert!(screen.contains("About Kraut Code"));
+    assert!(screen.contains("SHA-384"));
+    assert!(screen.contains("Suite 4 -> Suite 3"));
 }
 
 #[test]
@@ -425,13 +432,9 @@ fn slash_popup_resizes_cleanly_across_window_sizes() {
         );
         popup_widths.push(width);
         if h >= 24 {
-            let mascot_row = include_str!("../../../../art/ourlady-12.txt")
-                .lines()
-                .next()
-                .unwrap();
             assert!(
-                screen.contains(mascot_row),
-                "popup overwrote header mascot at {w}x{h}"
+                screen.contains("Kraut Code"),
+                "popup overwrote header title at {w}x{h}"
             );
         }
         for line in screen.lines() {

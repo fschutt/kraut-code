@@ -2247,6 +2247,9 @@ async fn handle_tui_slash(
             let _ = ev_tx.send(TuiEvent::SetUsageSummary(sum));
             let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::UsageModal));
         }
+        "about" | "ver" | "version" => {
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::AboutModal));
+        }
         "doctor" | "checkup" => {
             let c = cfg.lock().await.clone();
             let mut items = vec![

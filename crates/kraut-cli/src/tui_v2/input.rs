@@ -1032,6 +1032,11 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
             _ => {}
         },
+        ActiveModal::AboutModal => {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                close = true;
+            }
+        }
         ActiveModal::ListInspectorModal {
             items,
             filter,

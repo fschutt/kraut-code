@@ -16,7 +16,7 @@
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha384};
 use std::cmp::Ordering;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -451,6 +451,53 @@ pub fn sha256_file_hex(path: &Path) -> std::io::Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hex_encode(&hasher.finalize()))
+}
+
+/// Computes lowercase SHA-384 hex digest (96 hex digits) of a file on disk,
+/// matching `tools.azlin.io` / `azci`'s `release-record.sh` convention.
+pub fn sha384_file_hex(path: &Path) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha384::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex_encode(&hasher.finalize()))
+}
+
+/// Returns the SHA-384 hex digest (96 lowercase hex chars) of the currently running executable,
+/// matching `azci::update::program_sha384()`.
+pub fn program_sha384() -> String {
+    let own = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe().unwrap_or_default()
+    };
+    sha384_file_hex(&own).unwrap_or_default()
+}
+
+/// Verifies a `sha384:<hex>` or raw `<hex>` pin (or `.sha384` sidecar text) against `path`.
+pub fn verify_sha384_pin(path: &Path, expected_text: &str) -> Result<String, String> {
+    let token = expected_text
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches("sha384:")
+        .to_ascii_lowercase();
+    if token.len() != 96 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("invalid sha384 digest pin: '{expected_text}'"));
+    }
+    let actual =
+        sha384_file_hex(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    if actual != token {
+        return Err(format!("sha384 mismatch: expected {token}, got {actual}"));
+    }
+    Ok(actual)
 }
 
 /// Verifies a `sha256:<hex>` or raw `<hex>` pin (or `.sha256` sidecar text) against `path`.
@@ -1062,6 +1109,18 @@ mod tests {
             actual
         );
         assert!(verify_sha256_pin(&file, &"0".repeat(64)).is_err());
+
+        let actual384 = sha384_file_hex(&file).unwrap();
+        assert_eq!(actual384.len(), 96);
+        assert_eq!(
+            verify_sha384_pin(&file, &format!("sha384:{actual384}")).unwrap(),
+            actual384
+        );
+        assert_eq!(
+            verify_sha384_pin(&file, &format!("{actual384}  kraut.tar.gz")).unwrap(),
+            actual384
+        );
+        assert!(verify_sha384_pin(&file, &"0".repeat(96)).is_err());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

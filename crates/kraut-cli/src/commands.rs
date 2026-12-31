@@ -2390,7 +2390,7 @@ async fn cmd_update(
             anyhow::anyhow!("PQC signature verification FAILED (discarded download): {e}")
         })?;
         println!(
-            "Verified PQC Suite 4 -> Suite 3 release chain (Ed25519 + ML-DSA-87 + SLH-DSA, sha256:{sha})."
+            "Verified PQC Suite 4 -> Suite 3 release chain (Ed25519 + ML-DSA-87 + SLH-DSA, sha384:{sha})."
         );
     } else if !kraut_core::ROOT_PUBLIC_KEYS.is_empty() {
         let sig_opt =
@@ -2447,10 +2447,17 @@ async fn cmd_update(
         })?;
         println!("Verified minisign release chain (sha256:{sha}).");
     } else {
-        // Pre-ceremony: no root key compiled in yet. Refuse silent unsigned install unless
-        // the user explicitly passes `--allow-unsigned`.
-        let sha_url = format!("{base_url}/{asset_name}.sha256");
-        if let Some(sha_text) = kraut_core::fetch_text_optional(&sha_url).await {
+        // Pre-ceremony: no root key compiled in yet. Verify SHA-384 (matching tools.azlin.io / azci)
+        // or fall back to SHA-256 sidecar, and refuse silent unsigned install without --allow-unsigned.
+        let sha384_url = format!("{base_url}/{asset_name}.sha384");
+        let sha256_url = format!("{base_url}/{asset_name}.sha256");
+        if let Some(sha_text) = kraut_core::fetch_text_optional(&sha384_url).await {
+            let sha = kraut_core::verify_sha384_pin(&archive_path, &sha_text).map_err(|e| {
+                let _ = std::fs::remove_file(&archive_path);
+                anyhow::anyhow!("SHA-384 verification FAILED: {e}")
+            })?;
+            println!("Verified SHA-384 sidecar (sha384:{sha}).");
+        } else if let Some(sha_text) = kraut_core::fetch_text_optional(&sha256_url).await {
             let sha = kraut_core::verify_sha256_pin(&archive_path, &sha_text).map_err(|e| {
                 let _ = std::fs::remove_file(&archive_path);
                 anyhow::anyhow!("Checksum verification FAILED: {e}")
@@ -2716,7 +2723,7 @@ fn cmd_sign(cmd: &SignCommands) -> anyhow::Result<()> {
                 println!("{manifest_json}");
             }
             println!(
-                "Signed & verified PQC Suite 4 -> Suite 3 release for {app} {version} ({platform}, sha256:{sha})."
+                "Signed & verified PQC Suite 4 -> Suite 3 release for {app} {version} ({platform}, sha384:{sha})."
             );
             Ok(())
         }
@@ -2745,7 +2752,7 @@ fn cmd_sign(cmd: &SignCommands) -> anyhow::Result<()> {
             )
             .map_err(|e| anyhow::anyhow!("PQC verification failed: {e}"))?;
             println!(
-                "OK: verified PQC Suite 4 -> Suite 3 manifest (Ed25519 + ML-DSA-87 + SLH-DSA, sha256:{sha})"
+                "OK: verified PQC Suite 4 -> Suite 3 manifest (Ed25519 + ML-DSA-87 + SLH-DSA, sha384:{sha})"
             );
             Ok(())
         }

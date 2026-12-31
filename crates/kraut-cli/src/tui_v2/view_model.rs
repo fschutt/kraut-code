@@ -724,6 +724,7 @@ pub enum ActiveModal {
         scroll: usize,
     },
     UsageModal,
+    AboutModal,
     ListInspectorModal {
         title: String,
         subtitle: Option<String>,
@@ -1347,6 +1348,12 @@ pub fn default_slash_commands() -> Vec<SlashItem> {
         SlashItem::new("/status", "", "Show runtime & session status", "Runtime"),
         SlashItem::new("/doctor", "", "Run environment diagnostics", "Runtime"),
         SlashItem::new("/changelog", "", "View recent changes", "Help"),
+        SlashItem::new(
+            "/about",
+            "",
+            "Version, art, SHA-384 & PQC signing info",
+            "Help",
+        ),
         SlashItem::new(
             "/help",
             "",
