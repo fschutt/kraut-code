@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use crate::tui_v2::theme::{Theme, ThemeId};
-use kraut_core::{AccessNeed, NetworkAccess, SandboxPolicy};
+use kraut_core::{AccessNeed, AzciActionKind, NetworkAccess, SandboxPolicy};
 use std::fmt;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -597,8 +597,11 @@ impl SandboxModalTab {
     }
 }
 
-pub(crate) const SANDBOX_FIELD_COUNT: usize = 10;
-pub(crate) const SANDBOX_CONFIG_ROW_COUNT: usize = 11;
+pub(crate) const SANDBOX_ROW_SECRETS_STORE: usize = 10;
+pub(crate) const SANDBOX_ROW_SECRETS_READ_ONLY: usize = 11;
+pub(crate) const SANDBOX_ROW_CACHE_URL: usize = 12;
+pub(crate) const SANDBOX_FIELD_COUNT: usize = 13;
+pub(crate) const SANDBOX_CONFIG_ROW_COUNT: usize = 14;
 
 pub(crate) fn format_network_access(access: &NetworkAccess) -> String {
     match access {
@@ -660,6 +663,27 @@ pub(crate) fn sandbox_field_rows(policy: &SandboxPolicy) -> Vec<(&'static str, S
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("auto")
         .to_string();
+    let secrets_store = policy
+        .secrets_store
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty() && !s.eq_ignore_ascii_case("off") && !s.eq_ignore_ascii_case("none")
+        })
+        .unwrap_or("off")
+        .to_string();
+    let cache_url = policy
+        .cache_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty()
+                && !s.eq_ignore_ascii_case("off")
+                && !s.eq_ignore_ascii_case("none")
+                && *s != "0"
+        })
+        .unwrap_or("off")
+        .to_string();
 
     vec![
         (
@@ -692,6 +716,18 @@ pub(crate) fn sandbox_field_rows(policy: &SandboxPolicy) -> Vec<(&'static str, S
             true,
         ),
         ("Default azci network", azci_net, false),
+        ("Secrets Store", secrets_store, false),
+        (
+            "Secrets Read-Only",
+            if policy.secrets_read_only {
+                "on"
+            } else {
+                "off"
+            }
+            .to_string(),
+            true,
+        ),
+        ("Build Cache", cache_url, false),
     ]
 }
 
@@ -742,6 +778,8 @@ pub(crate) fn sandbox_field_edit_seed(policy: &SandboxPolicy, row: usize) -> Opt
                 .map_or_else(|| "none".to_string(), |v| v.to_string()),
         )),
         9 => Some(policy.azci_network.clone().unwrap_or_default()),
+        SANDBOX_ROW_SECRETS_STORE => Some(policy.secrets_store.clone().unwrap_or_default()),
+        SANDBOX_ROW_CACHE_URL => Some(policy.cache_url.clone().unwrap_or_default()),
         _ => None,
     }
 }
@@ -769,6 +807,10 @@ pub(crate) fn toggle_sandbox_field(policy: &mut SandboxPolicy, row: usize) -> bo
         }
         8 => {
             policy.prefer_wasix = !policy.prefer_wasix;
+            true
+        }
+        SANDBOX_ROW_SECRETS_READ_ONLY => {
+            policy.secrets_read_only = !policy.secrets_read_only;
             true
         }
         _ => false,
@@ -937,6 +979,32 @@ pub(crate) fn apply_sandbox_edit(
             }
             None
         }
+        SANDBOX_ROW_SECRETS_STORE => {
+            let t = raw.trim();
+            if t.is_empty() || t.eq_ignore_ascii_case("off") || t.eq_ignore_ascii_case("none") {
+                policy.secrets_store = None;
+            } else {
+                policy.secrets_store = Some(t.to_string());
+            }
+            None
+        }
+        SANDBOX_ROW_CACHE_URL => {
+            let t = raw.trim();
+            if t.is_empty()
+                || t.eq_ignore_ascii_case("off")
+                || t.eq_ignore_ascii_case("none")
+                || t == "0"
+            {
+                policy.cache_url = None;
+            } else if t.eq_ignore_ascii_case("default") {
+                policy.cache_url = Some(kraut_core::sandbox::DEFAULT_CACHE_URL.to_string());
+            } else if t.starts_with("https://") || t.starts_with("http://") {
+                policy.cache_url = Some(t.to_string());
+            } else {
+                policy.cache_url = Some(format!("https://{t}"));
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -1049,7 +1117,7 @@ pub struct ArchiveRow {
     pub selected_for_archive: bool,
 }
 
-/// All 16 interactive modal/overlay screens supported by `modals.rs`.
+/// All interactive modal/overlay screens supported by `modals.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActiveModal {
     ApiErrorModal {
@@ -1163,6 +1231,16 @@ pub enum ActiveModal {
         options: Vec<String>,
         selected: usize,
     },
+    AzciActionModal {
+        kind: AzciActionKind,
+        message: String,
+        url: Option<String>,
+        options: Vec<String>,
+        selected: usize,
+        retry_target: String,
+        is_ci: bool,
+        network: Option<String>,
+    },
 }
 
 /// Commands emitted by the TUI to the host application.
@@ -1214,6 +1292,15 @@ pub enum TuiCommand {
     ConfirmRunNetwork {
         target: String,
         network: String,
+    },
+    OpenSandboxPermissions,
+    AzciActionChoice {
+        kind: AzciActionKind,
+        index: usize,
+        url: Option<String>,
+        retry_target: String,
+        is_ci: bool,
+        network: Option<String>,
     },
     Quit,
 }
@@ -1279,7 +1366,18 @@ pub enum TuiEvent {
         policy: SandboxPolicy,
         needs: Vec<AccessNeed>,
         overlay_files: Vec<String>,
+        tab: SandboxModalTab,
+        selected: usize,
+        secrets_stores: Vec<String>,
     },
+    SyncAccessNeeds {
+        policy: SandboxPolicy,
+        needs: Vec<AccessNeed>,
+        overlay_files: Vec<String>,
+        auto_prompt: bool,
+    },
+    SetSandboxPolicy(SandboxPolicy),
+    SetDetectedSecretsStores(Vec<String>),
     OpenRunNetworkModal {
         target: String,
         options: Vec<String>,
@@ -1363,7 +1461,10 @@ pub struct TuiState {
     pub active_modal: Option<ActiveModal>,
     pub busy: bool,
     pub status_message: Option<String>,
+    pub sandbox_policy: SandboxPolicy,
+    pub detected_secrets_stores: Vec<String>,
     pub pending_access_needs: usize,
+    pub last_prompted_need_id: u64,
     pub tick: usize,
     pub quit_exit: Option<TuiExit>,
     pub should_quit: bool,
@@ -1380,6 +1481,7 @@ impl TuiState {
     ) -> Self {
         let cwd_full_s = cwd_full.into();
         let cwd_display_s = cwd_display.into();
+        let sandbox_policy = SandboxPolicy::locked_for_cwd(std::path::Path::new(&cwd_full_s));
         Self {
             phase: if show_trust_dialog {
                 ScreenPhase::TrustDialog
@@ -1435,7 +1537,10 @@ impl TuiState {
             active_modal: None,
             busy: false,
             status_message: None,
+            sandbox_policy,
+            detected_secrets_stores: Vec::new(),
             pending_access_needs: 0,
+            last_prompted_need_id: 0,
             tick: 0,
             quit_exit: None,
             should_quit: false,
@@ -1747,16 +1852,98 @@ impl TuiState {
                 policy,
                 needs,
                 overlay_files,
+                tab,
+                selected,
+                secrets_stores,
             } => {
                 self.pending_access_needs = needs.iter().filter(|n| n.allowed.is_none()).count();
+                if tab == SandboxModalTab::Needs {
+                    let max_pending_id = needs
+                        .iter()
+                        .filter(|n| n.allowed.is_none())
+                        .map(|n| n.id)
+                        .max()
+                        .unwrap_or(0);
+                    if max_pending_id > self.last_prompted_need_id {
+                        self.last_prompted_need_id = max_pending_id;
+                    }
+                }
+                self.sandbox_policy = policy.clone();
+                self.detected_secrets_stores = secrets_stores;
+                let clamped_sel = match tab {
+                    SandboxModalTab::Policy => selected.min(SANDBOX_FIELD_COUNT.saturating_sub(1)),
+                    SandboxModalTab::Needs => {
+                        if needs.is_empty() {
+                            0
+                        } else {
+                            selected.min(needs.len().saturating_sub(1))
+                        }
+                    }
+                    SandboxModalTab::Overlay => {
+                        if overlay_files.is_empty() {
+                            0
+                        } else {
+                            selected.min(overlay_files.len().saturating_sub(1))
+                        }
+                    }
+                };
                 self.active_modal = Some(ActiveModal::SandboxModal {
-                    tab: SandboxModalTab::Policy,
-                    selected: 0,
+                    tab,
+                    selected: clamped_sel,
                     policy,
                     editing: None,
                     needs,
                     overlay_files,
                 });
+            }
+            TuiEvent::SyncAccessNeeds {
+                policy,
+                needs,
+                overlay_files,
+                auto_prompt,
+            } => {
+                let pending_count = needs.iter().filter(|n| n.allowed.is_none()).count();
+                let max_pending_id = needs
+                    .iter()
+                    .filter(|n| n.allowed.is_none())
+                    .map(|n| n.id)
+                    .max()
+                    .unwrap_or(0);
+                self.pending_access_needs = pending_count;
+                self.sandbox_policy = policy.clone();
+                if let Some(ActiveModal::SandboxModal {
+                    needs: modal_needs,
+                    overlay_files: modal_overlay,
+                    ..
+                }) = &mut self.active_modal
+                {
+                    *modal_needs = needs;
+                    *modal_overlay = overlay_files;
+                    if max_pending_id > self.last_prompted_need_id {
+                        self.last_prompted_need_id = max_pending_id;
+                    }
+                } else if auto_prompt
+                    && self.phase == ScreenPhase::Main
+                    && self.active_modal.is_none()
+                    && max_pending_id > self.last_prompted_need_id
+                {
+                    self.last_prompted_need_id = max_pending_id;
+                    let first_pending = needs.iter().position(|n| n.allowed.is_none()).unwrap_or(0);
+                    self.active_modal = Some(ActiveModal::SandboxModal {
+                        tab: SandboxModalTab::Needs,
+                        selected: first_pending,
+                        policy,
+                        editing: None,
+                        needs,
+                        overlay_files,
+                    });
+                }
+            }
+            TuiEvent::SetSandboxPolicy(policy) => {
+                self.sandbox_policy = policy;
+            }
+            TuiEvent::SetDetectedSecretsStores(stores) => {
+                self.detected_secrets_stores = stores;
             }
             TuiEvent::OpenRunNetworkModal { target, options } => {
                 self.active_modal = Some(ActiveModal::RunNetworkModal {

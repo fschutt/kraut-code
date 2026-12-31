@@ -4,9 +4,10 @@ use crate::tui_v2::render::{
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
     ActiveModal, ApiErrorKind, ArchiveRow, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
-    PermissionModeView, PermissionPromptState, SandboxModalTab, TuiState, sandbox_field_rows,
+    PermissionModeView, PermissionPromptState, SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE,
+    SandboxModalTab, TuiState, sandbox_field_rows,
 };
-use kraut_core::{AccessNeed, SandboxPolicy};
+use kraut_core::{AccessNeed, AzciActionKind, SandboxPolicy};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -212,6 +213,7 @@ pub fn render_modal(
             editing.as_ref().map(|(r, s)| (*r, s.as_str())),
             needs,
             overlay_files,
+            &state.detected_secrets_stores,
             theme,
         ),
         ActiveModal::RunNetworkModal {
@@ -220,6 +222,28 @@ pub fn render_modal(
             selected,
         } => {
             render_run_network_modal(frame, full_area, target, options, *selected, theme);
+            None
+        }
+        ActiveModal::AzciActionModal {
+            kind,
+            message,
+            url,
+            options,
+            selected,
+            retry_target,
+            ..
+        } => {
+            render_azci_action_modal(
+                frame,
+                full_area,
+                *kind,
+                message,
+                url.as_deref(),
+                options,
+                *selected,
+                retry_target,
+                theme,
+            );
             None
         }
     }
@@ -1230,6 +1254,7 @@ fn render_help_modal(
                 ("PgUp / PgDn", "Scroll transcript"),
                 ("End / Home", "Jump to bottom / top"),
                 ("Ctrl+O", "Toggle focus mode"),
+                ("Ctrl+P", "Open Sandbox Permissions modal"),
                 ("Ctrl+T", "Expand / collapse tool outputs"),
                 ("Ctrl+L", "Clear transcript screen"),
                 ("Ctrl+W", "Delete previous word"),
@@ -2691,6 +2716,7 @@ fn render_sandbox_modal(
     editing: Option<(usize, &str)>,
     needs: &[AccessNeed],
     overlay_files: &[String],
+    detected_secrets_stores: &[String],
     theme: &Theme,
 ) -> Option<(u16, u16)> {
     let rect = centered_modal_rect(area, 88, 96, 82, 26);
@@ -2700,7 +2726,7 @@ fn render_sandbox_modal(
     } else {
         "Tab tab · ↑↓ sel · Space/Enter edit · a/d need · s save · Esc close"
     };
-    let block = modal_block("Sandbox Policy", hint, theme);
+    let block = modal_block("Sandbox [P]ermissions", hint, theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -2752,10 +2778,22 @@ fn render_sandbox_modal(
     match tab {
         SandboxModalTab::Policy => {
             let backend = kraut_core::detect_backend().label();
-            let header = format!(
-                "  Mode: {} · Backend: {backend} · m cycle mode",
-                policy.mode.as_str()
-            );
+            let header = if selected == SANDBOX_ROW_SECRETS_STORE {
+                if detected_secrets_stores.is_empty() {
+                    "  Secrets store: none detected locally · Enter to type name or 'off'"
+                        .to_string()
+                } else {
+                    format!(
+                        "  Detected stores: {} · Enter to edit ('off' disables)",
+                        detected_secrets_stores.join(", ")
+                    )
+                }
+            } else {
+                format!(
+                    "  Mode: {} · Backend: {backend} · m cycle mode",
+                    policy.mode.as_str()
+                )
+            };
             body_lines.push(Line::from(Span::styled(
                 truncate_chars(&header, w),
                 Style::default().fg(theme.fg_muted),
@@ -2936,8 +2974,31 @@ fn render_sandbox_modal(
 
     if let Some((row, buf)) = editing {
         let label = fields.get(row).map(|(l, _, _)| *l).unwrap_or("value");
+        let stores_hint;
+        let hint_suffix = match row {
+            SANDBOX_ROW_SECRETS_STORE => {
+                if detected_secrets_stores.is_empty() {
+                    "  (off | store name)"
+                } else {
+                    stores_hint =
+                        format!("  (off | detected: {})", detected_secrets_stores.join(", "));
+                    stores_hint.as_str()
+                }
+            }
+            SANDBOX_ROW_CACHE_URL => "  (off | https://cache.azlin.io | URL)",
+            _ => "",
+        };
         let prefix = format!(" Edit {label}: ");
-        let shown_w = (chunks[2].width as usize).saturating_sub(prefix.chars().count() + 1);
+        let avail_after_prefix =
+            (chunks[2].width as usize).saturating_sub(prefix.chars().count() + 1);
+        let hint_shown = if !hint_suffix.is_empty()
+            && buf.chars().count() + hint_suffix.chars().count() <= avail_after_prefix
+        {
+            hint_suffix
+        } else {
+            ""
+        };
+        let shown_w = avail_after_prefix.saturating_sub(hint_shown.chars().count());
         let tail_buf: String = if buf.chars().count() > shown_w && shown_w > 0 {
             let skip = buf.chars().count() - shown_w;
             buf.chars().skip(skip).collect()
@@ -2948,7 +3009,7 @@ fn render_sandbox_modal(
             "─".repeat(chunks[2].width as usize),
             Style::default().fg(theme.rule),
         ));
-        let edit_line = Line::from(vec![
+        let mut edit_spans = vec![
             Span::styled(
                 prefix.clone(),
                 Style::default()
@@ -2956,7 +3017,14 @@ fn render_sandbox_modal(
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(tail_buf.clone(), Style::default().fg(theme.fg)),
-        ]);
+        ];
+        if !hint_shown.is_empty() {
+            edit_spans.push(Span::styled(
+                hint_shown.to_string(),
+                Style::default().fg(theme.fg_dim),
+            ));
+        }
+        let edit_line = Line::from(edit_spans);
         frame.render_widget(Paragraph::new(vec![rule, edit_line]), chunks[2]);
         let cursor_x = chunks[2].x + (prefix.chars().count() + tail_buf.chars().count()) as u16;
         let clamped_x = cursor_x.min(chunks[2].x + chunks[2].width.saturating_sub(1));
@@ -3052,6 +3120,119 @@ fn render_run_network_modal(
     }
 
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_azci_action_modal(
+    frame: &mut Frame,
+    area: Rect,
+    kind: AzciActionKind,
+    message: &str,
+    url: Option<&str>,
+    options: &[String],
+    selected: usize,
+    retry_target: &str,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 72, 78, 56, 16);
+    frame.render_widget(Clear, rect);
+    let (title, accent) = match kind {
+        AzciActionKind::PaymentRequired => ("azci Payment Required", theme.warning),
+        AzciActionKind::NoRunners => ("No Online azci Runners", theme.error),
+        AzciActionKind::VaultRequired => ("Secrets Store Required", theme.accent_secondary),
+    };
+    let block = modal_block(title, "↑/↓ select · Enter choose · Esc cancel", theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 4 || inner.width < 16 {
+        return;
+    }
+
+    let w = inner.width as usize;
+    let body_w = w.saturating_sub(4).max(1);
+    let msg_lines = (message.chars().count() + 2).div_ceil(body_w).clamp(1, 3);
+    let url_lines = usize::from(url.is_some());
+    let target_lines = usize::from(!retry_target.trim().is_empty());
+    let needed_top = (msg_lines + url_lines + target_lines + 1)
+        .min((inner.height as usize).saturating_sub(options.len().min(3)));
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(needed_top as u16), Constraint::Min(1)])
+        .split(inner);
+
+    let mut top_lines: Vec<Line<'static>> = vec![Line::from(Span::styled(
+        format!("  {message}"),
+        Style::default().fg(theme.fg),
+    ))];
+    if let Some(u) = url {
+        top_lines.push(Line::from(vec![
+            Span::styled("  URL: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                truncate_chars(u, w.saturating_sub(8)),
+                Style::default()
+                    .fg(accent)
+                    .add_modifier(Modifier::UNDERLINED),
+            ),
+        ]));
+    }
+    if !retry_target.trim().is_empty() {
+        top_lines.push(Line::from(vec![
+            Span::styled("  Target: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                truncate_chars(retry_target, w.saturating_sub(11)),
+                Style::default().fg(theme.fg_dim),
+            ),
+        ]));
+    }
+    frame.render_widget(
+        Paragraph::new(top_lines).wrap(Wrap { trim: false }),
+        chunks[0],
+    );
+
+    let mut opt_lines: Vec<Line<'static>> = Vec::with_capacity(options.len());
+    let list_h = chunks[1].height as usize;
+    let scroll = if options.len() <= list_h {
+        0
+    } else {
+        selected
+            .saturating_add(1)
+            .saturating_sub(list_h)
+            .min(options.len().saturating_sub(list_h))
+    };
+    for (idx, opt) in options.iter().enumerate().skip(scroll).take(list_h.max(1)) {
+        let is_sel = idx == selected;
+        let bg = if is_sel {
+            theme.selection_bg
+        } else {
+            theme.modal_bg
+        };
+        let o_col = truncate_chars(opt, w.saturating_sub(5));
+        let used = 3 + o_col.chars().count();
+        let tail = " ".repeat(w.saturating_sub(used));
+        opt_lines.push(Line::from(vec![
+            Span::styled(
+                if is_sel { " ❯ " } else { "   " },
+                Style::default()
+                    .fg(accent)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                o_col,
+                Style::default()
+                    .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                    .bg(bg)
+                    .add_modifier(if is_sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            ),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+    }
+    frame.render_widget(Paragraph::new(opt_lines), chunks[1]);
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

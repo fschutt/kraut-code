@@ -221,6 +221,7 @@ fn handle_sandbox_config_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiComm
         return vec![TuiCommand::Quit];
     }
     if let Some(policy) = confirm_policy {
+        state.sandbox_policy = policy.clone();
         state.phase = ScreenPhase::Main;
         state.status_message = Some("Sandbox policy applied.".to_string());
         return vec![TuiCommand::ConfirmSandboxPolicy(policy)];
@@ -242,6 +243,17 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
         KeyCode::Char('o') if ctrl => {
             state.config.focus_mode = !state.config.focus_mode;
             return vec![TuiCommand::ConfigChanged(state.config.clone())];
+        }
+        KeyCode::Char('p') if ctrl => {
+            state.active_modal = Some(ActiveModal::SandboxModal {
+                tab: SandboxModalTab::Policy,
+                selected: 0,
+                policy: state.sandbox_policy.clone(),
+                editing: None,
+                needs: Vec::new(),
+                overlay_files: Vec::new(),
+            });
+            return vec![TuiCommand::OpenSandboxPermissions];
         }
         KeyCode::Char('t') if ctrl => {
             state.tools_expanded = !state.tools_expanded;
@@ -1456,12 +1468,35 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     KeyCode::Tab | KeyCode::Right => {
                         *tab = tab.next();
                         *selected = 0;
+                        if *tab == SandboxModalTab::Needs {
+                            let max_pending_id = needs
+                                .iter()
+                                .filter(|n| n.allowed.is_none())
+                                .map(|n| n.id)
+                                .max()
+                                .unwrap_or(0);
+                            if max_pending_id > state.last_prompted_need_id {
+                                state.last_prompted_need_id = max_pending_id;
+                            }
+                        }
                     }
                     KeyCode::BackTab | KeyCode::Left => {
                         *tab = tab.prev();
                         *selected = 0;
+                        if *tab == SandboxModalTab::Needs {
+                            let max_pending_id = needs
+                                .iter()
+                                .filter(|n| n.allowed.is_none())
+                                .map(|n| n.id)
+                                .max()
+                                .unwrap_or(0);
+                            if max_pending_id > state.last_prompted_need_id {
+                                state.last_prompted_need_id = max_pending_id;
+                            }
+                        }
                     }
                     KeyCode::Char('s') => {
+                        state.sandbox_policy = policy.clone();
                         cmds.push(TuiCommand::UpdateSandboxPolicy {
                             policy: policy.clone(),
                             persist: true,
@@ -1520,6 +1555,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                             need.allowed = Some(allow);
                             if allow {
                                 policy.allow_need(need.kind, &need.target);
+                                state.sandbox_policy = policy.clone();
                             }
                             let id = need.id;
                             let target = need.target.clone();
@@ -1569,6 +1605,46 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     });
                     close = true;
                 }
+            }
+            _ => {}
+        },
+        ActiveModal::AzciActionModal {
+            kind,
+            url,
+            options,
+            selected,
+            retry_target,
+            is_ci,
+            network,
+            ..
+        } => match key.code {
+            KeyCode::Esc => close = true,
+            KeyCode::Up | KeyCode::Char('k') => {
+                if !options.is_empty() {
+                    *selected = if *selected == 0 {
+                        options.len().saturating_sub(1)
+                    } else {
+                        selected.saturating_sub(1)
+                    };
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if !options.is_empty() {
+                    *selected = (*selected + 1) % options.len();
+                }
+            }
+            KeyCode::Enter => {
+                if *selected < options.len() {
+                    cmds.push(TuiCommand::AzciActionChoice {
+                        kind: *kind,
+                        index: *selected,
+                        url: url.clone(),
+                        retry_target: retry_target.clone(),
+                        is_ci: *is_ci,
+                        network: network.clone(),
+                    });
+                }
+                close = true;
             }
             _ => {}
         },

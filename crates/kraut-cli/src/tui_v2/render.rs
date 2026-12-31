@@ -2,7 +2,8 @@ use crate::tui_v2::modals::render_modal;
 use crate::tui_v2::theme::Theme;
 use crate::tui_v2::view_model::{
     DiffLine, DiffLineKind, EffortLevelView, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT,
-    ScreenPhase, ToolRunStatus, TranscriptEntry, TuiState, sandbox_field_rows,
+    SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE, ScreenPhase, ToolRunStatus, TranscriptEntry,
+    TuiState, sandbox_field_rows,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -34,6 +35,7 @@ pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
             &policy,
             selected,
             editing.as_ref().map(|(r, s)| (*r, s.as_str())),
+            &state.detected_secrets_stores,
             state.status_message.as_deref(),
             &theme,
         ),
@@ -112,12 +114,14 @@ pub fn render_trust_dialog(frame: &mut Frame, area: Rect, state: &TuiState, them
 }
 
 /// Renders the startup sandbox configuration screen for `--safely-skip-permissions`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_sandbox_config(
     frame: &mut Frame,
     area: Rect,
     policy: &kraut_core::SandboxPolicy,
     selected: usize,
     editing: Option<(usize, &str)>,
+    detected_secrets_stores: &[String],
     status_message: Option<&str>,
     theme: &Theme,
 ) {
@@ -221,9 +225,19 @@ pub fn render_sandbox_config(
 
     let mut footer_lines: Vec<Line<'static>> = Vec::with_capacity(2);
     if let Some((row, buf)) = editing {
+        let stores_hint;
         let hint = match row {
             1 | 2 => "off | anyPublic | host1, *.host2",
             7 => "cpu%, mem_mb, timeout_s (or none)",
+            SANDBOX_ROW_SECRETS_STORE => {
+                if detected_secrets_stores.is_empty() {
+                    "off | store name"
+                } else {
+                    stores_hint = format!("off | detected: {}", detected_secrets_stores.join(", "));
+                    stores_hint.as_str()
+                }
+            }
+            SANDBOX_ROW_CACHE_URL => "off | https://cache.azlin.io | URL",
             _ => "comma-separated",
         };
         let label = fields.get(row).map(|(l, _, _)| *l).unwrap_or("value");
@@ -247,6 +261,15 @@ pub fn render_sandbox_config(
             footer_lines.push(Line::from(Span::styled(
                 format!(" {}", truncate_chars(msg, w.saturating_sub(2))),
                 Style::default().fg(theme.warning),
+            )));
+        } else if selected == SANDBOX_ROW_SECRETS_STORE && !detected_secrets_stores.is_empty() {
+            let hint = format!(
+                " Detected secrets stores: {}",
+                detected_secrets_stores.join(", ")
+            );
+            footer_lines.push(Line::from(Span::styled(
+                truncate_chars(&hint, w.saturating_sub(1)),
+                Style::default().fg(theme.fg_muted),
             )));
         }
         footer_lines.push(Line::from(Span::styled(
@@ -324,14 +347,17 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
     // Dynamic prompt height: 1..=6 lines, clamped so hint + rules + footer + >=1 convo row fit.
     let inner_input_w = area.width.saturating_sub(3) as usize; // "❯ " + 1 margin
     let prompt_content_lines = compute_wrapped_input_lines(&state.input, inner_input_w.max(1));
-    let fixed_chrome = header_height.saturating_add(4); // hint + top rule + bottom rule + footer
+    let footer_height: u16 = if area.height >= 7 { 2 } else { 1 };
+    let fixed_chrome = header_height
+        .saturating_add(3)
+        .saturating_add(footer_height); // hint + top rule + bottom rule + footer
     let max_prompt = area
         .height
         .saturating_sub(fixed_chrome.saturating_add(1))
         .clamp(1, 6);
     let prompt_lines = (prompt_content_lines as u16).clamp(1, max_prompt);
 
-    // Layout: Header | Conversation | Status Hint (◉ xhigh · /effort) | Top Rule | Prompt | Bottom Rule | Footer Mode
+    // Layout: Header | Conversation | Status Hint (◉ xhigh · /effort) | Top Rule | Prompt | Bottom Rule | Footer (2 lines)
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -341,7 +367,7 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
             Constraint::Length(1),
             Constraint::Length(prompt_lines),
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(footer_height),
         ])
         .split(area);
 
@@ -1491,35 +1517,28 @@ fn render_prompt_input(
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let w = area.width as usize;
     let (icon, label) = state.mode.footer_label();
     let mode_color = mode_color(state.mode, theme);
 
     let left = format!("  {icon} {label} ");
     let cycle_hint = "(shift+tab to cycle)";
 
-    let mut spans = vec![
+    let mut line0 = vec![
         Span::styled(left.clone(), Style::default().fg(mode_color)),
         Span::styled(cycle_hint, Style::default().fg(theme.fg_dim)),
     ];
 
-    // Subtle right-aligned usage info only on wider terminals when non-zero
+    // If the terminal is too short for the second footer line, keep a compact pending badge here.
     let mut left_len = left.chars().count() + cycle_hint.len();
-    if state.pending_access_needs > 0 {
-        let full_badge = format!(
-            " · sandbox: {} pending (/sandbox)",
-            state.pending_access_needs
-        );
-        let short_badge = format!(" · sandbox: {} (/sandbox)", state.pending_access_needs);
-        let w = area.width as usize;
-        let badge = if w >= left_len + full_badge.chars().count() {
-            full_badge
-        } else if w >= left_len + short_badge.chars().count() {
-            short_badge
-        } else {
-            format!(" · sb:{}", state.pending_access_needs)
-        };
+    if area.height < 2 && state.pending_access_needs > 0 {
+        let badge = format!(" · sb:{}", state.pending_access_needs);
         left_len += badge.chars().count();
-        spans.push(Span::styled(badge, Style::default().fg(theme.warning)));
+        line0.push(Span::styled(badge, Style::default().fg(theme.warning)));
     }
     let right_text = if state.usage.cost_usd > 0.0 {
         format!(
@@ -1533,13 +1552,163 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
         String::new()
     };
 
-    if !right_text.is_empty() && area.width as usize > left_len + right_text.len() + 4 {
-        let gap = area.width as usize - left_len - right_text.len();
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(Span::styled(right_text, Style::default().fg(theme.fg_dim)));
+    if !right_text.is_empty() && w > left_len + right_text.len() + 4 {
+        let gap = w - left_len - right_text.len();
+        line0.push(Span::raw(" ".repeat(gap)));
+        line0.push(Span::styled(right_text, Style::default().fg(theme.fg_dim)));
     }
 
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let mut lines = vec![Line::from(line0)];
+    if area.height >= 2 {
+        lines.push(build_sandbox_footer_line(state, w, theme));
+    }
+
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn clamp_styled_spans(parts: Vec<(String, Style)>, max_w: usize) -> Line<'static> {
+    let mut used = 0usize;
+    let mut spans = Vec::with_capacity(parts.len());
+    for (text, style) in parts {
+        if used >= max_w {
+            break;
+        }
+        let rem = max_w - used;
+        let len = text.chars().count();
+        if len <= rem {
+            used += len;
+            spans.push(Span::styled(text, style));
+        } else {
+            spans.push(Span::styled(truncate_chars(&text, rem), style));
+            break;
+        }
+    }
+    Line::from(spans)
+}
+
+fn build_sandbox_footer_line(state: &TuiState, w: usize, theme: &Theme) -> Line<'static> {
+    let policy = &state.sandbox_policy;
+    let wasm = policy.wasm_sandbox_label();
+    let secrets = policy.secrets_label();
+    let cache = policy.cache_label();
+    let pending = state.pending_access_needs;
+
+    let muted = Style::default().fg(theme.fg_dim);
+    let sep = Style::default().fg(theme.rule);
+    let wasm_style = match wasm {
+        "on" => Style::default().fg(theme.success),
+        "auto" => Style::default().fg(theme.accent_secondary),
+        _ => Style::default().fg(theme.warning),
+    };
+    let secrets_style = if secrets == "off" {
+        muted
+    } else if secrets.starts_with("ro:") {
+        Style::default().fg(theme.success)
+    } else {
+        Style::default().fg(theme.warning)
+    };
+    let cache_style = if cache == "off" {
+        muted
+    } else {
+        Style::default().fg(theme.fg_muted)
+    };
+    let pending_style = Style::default()
+        .fg(theme.warning)
+        .add_modifier(Modifier::BOLD);
+
+    let full_parts = |hint: &str,
+                      wasm_lbl: &str,
+                      sec_lbl: &str,
+                      sec_val: &str,
+                      cache_lbl: &str,
+                      cache_val: &str,
+                      pending_text: &str|
+     -> Vec<(String, Style)> {
+        let mut p = vec![
+            (format!("  {wasm_lbl}"), muted),
+            (wasm.to_string(), wasm_style),
+            (" · ".to_string(), sep),
+            (sec_lbl.to_string(), muted),
+            (sec_val.to_string(), secrets_style),
+            (" · ".to_string(), sep),
+            (cache_lbl.to_string(), muted),
+            (cache_val.to_string(), cache_style),
+        ];
+        if pending > 0 {
+            p.push((" · ".to_string(), sep));
+            p.push((pending_text.to_string(), pending_style));
+        }
+        p.push((hint.to_string(), muted));
+        p
+    };
+    let total_chars =
+        |parts: &[(String, Style)]| -> usize { parts.iter().map(|(s, _)| s.chars().count()).sum() };
+
+    let pending_full = format!("{pending} pending");
+    let pending_short = format!("{pending}!");
+    let tier1 = full_parts(
+        " (ctrl+p permissions)",
+        "wasm sandbox: ",
+        "secrets: ",
+        &secrets,
+        "cache: ",
+        &cache,
+        &pending_full,
+    );
+    if total_chars(&tier1) <= w {
+        return Line::from(
+            tier1
+                .into_iter()
+                .map(|(t, s)| Span::styled(t, s))
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    let tier2 = full_parts(
+        " (ctrl+p)",
+        "wasm sandbox: ",
+        "secrets: ",
+        &secrets,
+        "cache: ",
+        &cache,
+        &pending_full,
+    );
+    if total_chars(&tier2) <= w {
+        return Line::from(
+            tier2
+                .into_iter()
+                .map(|(t, s)| Span::styled(t, s))
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    let short_sec = truncate_chars(&secrets, 16);
+    let short_cache = truncate_chars(&cache, 18);
+    let tier3 = full_parts(
+        " (ctrl+p)",
+        "wasm:",
+        "sec:",
+        &short_sec,
+        "cache:",
+        &short_cache,
+        &pending_full,
+    );
+    if total_chars(&tier3) <= w {
+        return Line::from(
+            tier3
+                .into_iter()
+                .map(|(t, s)| Span::styled(t, s))
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    let mut tier4 = vec![("  sb:".to_string(), muted), (wasm.to_string(), wasm_style)];
+    if pending > 0 {
+        tier4.push((" · ".to_string(), sep));
+        tier4.push((pending_short, pending_style));
+    }
+    tier4.push((" (ctrl+p)".to_string(), muted));
+    clamp_styled_spans(tier4, w)
 }
 
 /// Floating `/` autocomplete popup rendered directly above the prompt bar.

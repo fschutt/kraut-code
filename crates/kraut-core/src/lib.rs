@@ -60,8 +60,9 @@ pub use auto_router::{
     is_local_spec, parse_auto_pool, rank_model, select_from_pool,
 };
 pub use azci_bridge::{
-    AzciNetworkChoice, DoorHandle, RunEngine, RunOutcome, RunTarget, classify_run_target,
-    detect_azci_network, detect_wasmer_bin, discover_ci_workflows,
+    AzciActionKind, AzciActionPrompt, AzciNetworkChoice, DoorEndpoint, DoorHandle, RunEngine,
+    RunOutcome, RunTarget, classify_azci_error, classify_run_target, detect_azci_network,
+    detect_wasmer_bin, discover_ci_workflows, discover_secrets_stores,
     dispatch_cli as azci_dispatch_cli, ensure_door_for_policy, flush_live_door_refused,
     has_cached_wasmer_bash, open_door_proxy, open_door_proxy_if_needed,
     run_azci_via_self_streaming, run_local_sandboxed_streaming,

@@ -202,6 +202,9 @@ pub struct SandboxSettings {
     pub timeout_secs: Option<u64>,
     pub prefer_wasix: Option<bool>,
     pub azci_network: Option<String>,
+    pub secrets_store: Option<String>,
+    pub secrets_read_only: Option<bool>,
+    pub cache_url: Option<String>,
 }
 
 impl SandboxSettings {
@@ -254,6 +257,15 @@ impl SandboxSettings {
         }
         if other.azci_network.is_some() {
             self.azci_network = other.azci_network.clone();
+        }
+        if other.secrets_store.is_some() {
+            self.secrets_store = other.secrets_store.clone();
+        }
+        if other.secrets_read_only.is_some() {
+            self.secrets_read_only = other.secrets_read_only;
+        }
+        if other.cache_url.is_some() {
+            self.cache_url = other.cache_url.clone();
         }
     }
 }
@@ -740,6 +752,9 @@ mod tests {
         assert_eq!(sb.mode.as_deref(), Some("auto"));
         assert!(sb.read_paths.is_empty());
         assert!(sb.network_read.is_none());
+        assert!(sb.secrets_store.is_none());
+        assert!(sb.secrets_read_only.is_none());
+        assert!(sb.cache_url.is_none());
 
         let full: Settings = serde_json::from_str(
             r#"{
@@ -756,7 +771,10 @@ mod tests {
                     "memoryLimitMb": 1024,
                     "timeoutSecs": 90,
                     "preferWasix": true,
-                    "azciNetwork": "home"
+                    "azciNetwork": "home",
+                    "secretsStore": "azlin",
+                    "secretsReadOnly": true,
+                    "cacheUrl": "https://cache.azlin.io"
                 }
             }"#,
         )
@@ -776,5 +794,8 @@ mod tests {
         );
         assert_eq!(merged.network_write, Some(NetworkPolicySettings::Off));
         assert_eq!(merged.azci_network.as_deref(), Some("home"));
+        assert_eq!(merged.secrets_store.as_deref(), Some("azlin"));
+        assert_eq!(merged.secrets_read_only, Some(true));
+        assert_eq!(merged.cache_url.as_deref(), Some("https://cache.azlin.io"));
     }
 }

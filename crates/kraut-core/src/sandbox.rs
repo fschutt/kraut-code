@@ -390,6 +390,9 @@ pub fn clear_access_needs() {
     q.items.clear();
 }
 
+/// Default shared build cache endpoint (matches `azci`'s `AZCI_CACHE_REMOTE` default).
+pub const DEFAULT_CACHE_URL: &str = "https://cache.azlin.io";
+
 /// Complete live policy governing `--safely-skip-permissions`, `/sandbox`, `tools.rs`, and `/run`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxPolicy {
@@ -406,6 +409,21 @@ pub struct SandboxPolicy {
     pub timeout_secs: Option<u64>,
     pub prefer_wasix: bool,
     pub azci_network: Option<String>,
+    pub secrets_store: Option<String>,
+    pub secrets_read_only: bool,
+    pub cache_url: Option<String>,
+}
+
+fn normalize_optional_setting(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("off")
+        || trimmed.eq_ignore_ascii_case("none")
+    {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn expand_tilde(raw: &str) -> PathBuf {
@@ -446,6 +464,9 @@ impl SandboxPolicy {
             timeout_secs: Some(120),
             prefer_wasix: true,
             azci_network: None,
+            secrets_store: None,
+            secrets_read_only: true,
+            cache_url: Some(DEFAULT_CACHE_URL.to_string()),
         }
     }
 
@@ -494,6 +515,15 @@ impl SandboxPolicy {
         if s.azci_network.is_some() {
             policy.azci_network = s.azci_network.clone();
         }
+        if let Some(ref store) = s.secrets_store {
+            policy.secrets_store = normalize_optional_setting(store);
+        }
+        if let Some(ro) = s.secrets_read_only {
+            policy.secrets_read_only = ro;
+        }
+        if let Some(ref url) = s.cache_url {
+            policy.cache_url = normalize_optional_setting(url).filter(|u| u != "0");
+        }
         policy
     }
 
@@ -520,6 +550,54 @@ impl SandboxPolicy {
             timeout_secs: self.timeout_secs,
             prefer_wasix: Some(self.prefer_wasix),
             azci_network: self.azci_network.clone(),
+            secrets_store: Some(
+                self.secrets_store
+                    .clone()
+                    .unwrap_or_else(|| "off".to_string()),
+            ),
+            secrets_read_only: Some(self.secrets_read_only),
+            cache_url: Some(self.cache_url.clone().unwrap_or_else(|| "off".to_string())),
+        }
+    }
+
+    /// Concise display label for the configured secrets store (`"off"`, `"ro:<name>"`, `"rw:<name>"`).
+    pub fn secrets_label(&self) -> String {
+        match self
+            .secrets_store
+            .as_deref()
+            .and_then(normalize_optional_setting)
+        {
+            Some(name) if self.secrets_read_only => format!("ro:{name}"),
+            Some(name) => format!("rw:{name}"),
+            None => "off".to_string(),
+        }
+    }
+
+    /// Concise display label for the build cache URL (`"cache.azlin.io"` or `"off"`).
+    pub fn cache_label(&self) -> String {
+        match self
+            .cache_url
+            .as_deref()
+            .and_then(normalize_optional_setting)
+            .filter(|u| u != "0")
+        {
+            Some(url) => {
+                let without_scheme = url
+                    .strip_prefix("https://")
+                    .or_else(|| url.strip_prefix("http://"))
+                    .unwrap_or(&url);
+                without_scheme.trim_end_matches('/').to_string()
+            }
+            None => "off".to_string(),
+        }
+    }
+
+    /// Concise display label for sandbox enforcement mode (`"on"`, `"auto"`, `"off"`).
+    pub fn wasm_sandbox_label(&self) -> &'static str {
+        match self.mode {
+            SandboxMode::Strict => "on",
+            SandboxMode::Auto => "auto",
+            SandboxMode::Off => "off",
         }
     }
 
@@ -1528,6 +1606,10 @@ pub fn build_sandboxed_command_spec(
         }
     }
 
+    let cache_val = policy.cache_url.as_deref().unwrap_or("off");
+    env_set.retain(|(ek, _)| ek != "AZCI_CACHE_REMOTE");
+    env_set.push(("AZCI_CACHE_REMOTE".to_string(), cache_val.to_string()));
+
     Ok(SandboxedCommandSpec {
         program,
         args,
@@ -1900,5 +1982,51 @@ mod tests {
         assert!(p.network_read.allows_host("docs.rs"));
         assert!(p.network_write.allows_host("api.example.com"));
         assert!(p.open_ports.contains(&8080));
+    }
+
+    #[test]
+    fn secrets_cache_and_wasm_labels_and_settings_roundtrip() {
+        let cwd = Path::new("/tmp");
+        let locked = SandboxPolicy::locked_for_cwd(cwd);
+        assert_eq!(locked.secrets_store, None);
+        assert!(locked.secrets_read_only);
+        assert_eq!(locked.cache_url.as_deref(), Some(DEFAULT_CACHE_URL));
+        assert_eq!(locked.secrets_label(), "off");
+        assert_eq!(locked.cache_label(), "cache.azlin.io");
+        assert_eq!(locked.wasm_sandbox_label(), "on");
+
+        let mut custom = locked;
+        custom.mode = SandboxMode::Auto;
+        custom.secrets_store = Some("azlin".into());
+        custom.secrets_read_only = false;
+        custom.cache_url = Some("http://localhost:9000/".into());
+        assert_eq!(custom.secrets_label(), "rw:azlin");
+        assert_eq!(custom.cache_label(), "localhost:9000");
+        assert_eq!(custom.wasm_sandbox_label(), "auto");
+
+        let mut off_settings = custom.to_settings();
+        off_settings.mode = Some("off".into());
+        off_settings.secrets_store = Some("none".into());
+        off_settings.secrets_read_only = Some(true);
+        off_settings.cache_url = Some("off".into());
+        let restored = SandboxPolicy::from_settings(&off_settings, cwd);
+        assert_eq!(restored.secrets_store, None);
+        assert!(restored.secrets_read_only);
+        assert_eq!(restored.cache_url, None);
+        assert_eq!(restored.secrets_label(), "off");
+        assert_eq!(restored.cache_label(), "off");
+        assert_eq!(restored.wasm_sandbox_label(), "off");
+
+        let empty_url = SandboxSettings {
+            cache_url: Some("   ".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            SandboxPolicy::from_settings(&empty_url, cwd).cache_url,
+            None
+        );
+
+        let default_url = SandboxPolicy::from_settings(&SandboxSettings::default(), cwd);
+        assert_eq!(default_url.cache_url.as_deref(), Some(DEFAULT_CACHE_URL));
     }
 }

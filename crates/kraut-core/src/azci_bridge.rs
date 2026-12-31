@@ -34,6 +34,26 @@ pub enum RunTarget {
     LocalSandbox { cmd: String },
 }
 
+/// Loopback proxy address and environment variables returned by [`ensure_door_for_policy`].
+pub type DoorEndpoint = (SocketAddr, Vec<(String, String)>);
+
+/// Actionable failure class detected from `azci` / build / sandbox output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AzciActionKind {
+    PaymentRequired,
+    NoRunners,
+    VaultRequired,
+}
+
+/// Structured prompt surfaced when an `azci` or sandboxed command fails for a recoverable reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AzciActionPrompt {
+    pub kind: AzciActionKind,
+    pub message: String,
+    pub url: Option<String>,
+    pub options: Vec<String>,
+}
+
 /// Detected `azci` mesh network state for `/run ci`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AzciNetworkChoice {
@@ -151,6 +171,161 @@ pub fn detect_azci_network(cwd: &Path, policy: &SandboxPolicy) -> AzciNetworkCho
     }
 
     AzciNetworkChoice::NeedsChoice(choices)
+}
+
+/// Discover configured `azci` secrets store names quietly by reading `<node_dir>/stores.json`
+/// without triggering OS Keychain prompts.
+pub fn discover_secrets_stores() -> Vec<String> {
+    const MAX_STORES_JSON_BYTES: u64 = 256 * 1024;
+    let node_dir = azci::nodehome::node_dir()
+        .ok()
+        .or_else(|| dirs::home_dir().map(|h| h.join(".azlin").join("ci")));
+    let Some(dir) = node_dir else {
+        return Vec::new();
+    };
+    let path = dir.join("stores.json");
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if !meta.is_file() || meta.len() > MAX_STORES_JSON_BYTES {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(entries) = json.get("stores").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut names = Vec::new();
+    for entry in entries {
+        if let Some(name) = entry.get("name").and_then(serde_json::Value::as_str) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() && !names.iter().any(|existing| existing == trimmed) {
+                names.push(trimmed.to_string());
+            }
+        }
+    }
+    if let Some(active) = json.get("active").and_then(serde_json::Value::as_str) {
+        let trimmed = active.trim();
+        if let Some(pos) = names.iter().position(|n| n == trimmed) {
+            let active_name = names.remove(pos);
+            names.insert(0, active_name);
+        }
+    }
+    names
+}
+
+fn contains_word(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = haystack.get(start..).and_then(|s| s.find(needle)) {
+        let idx = start + rel;
+        let end = idx + needle.len();
+        let before_ok = idx == 0
+            || bytes
+                .get(idx.saturating_sub(1))
+                .is_none_or(|b| !b.is_ascii_alphanumeric());
+        let after_ok = bytes.get(end).is_none_or(|b| !b.is_ascii_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+fn extract_first_https_url(text: &str) -> Option<String> {
+    let idx = text.find("https://")?;
+    let rest = &text[idx..];
+    let raw: String = rest
+        .chars()
+        .take_while(|c| {
+            !c.is_whitespace() && !matches!(c, ')' | ']' | '>' | '"' | '\'' | ',' | ';' | '`')
+        })
+        .collect();
+    let cleaned = raw.trim_end_matches('.');
+    let after_scheme = cleaned.strip_prefix("https://")?;
+    if after_scheme.is_empty() {
+        return None;
+    }
+    Some(cleaned.to_string())
+}
+
+/// Classify actionable `azci` / build / sandbox errors into a structured recovery prompt.
+pub fn classify_azci_error(output: &str, policy: &SandboxPolicy) -> Option<AzciActionPrompt> {
+    if output.trim().is_empty() {
+        return None;
+    }
+    let lower = output.to_ascii_lowercase();
+
+    let is_payment = lower.contains("insufficient credits")
+        || lower.contains("no payment")
+        || lower.contains("billing")
+        || lower.contains("top up")
+        || lower.contains("quota exceeded")
+        || lower.contains("payment required")
+        || contains_word(&lower, "402");
+    if is_payment {
+        let url =
+            extract_first_https_url(output).or_else(|| Some("https://azlin.io/billing".into()));
+        return Some(AzciActionPrompt {
+            kind: AzciActionKind::PaymentRequired,
+            message: "Payment or billing credits are required to continue this azci run.".into(),
+            url,
+            options: vec![
+                "Open billing / top-up page".into(),
+                "Configure crypto / x402 budget (/search)".into(),
+                "Cancel".into(),
+            ],
+        });
+    }
+
+    let is_no_runners = lower.contains("no runner")
+        || lower.contains("in no network")
+        || lower.contains("no online member")
+        || lower.contains("no answer")
+        || lower.contains("not answered")
+        || lower.contains("runner offline");
+    if is_no_runners {
+        return Some(AzciActionPrompt {
+            kind: AzciActionKind::NoRunners,
+            message: "No online azci runner answered for this job.".into(),
+            url: None,
+            options: vec![
+                "Run locally in sandbox".into(),
+                "Switch azci network".into(),
+                "Cancel".into(),
+            ],
+        });
+    }
+
+    let mentions_secret_context =
+        lower.contains("secret") || lower.contains("store") || lower.contains("vault");
+    let is_vault = lower.contains("secret store")
+        || lower.contains("secrets store")
+        || lower.contains("no secrets")
+        || lower.contains("keyring")
+        || lower.contains("vault")
+        || ((lower.contains("unauthenticated") || contains_word(&lower, "401"))
+            && (policy.secrets_store.is_none() || mentions_secret_context));
+    if is_vault {
+        return Some(AzciActionPrompt {
+            kind: AzciActionKind::VaultRequired,
+            message: "A secrets store or vault authentication is required for this run.".into(),
+            url: None,
+            options: vec![
+                "Connect secrets store (/sandbox)".into(),
+                "Retry without secrets".into(),
+                "Cancel".into(),
+            ],
+        });
+    }
+
+    None
 }
 
 /// Locate a `wasmer` binary on `PATH` or in standard `~/.azci/bin` / `~/.wasmer/bin` locations.
@@ -459,7 +634,7 @@ fn live_door_slot() -> &'static Mutex<Option<CachedDoor>> {
 pub fn ensure_door_for_policy(
     policy: &SandboxPolicy,
     force_when_closed: bool,
-) -> Result<Option<(SocketAddr, Vec<(String, String)>)>, String> {
+) -> Result<Option<DoorEndpoint>, String> {
     if !force_when_closed && !policy.network_read.is_open() && !policy.network_write.is_open() {
         return Ok(None);
     }
@@ -604,6 +779,9 @@ fn spawn_wasix_with_azci(
     if let Some((_, penv)) = door {
         guest_vars.extend(penv.iter().cloned());
     }
+    let cache_val = policy.cache_url.as_deref().unwrap_or("off");
+    guest_vars.retain(|(k, _)| k != "AZCI_CACHE_REMOTE");
+    guest_vars.push(("AZCI_CACHE_REMOTE".to_string(), cache_val.to_string()));
 
     let spec = azci::job::Spec {
         command: cmd.to_string(),
@@ -923,5 +1101,42 @@ mod tests {
             detect_azci_network(Path::new("/nonexistent"), &policy),
             AzciNetworkChoice::Configured("studio".into())
         );
+    }
+
+    #[test]
+    fn classify_azci_error_detects_payment_runners_and_vault() {
+        let mut policy = SandboxPolicy::locked_for_cwd(Path::new("/tmp"));
+
+        let pay = classify_azci_error(
+            "HTTP 402 insufficient credits; top up at https://pay.azlin.io/topup.",
+            &policy,
+        )
+        .expect("payment prompt");
+        assert_eq!(pay.kind, AzciActionKind::PaymentRequired);
+        assert_eq!(pay.url.as_deref(), Some("https://pay.azlin.io/topup"));
+        assert_eq!(pay.options.len(), 3);
+
+        let pay_default = classify_azci_error("quota exceeded for workspace", &policy)
+            .expect("default billing url");
+        assert_eq!(pay_default.url.as_deref(), Some("https://azlin.io/billing"));
+
+        let runners = classify_azci_error("error: no online member answered", &policy)
+            .expect("no runners prompt");
+        assert_eq!(runners.kind, AzciActionKind::NoRunners);
+        assert_eq!(runners.url, None);
+        assert_eq!(runners.options.len(), 3);
+
+        let vault = classify_azci_error("401 unauthenticated", &policy).expect("vault prompt");
+        assert_eq!(vault.kind, AzciActionKind::VaultRequired);
+        assert_eq!(vault.options.len(), 3);
+
+        policy.secrets_store = Some("azlin".into());
+        assert!(classify_azci_error("401 unauthenticated", &policy).is_none());
+        let vault_explicit = classify_azci_error("vault secret store locked (401)", &policy)
+            .expect("explicit vault prompt");
+        assert_eq!(vault_explicit.kind, AzciActionKind::VaultRequired);
+
+        assert!(classify_azci_error("error code 4028 in build script", &policy).is_none());
+        assert!(classify_azci_error("compiled cleanly", &policy).is_none());
     }
 }

@@ -1077,7 +1077,17 @@ async fn run_interactive_tui(
             editing: None,
         };
     }
-    initial_state.pending_access_needs = kraut_core::pending_access_needs_count();
+    initial_state.sandbox_policy = kraut_core::effective_policy(&agent_cfg.cwd);
+    initial_state.detected_secrets_stores = kraut_core::discover_secrets_stores();
+    let initial_needs = kraut_core::list_access_needs();
+    initial_state.pending_access_needs =
+        initial_needs.iter().filter(|n| n.allowed.is_none()).count();
+    initial_state.last_prompted_need_id = initial_needs
+        .iter()
+        .filter(|n| n.allowed.is_none())
+        .map(|n| n.id)
+        .max()
+        .unwrap_or(0);
     if let Some(ref t) = settings.theme
         && let Ok(parsed) = t.parse::<tui_v2::ThemeId>()
     {
@@ -1450,13 +1460,16 @@ async fn run_interactive_tui(
                     kraut_core::set_active_policy(policy.clone());
                     kraut_core::set_sandbox_mode(sb_mode);
                     persist_sandbox_policy(&policy);
+                    let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(policy.clone()));
                     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                        "Sandbox policy active: mode={}, overlay={}, net_read={}, net_write={}, wasix={}",
+                        "Sandbox policy active: mode={}, overlay={}, net_read={}, net_write={}, wasix={}, secrets={}, cache={}",
                         sb_mode.as_str(),
                         if policy.overlay_cwd { "on" } else { "off" },
                         policy.network_read.summary(),
                         policy.network_write.summary(),
-                        if policy.prefer_wasix { "on" } else { "off" }
+                        if policy.prefer_wasix { "on" } else { "off" },
+                        policy.secrets_label(),
+                        policy.cache_label()
                     ))));
                     let _ = ev_tx.send(TuiEvent::SetPendingAccessNeeds(
                         kraut_core::pending_access_needs_count(),
@@ -1472,14 +1485,17 @@ async fn run_interactive_tui(
                     if persist {
                         persist_sandbox_policy(&policy);
                     }
+                    let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(policy.clone()));
                     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
-                        "Sandbox policy updated{}: mode={}, overlay={}, net_read={}, net_write={}, wasix={}",
+                        "Sandbox policy updated{}: mode={}, overlay={}, net_read={}, net_write={}, wasix={}, secrets={}, cache={}",
                         if persist { " (saved)" } else { "" },
                         sb_mode.as_str(),
                         if policy.overlay_cwd { "on" } else { "off" },
                         policy.network_read.summary(),
                         policy.network_write.summary(),
-                        if policy.prefer_wasix { "on" } else { "off" }
+                        if policy.prefer_wasix { "on" } else { "off" },
+                        policy.secrets_label(),
+                        policy.cache_label()
                     ))));
                     let _ = ev_tx.send(TuiEvent::SetPendingAccessNeeds(
                         kraut_core::pending_access_needs_count(),
@@ -1493,6 +1509,7 @@ async fn run_interactive_tui(
                                 p.allow_need(resolved.kind, &resolved.target);
                             });
                             persist_sandbox_policy(&updated);
+                            let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(updated));
                         }
                         let verb = if allow { "allowed" } else { "denied" };
                         let _ =
@@ -1508,7 +1525,153 @@ async fn run_interactive_tui(
                 }
                 TuiCommand::ConfirmRunNetwork { target, network } => {
                     let cwd = cfg.lock().await.cwd.clone();
-                    spawn_azci_run(target, network, cwd, ev_tx.clone());
+                    let policy = kraut_core::effective_policy(&cwd);
+                    spawn_azci_run(
+                        target,
+                        network,
+                        cwd,
+                        policy,
+                        Arc::clone(&last_overlay_files),
+                        ev_tx.clone(),
+                    );
+                }
+                TuiCommand::OpenSandboxPermissions => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let stores = kraut_core::discover_secrets_stores();
+                    let _ = ev_tx.send(TuiEvent::SetDetectedSecretsStores(stores));
+                    send_access_needs_sync(&ev_tx, &cwd, &last_overlay_files, false);
+                }
+                TuiCommand::AzciActionChoice {
+                    kind,
+                    index,
+                    url,
+                    retry_target,
+                    is_ci,
+                    network,
+                } => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let policy = kraut_core::effective_policy(&cwd);
+                    match (kind, index) {
+                        (kraut_core::AzciActionKind::PaymentRequired, 0) => {
+                            let target_url =
+                                url.unwrap_or_else(|| "https://azlin.io/billing".to_string());
+                            match open_url_safely(&target_url) {
+                                Ok(opened) => {
+                                    let _ =
+                                        ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                            format!("Opened billing URL: {opened}"),
+                                        )));
+                                }
+                                Err(err) => {
+                                    let _ = ev_tx.send(TuiEvent::AppendEntry(
+                                        TranscriptEntry::System(format!(
+                                            "Could not launch browser ({err}). Open this billing URL:\n{target_url}"
+                                        )),
+                                    ));
+                                }
+                            }
+                        }
+                        (kraut_core::AzciActionKind::PaymentRequired, 1) => {
+                            send_search_payments_modal(&ev_tx);
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                "Configure search/x402 budget in /search.".to_string(),
+                            )));
+                        }
+                        (kraut_core::AzciActionKind::NoRunners, 0) => {
+                            if !is_ci && !retry_target.trim().is_empty() {
+                                spawn_local_sandbox_run(
+                                    retry_target,
+                                    cwd,
+                                    policy,
+                                    Arc::clone(&last_overlay_files),
+                                    ev_tx.clone(),
+                                );
+                            } else {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    format!(
+                                        "Cannot execute CI event '{retry_target}' directly as a local shell command. Run `/run <cmd>` to execute locally in the sandbox."
+                                    ),
+                                )));
+                            }
+                        }
+                        (kraut_core::AzciActionKind::NoRunners, 1) => {
+                            let mut probe_policy = policy.clone();
+                            probe_policy.azci_network = None;
+                            let mut options = match kraut_core::azci_bridge::detect_azci_network(
+                                &cwd,
+                                &probe_policy,
+                            ) {
+                                kraut_core::azci_bridge::AzciNetworkChoice::NeedsChoice(opts) => {
+                                    opts
+                                }
+                                kraut_core::azci_bridge::AzciNetworkChoice::Configured(net) => {
+                                    vec!["local (here)".to_string(), net]
+                                }
+                            };
+                            if let Some(cur) = policy
+                                .azci_network
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                && !options.iter().any(|o| o == cur)
+                            {
+                                options.push(cur.to_string());
+                            }
+                            let _ = ev_tx.send(TuiEvent::OpenRunNetworkModal {
+                                target: retry_target,
+                                options,
+                            });
+                        }
+                        (kraut_core::AzciActionKind::VaultRequired, 0) => {
+                            let needs = kraut_core::list_access_needs();
+                            let overlay_files = last_overlay_files
+                                .lock()
+                                .ok()
+                                .map(|g| g.clone())
+                                .unwrap_or_default();
+                            let stores = kraut_core::discover_secrets_stores();
+                            let _ = ev_tx.send(TuiEvent::OpenSandboxModal {
+                                policy,
+                                needs,
+                                overlay_files,
+                                tab: tui_v2::SandboxModalTab::Policy,
+                                selected: tui_v2::view_model::SANDBOX_ROW_SECRETS_STORE,
+                                secrets_stores: stores,
+                            });
+                        }
+                        (kraut_core::AzciActionKind::VaultRequired, 1) => {
+                            let mut retry_policy = policy.clone();
+                            retry_policy.secrets_store = None;
+                            if is_ci {
+                                let net = network
+                                    .or_else(|| policy.azci_network.clone())
+                                    .unwrap_or_else(|| "local (here)".to_string());
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    "[run] retrying CI without secrets store configured (note: workflows requiring vault secrets still need /sandbox)".to_string(),
+                                )));
+                                spawn_azci_run(
+                                    retry_target,
+                                    net,
+                                    cwd,
+                                    retry_policy,
+                                    Arc::clone(&last_overlay_files),
+                                    ev_tx.clone(),
+                                );
+                            } else if !retry_target.trim().is_empty() {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    "[run] retrying locally without secrets store".to_string(),
+                                )));
+                                spawn_local_sandbox_run(
+                                    retry_target,
+                                    cwd,
+                                    retry_policy,
+                                    Arc::clone(&last_overlay_files),
+                                    ev_tx.clone(),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                 }
                 TuiCommand::ResumeSession(id) => {
                     let cwd = cfg.lock().await.cwd.clone();
@@ -1688,6 +1851,8 @@ async fn run_interactive_tui(
                         let model_for_cost = c.model.clone();
                         let provider_for_err = c.provider_id.clone();
                         let settings_for_err = settings_clone.clone();
+                        let cwd_for_bridge = c.cwd.clone();
+                        let overlay_for_bridge = Arc::clone(&last_overlay_files);
                         let u_arc = Arc::clone(&usage_arc);
                         let t_arc = Arc::clone(&tc_arc);
                         let bridge = tokio::spawn(async move {
@@ -1731,9 +1896,12 @@ async fn run_interactive_tui(
                                             },
                                             diff: diff_lines,
                                         });
-                                        let _ = ui_tx.send(TuiEvent::SetPendingAccessNeeds(
-                                            kraut_core::pending_access_needs_count(),
-                                        ));
+                                        send_access_needs_sync(
+                                            &ui_tx,
+                                            &cwd_for_bridge,
+                                            &overlay_for_bridge,
+                                            true,
+                                        );
                                     }
                                     AgentEvent::UsageUpdated { usage, cost_usd: _ } => {
                                         let mut total = u_arc.lock().await;
@@ -1770,9 +1938,12 @@ async fn run_interactive_tui(
                                     }
                                     AgentEvent::TurnComplete { .. } => {
                                         kraut_config::mark_key_healthy(&provider_for_err);
-                                        let _ = ui_tx.send(TuiEvent::SetPendingAccessNeeds(
-                                            kraut_core::pending_access_needs_count(),
-                                        ));
+                                        send_access_needs_sync(
+                                            &ui_tx,
+                                            &cwd_for_bridge,
+                                            &overlay_for_bridge,
+                                            true,
+                                        );
                                         let _ = ui_tx.send(TuiEvent::SetBusy(false));
                                     }
                                     _ => {}
@@ -1858,16 +2029,135 @@ fn persist_sandbox_policy(policy: &kraut_core::SandboxPolicy) {
     }
 }
 
+fn send_access_needs_sync(
+    ev_tx: &mpsc::UnboundedSender<TuiEvent>,
+    cwd: &Path,
+    last_overlay_files: &Arc<std::sync::Mutex<Vec<String>>>,
+    auto_prompt: bool,
+) {
+    let policy = kraut_core::effective_policy(cwd);
+    let needs = kraut_core::list_access_needs();
+    let overlay_files = last_overlay_files
+        .lock()
+        .ok()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    let _ = ev_tx.send(TuiEvent::SyncAccessNeeds {
+        policy,
+        needs,
+        overlay_files,
+        auto_prompt,
+    });
+}
+
+fn append_tail_bounded(buf: &mut String, line: &str, max_bytes: usize) {
+    buf.push_str(line);
+    buf.push('\n');
+    if buf.len() > max_bytes {
+        let mut drop_at = buf.len().saturating_sub(max_bytes);
+        while drop_at < buf.len() && !buf.is_char_boundary(drop_at) {
+            drop_at += 1;
+        }
+        buf.drain(..drop_at);
+    }
+}
+
+fn open_url_safely(raw_url: &str) -> Result<String, String> {
+    let trimmed = raw_url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("unsupported URL scheme".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("invalid characters in URL".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '&' | '|' | '^' | '<' | '>' | '%' | '"'))
+    {
+        return Err("disallowed shell characters in URL".to_string());
+    }
+
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(trimmed);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/c", "start", "", trimmed]);
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(trimmed);
+        c
+    };
+
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(trimmed.to_string())
+}
+
+fn send_search_payments_modal(ev_tx: &mpsc::UnboundedSender<TuiEvent>) {
+    let provider = kraut_core::tools::current_search_provider();
+    let brave_key_status = std::env::var("BRAVE_API_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|k| format!("env ({})", kraut_config::mask_key(&k)))
+        .or_else(|| {
+            kraut_config::get_api_key("brave")
+                .map(|k| format!("keyring ({})", kraut_config::mask_key(&k)))
+        })
+        .unwrap_or_else(|| "unset".into());
+    let x402_enabled = provider == "brave-x402"
+        || matches!(
+            std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
+            Some("1" | "true" | "yes" | "on")
+        )
+        || std::env::var("KRAUT_X402_PAYMENT_HEADER")
+            .ok()
+            .is_some_and(|s| !s.trim().is_empty());
+    let cdp_url = std::env::var("KRAUT_CDP_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:9222".into());
+    let selected = match provider.as_str() {
+        "brave-x402" => 1,
+        "cdp" => 2,
+        "duckduckgo" => 3,
+        "off" | "disabled" => 5,
+        _ => 0,
+    };
+    let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
+        provider,
+        brave_key_status,
+        x402_enabled,
+        cdp_url,
+        selected,
+    }));
+}
+
 fn spawn_azci_run(
     event: String,
     network: String,
     cwd: PathBuf,
+    policy: kraut_core::SandboxPolicy,
+    last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
+    const MAX_CAPTURED_BYTES: usize = 64 * 1024;
     let args: Vec<String> = if network == "local (here)" {
-        vec!["run".into(), "--node".into(), "here".into(), event]
+        vec!["run".into(), "--node".into(), "here".into(), event.clone()]
     } else {
-        vec!["run".into(), "-n".into(), network.clone(), event]
+        vec!["run".into(), "-n".into(), network.clone(), event.clone()]
     };
     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
         "[run] azci {} (network: {network})",
@@ -1875,15 +2165,19 @@ fn spawn_azci_run(
     ))));
     let _ = ev_tx.send(TuiEvent::SetBusy(true));
     std::thread::spawn(move || {
+        let mut captured = String::new();
         let mut on_line = |line: &str| {
+            append_tail_bounded(&mut captured, line, MAX_CAPTURED_BYTES);
             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                 line.to_string(),
             )));
         };
+        let mut action_prompt = None;
         match kraut_core::azci_bridge::run_azci_via_self_streaming(&args, &cwd, &mut on_line) {
             Ok(outcome) => {
-                let pending = kraut_core::pending_access_needs_count();
-                let _ = ev_tx.send(TuiEvent::SetPendingAccessNeeds(pending));
+                if outcome.exit_code != 0 {
+                    action_prompt = kraut_core::classify_azci_error(&captured, &policy);
+                }
                 let mut summary = format!(
                     "[run] engine=azci · exit={} · detected_needs={}",
                     outcome.exit_code,
@@ -1895,11 +2189,27 @@ fn spawn_azci_run(
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(summary)));
             }
             Err(e) => {
+                append_tail_bounded(&mut captured, &e, MAX_CAPTURED_BYTES);
+                action_prompt = kraut_core::classify_azci_error(&captured, &policy);
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
                     "[run] azci failed: {e}"
                 ))));
             }
         }
+        let has_action = action_prompt.is_some();
+        if let Some(prompt) = action_prompt {
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::AzciActionModal {
+                kind: prompt.kind,
+                message: prompt.message,
+                url: prompt.url,
+                options: prompt.options,
+                selected: 0,
+                retry_target: event,
+                is_ci: true,
+                network: Some(network),
+            }));
+        }
+        send_access_needs_sync(&ev_tx, &cwd, &last_overlay_files, !has_action);
         let _ = ev_tx.send(TuiEvent::SetBusy(false));
     });
 }
@@ -1911,16 +2221,20 @@ fn spawn_local_sandbox_run(
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
+    const MAX_CAPTURED_BYTES: usize = 64 * 1024;
     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
         "[run] {cmd}"
     ))));
     let _ = ev_tx.send(TuiEvent::SetBusy(true));
     std::thread::spawn(move || {
+        let mut captured = String::new();
         let mut on_line = |line: &str| {
+            append_tail_bounded(&mut captured, line, MAX_CAPTURED_BYTES);
             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                 line.to_string(),
             )));
         };
+        let mut action_prompt = None;
         match kraut_core::azci_bridge::run_local_sandboxed_streaming(
             &cmd,
             &cwd,
@@ -1944,8 +2258,9 @@ fn spawn_local_sandbox_run(
                         .map(|p| p.display().to_string())
                         .collect();
                 }
-                let pending = kraut_core::pending_access_needs_count();
-                let _ = ev_tx.send(TuiEvent::SetPendingAccessNeeds(pending));
+                if outcome.exit_code != 0 {
+                    action_prompt = kraut_core::classify_azci_error(&captured, &policy);
+                }
                 if let Some(note) = outcome.notice {
                     let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
                         "[run] {note}"
@@ -1963,11 +2278,27 @@ fn spawn_local_sandbox_run(
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(summary)));
             }
             Err(e) => {
+                append_tail_bounded(&mut captured, &e, MAX_CAPTURED_BYTES);
+                action_prompt = kraut_core::classify_azci_error(&captured, &policy);
                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
                     "[run] failed: {e}"
                 ))));
             }
         }
+        let has_action = action_prompt.is_some();
+        if let Some(prompt) = action_prompt {
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::AzciActionModal {
+                kind: prompt.kind,
+                message: prompt.message,
+                url: prompt.url,
+                options: prompt.options,
+                selected: 0,
+                retry_target: cmd,
+                is_ci: false,
+                network: None,
+            }));
+        }
+        send_access_needs_sync(&ev_tx, &cwd, &last_overlay_files, !has_action);
         let _ = ev_tx.send(TuiEvent::SetBusy(false));
     });
 }
@@ -2189,43 +2520,7 @@ async fn handle_tui_slash(
             }));
         }
         "search" | "payments" | "web-search" => {
-            let provider = kraut_core::tools::current_search_provider();
-            let brave_key_status = std::env::var("BRAVE_API_KEY")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .map(|k| format!("env ({})", kraut_config::mask_key(&k)))
-                .or_else(|| {
-                    kraut_config::get_api_key("brave")
-                        .map(|k| format!("keyring ({})", kraut_config::mask_key(&k)))
-                })
-                .unwrap_or_else(|| "unset".into());
-            let x402_enabled = provider == "brave-x402"
-                || matches!(
-                    std::env::var("KRAUT_BRAVE_X402").ok().as_deref(),
-                    Some("1" | "true" | "yes" | "on")
-                )
-                || std::env::var("KRAUT_X402_PAYMENT_HEADER")
-                    .ok()
-                    .is_some_and(|s| !s.trim().is_empty());
-            let cdp_url = std::env::var("KRAUT_CDP_URL")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "http://127.0.0.1:9222".into());
-            let selected = match provider.as_str() {
-                "brave-x402" => 1,
-                "cdp" => 2,
-                "duckduckgo" => 3,
-                "off" | "disabled" => 5,
-                _ => 0,
-            };
-            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::SearchPaymentsModal {
-                provider,
-                brave_key_status,
-                x402_enabled,
-                cdp_url,
-                selected,
-            }));
+            send_search_payments_modal(ev_tx);
         }
         "archive" | "backup" => {
             let mut sessions = kraut_core::scan_all_sessions();
@@ -2417,6 +2712,9 @@ async fn handle_tui_slash(
                     policy,
                     needs,
                     overlay_files,
+                    tab: tui_v2::SandboxModalTab::Policy,
+                    selected: 0,
+                    secrets_stores: kraut_core::discover_secrets_stores(),
                 });
             } else {
                 let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
@@ -2429,6 +2727,7 @@ async fn handle_tui_slash(
                             let updated = kraut_core::update_active_policy(&cwd, |p| p.mode = m);
                             kraut_core::set_sandbox_mode(m);
                             persist_sandbox_policy(&updated);
+                            let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(updated));
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                 format!("Sandbox mode set to '{}' (saved).", m.as_str()),
                             )));
@@ -2489,6 +2788,7 @@ async fn handle_tui_slash(
                                 p.allow_need(kind, rest);
                             });
                             persist_sandbox_policy(&updated);
+                            let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(updated));
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                 format!("Allowed {} '{}' (saved).", kind.label(), rest),
                             )));
@@ -2501,6 +2801,7 @@ async fn handle_tui_slash(
                                 p.allow_need(kraut_core::AccessNeedKind::Port, &port_str);
                             });
                             persist_sandbox_policy(&updated);
+                            let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(updated));
                             let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                 format!("Allowed port {port} (saved)."),
                             )));
@@ -2523,6 +2824,7 @@ async fn handle_tui_slash(
                                     p.overlay_cwd = enabled;
                                 });
                                 persist_sandbox_policy(&updated);
+                                let _ = ev_tx.send(TuiEvent::SetSandboxPolicy(updated));
                                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                     format!(
                                         "Sandbox overlay CWD set to {} (saved).",
@@ -2565,7 +2867,14 @@ async fn handle_tui_slash(
                 kraut_core::azci_bridge::RunTarget::Ci { event, raw: _ } => {
                     match kraut_core::azci_bridge::detect_azci_network(&cwd, &policy) {
                         kraut_core::azci_bridge::AzciNetworkChoice::Configured(net) => {
-                            spawn_azci_run(event, net, cwd, ev_tx.clone());
+                            spawn_azci_run(
+                                event,
+                                net,
+                                cwd,
+                                policy,
+                                Arc::clone(last_overlay_files),
+                                ev_tx.clone(),
+                            );
                         }
                         kraut_core::azci_bridge::AzciNetworkChoice::NeedsChoice(options) => {
                             let _ = ev_tx.send(TuiEvent::OpenRunNetworkModal {
