@@ -12,23 +12,28 @@
 )]
 
 use azul::{
-    callbacks::{CallbackType, WriteBackCallbackType},
+    callbacks::{CallbackType, TimerCallbackInfo, TimerCallbackReturn, WriteBackCallbackType},
     component::ComponentEventFilter,
     dom::WebViewEvent,
+    iroh::IrohRelayMode,
     option::OptionWebViewEvent,
     prelude::*,
     speech::{HeardStatus, Speech},
-    task::{Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender, ThreadWriteBackMsg},
+    task::{
+        Duration, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender,
+        ThreadWriteBackMsg, Timer, TimerId,
+    },
     window::HwAcceleration,
 };
 use azul_review_link::iroh_link::{IrohLink, IrohOptions};
 use azul_review_link::link::Link;
 use chrono::Utc;
 use kraut_core::{
-    COMPANION_ALPN, DetectedGitHost, DiskOverview, QrCode, SessionSource, UnifiedSession,
-    archive_sessions_to_zip, backup_sessions_to_git, companion_state_path, compute_disk_overview,
-    default_archive_dir, detect_git_hosts, format_bytes, generate_pairing_offer,
-    read_session_preview, save_pairing_offer, scan_all_sessions,
+    CompanionHostEvent, CompanionHostState, DetectedGitHost, DiskOverview, KRAUT_ALPN, QrCode,
+    RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession, archive_sessions_to_zip,
+    backup_sessions_to_git, companion_state_path, compute_disk_overview, default_archive_dir,
+    detect_git_hosts, format_bytes, generate_pairing_offer, read_session_preview,
+    save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -78,6 +83,10 @@ struct AppState {
     voice_listening: bool,
     voice_transcript: String,
     iroh_link: Option<IrohLink>,
+    companion_host: CompanionHostState,
+    relay_spec: RelaySpec,
+    poll_timer_active: bool,
+    started_at: std::time::Instant,
     pairing_offer_text: Option<String>,
     pairing_qr: Option<QrCode>,
     show_qr_dialog: bool,
@@ -117,6 +126,21 @@ impl AppState {
             voice_listening: false,
             voice_transcript: String::new(),
             iroh_link: None,
+            companion_host: CompanionHostState::new(
+                sessions
+                    .iter()
+                    .take(64)
+                    .map(|s| RemoteSessionSummary {
+                        id: s.id.clone(),
+                        title: s.title.clone(),
+                        model: s.source.label().to_string(),
+                        active: false,
+                    })
+                    .collect(),
+            ),
+            relay_spec: RelaySpec::from_env(),
+            poll_timer_active: false,
+            started_at: std::time::Instant::now(),
             pairing_offer_text: None,
             pairing_qr: None,
             show_qr_dialog: false,
@@ -145,6 +169,18 @@ impl AppState {
             .and_then(|i| self.sessions.get(i))
             .map(|s| read_session_preview(s, 16_000))
             .unwrap_or_else(|| "No sessions found.".to_string());
+        let summaries = self
+            .sessions
+            .iter()
+            .take(64)
+            .map(|s| RemoteSessionSummary {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                model: s.source.label().to_string(),
+                active: false,
+            })
+            .collect();
+        self.companion_host.set_sessions(summaries);
         self.status_message = format!(
             "Refreshed: {} sessions ({})",
             self.overview.total_sessions,
@@ -277,10 +313,95 @@ extern "C" fn on_close_qr_dialog(mut data: RefAny, _: CallbackInfo) -> Update {
     Update::DoNothing
 }
 
-extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
+extern "C" fn on_companion_poll_tick(
+    mut data: RefAny,
+    _info: TimerCallbackInfo,
+) -> TimerCallbackReturn {
+    let Some(mut d) = data.downcast_mut::<AppState>() else {
+        return TimerCallbackReturn::terminate_unchanged();
+    };
+    let now_ms = u64::try_from(d.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let AppState {
+        iroh_link,
+        companion_host,
+        poll_timer_active,
+        status_message,
+        voice_transcript,
+        ..
+    } = &mut *d;
+    let Some(link) = iroh_link.as_mut() else {
+        *poll_timer_active = false;
+        return TimerCallbackReturn::terminate_unchanged();
+    };
+    let events = companion_host.poll(link, now_ms);
+    if events.is_empty() {
+        return TimerCallbackReturn::continue_unchanged();
+    }
+    for ev in events {
+        match ev {
+            CompanionHostEvent::PeerConnected { id, .. } => {
+                let short: String = id.chars().take(12).collect();
+                *status_message = format!("Phone paired & connected ({short}…).");
+            }
+            CompanionHostEvent::PeerDisconnected { reason, .. } => {
+                *status_message = format!("Phone disconnected: {reason}");
+            }
+            CompanionHostEvent::PromptSubmitted {
+                session_id, prompt, ..
+            } => {
+                *status_message = format!("Phone prompt [{session_id}]: {prompt}");
+            }
+            CompanionHostEvent::VoiceText {
+                session_id, text, ..
+            } => {
+                *voice_transcript = text.clone();
+                *status_message = format!("Phone voice [{session_id}]: \"{text}\"");
+            }
+            CompanionHostEvent::PermissionDecision {
+                request_id, allow, ..
+            } => {
+                let verdict = if allow { "allowed" } else { "denied" };
+                *status_message = format!("Phone decision [{request_id}]: {verdict}");
+            }
+            CompanionHostEvent::Interrupted { session_id, .. } => {
+                *status_message = format!("Phone interrupted session {session_id}.");
+            }
+            CompanionHostEvent::ProtocolError { error, .. } => {
+                *status_message = format!("Companion frame error: {error}");
+            }
+            CompanionHostEvent::LinkFailed { text } => {
+                *status_message = format!("Companion link error: {text}");
+            }
+        }
+    }
+    TimerCallbackReturn::continue_and_refresh_dom()
+}
+
+extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let mut start_timer = false;
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         if d.iroh_link.is_none() {
-            match IrohLink::bind(&IrohOptions::default()) {
+            let opts = IrohOptions {
+                alpn: KRAUT_ALPN,
+                relay: matches!(d.relay_spec, RelaySpec::DefaultN0),
+                local_discovery: true,
+                ..IrohOptions::default()
+            };
+            let mut cfg = IrohLink::config(&opts);
+            match &d.relay_spec {
+                RelaySpec::Disabled => {
+                    cfg = cfg.with_relay_mode(IrohRelayMode::Disabled);
+                }
+                RelaySpec::DefaultN0 => {
+                    cfg = cfg.with_relay_mode(IrohRelayMode::Default);
+                }
+                RelaySpec::Custom(url) => {
+                    cfg = cfg
+                        .with_relay_mode(IrohRelayMode::Custom)
+                        .with_relay_url(url.as_str());
+                }
+            }
+            match IrohLink::bind_config(cfg) {
                 Ok(link) => {
                     let ticket = link.ticket();
                     let local_id = link.local_id();
@@ -291,13 +412,18 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
                             let _ = save_pairing_offer(&offer, &companion_state_path());
                             let short_id: String = local_id.chars().take(12).collect();
                             d.status_message = format!(
-                                "iRoh LAN bound ({short_id}…) · pairing offer saved ({})",
+                                "{KRAUT_ALPN} bound ({short_id}…) · relay: {} · saved ({})",
+                                d.relay_spec.label(),
                                 companion_state_path().display()
                             );
                             d.pairing_qr = qr;
                             d.pairing_offer_text = Some(text);
                             d.show_qr_dialog = true;
                             d.iroh_link = Some(link);
+                            if !d.poll_timer_active {
+                                d.poll_timer_active = true;
+                                start_timer = true;
+                            }
                         }
                         Err(e) => {
                             d.status_message = format!("Pairing offer failed: {e}");
@@ -306,19 +432,30 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
                     }
                 }
                 Err(e) => {
-                    d.status_message = format!("iRoh LAN bind failed: {e}");
+                    d.status_message = format!("iRoh bind failed ({}): {e}", d.relay_spec.label());
                 }
             }
         } else {
             d.show_qr_dialog = !d.show_qr_dialog;
             if let Some(ref link) = d.iroh_link {
                 let short_id: String = link.local_id().chars().take(12).collect();
-                d.status_message = format!("iRoh LAN active ({short_id}…, relay off).");
+                d.status_message = format!(
+                    "{KRAUT_ALPN} active ({short_id}…) · relay: {}",
+                    d.relay_spec.label()
+                );
             }
         }
-        return Update::RefreshDom;
     }
-    Update::DoNothing
+    if start_timer {
+        let timer = Timer::create(
+            data.clone(),
+            on_companion_poll_tick,
+            info.get_system_time_fn(),
+        )
+        .with_interval(Duration::System(SystemTimeDiff::from_millis(250)));
+        info.add_timer(TimerId::unique(), timer);
+    }
+    Update::RefreshDom
 }
 
 extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -884,7 +1021,11 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         h.set_css("font-size: 13px; font-weight: bold; color: #d8f4db; margin: 0;");
         info.add_child(h);
         let mut meta = Dom::create_p_with_text(
-            format!("ALPN: {COMPANION_ALPN}  ·  Offer (azrv2 / azlin-review-link):").as_str(),
+            format!(
+                "ALPN: {KRAUT_ALPN}  ·  Relay: {}  ·  Offer (azrv2):",
+                state.relay_spec.label()
+            )
+            .as_str(),
         );
         meta.set_css("font-size: 11px; color: #8ec797; margin: 0;");
         info.add_child(meta);

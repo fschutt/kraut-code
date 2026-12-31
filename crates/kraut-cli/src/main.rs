@@ -2543,26 +2543,29 @@ async fn handle_tui_slash(
                         &offer.ticket,
                         "pending-phone",
                     ));
+                    let relay = kraut_core::RelaySpec::from_env();
                     let (qr_lines, status) = match kraut_core::QrCode::encode(offer_text.as_bytes())
                     {
                         Ok(qr) => (
                             kraut_core::render_qr_half_blocks(&qr),
                             format!(
-                                "No relay (direct LAN iroh). Saved: {} · Run `kraut gui` for live ticket.",
+                                "Relay: {} · Saved: {} · Run `kraut gui` for live iroh ticket.",
+                                relay.label(),
                                 state_path.display()
                             ),
                         ),
                         Err(e) => (
                             Vec::new(),
                             format!(
-                                "Offer exceeds QR cap ({e}) — paste azrv2 text. Run `kraut gui` for live ticket."
+                                "Offer exceeds QR cap ({e}) · Relay: {} · paste azrv2 text.",
+                                relay.label()
                             ),
                         ),
                     };
                     let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::QrPairingModal {
                         offer_text,
                         sas_code,
-                        alpn: kraut_core::COMPANION_ALPN.to_string(),
+                        alpn: kraut_core::KRAUT_ALPN.to_string(),
                         qr_lines,
                         status,
                     }));

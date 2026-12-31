@@ -1721,6 +1721,9 @@ pub struct RemoteControlArgs {
     pub create_session_in_dir: bool,
     #[arg(long = "no-create-session-in-dir")]
     pub no_create_session_in_dir: bool,
+    /// iroh relay server: 'off' (LAN only, default), 'default' (n0 public relay — testing only), or https:// URL
+    #[arg(long = "relay", env = "KRAUT_IROH_RELAY", default_value = "off")]
+    pub relay: String,
 }
 
 #[derive(Debug, Subcommand, Clone)]

@@ -428,9 +428,16 @@ pub async fn handle_subcommand(
                 &placeholder_ticket,
                 "pending-phone",
             ));
+            let relay = kraut_core::RelaySpec::parse(&rc_args.relay).map_err(anyhow::Error::msg)?;
             let offer_text = offer.to_text();
-            println!("Kraut Remote Control (reusing azlin-review-link / iroh LAN)");
-            println!("  ALPN:       {}", kraut_core::COMPANION_ALPN);
+            println!("Kraut Remote Control (custom protocol over azlin-review-link / iroh)");
+            println!("  ALPN:       {}", kraut_core::KRAUT_ALPN);
+            println!("  Relay:      {}", relay.label());
+            if relay == kraut_core::RelaySpec::DefaultN0 {
+                println!(
+                    "  Warning:    'default' uses n0's public relay (testing only; prefer --relay off or your own https:// relay)."
+                );
+            }
             println!("  Host name:  {host_name}");
             println!("  SAS code:   {sas}");
             println!("  Offer:      {offer_text}");

@@ -12,13 +12,249 @@
 //! extension frames on tags `27..=34`.
 
 pub use azul_appkit::qr::{MAX_BYTES as QR_MAX_BYTES, QrCode, QrError};
-pub use azul_review_link::limits::{ALPN, MAGIC, MAX_FRAME_BYTES, PAIRING_SECRET_BYTES};
+pub use azul_review_link::limits::{
+    ALPN as AZREVIEW_ALPN, MAGIC, MAX_FRAME_BYTES, PAIRING_SECRET_BYTES,
+};
+pub use azul_review_link::link::{Delivery, Link, LinkEvent, Millis, PeerHandle};
 pub use azul_review_link::pairing::{
     Entropy, EntropyError, OFFER_PREFIX, OfferError, OsEntropy, PairingOffer, confirmation_code,
     format_code, is_valid_ticket, new_secret, proof, verify_proof,
 };
 pub use azul_review_link::store::{FileStore, MemoryStore, PhoneStore, load_identity};
 pub use azul_review_link::wire::{DecodeError, WIRE_VERSION};
+
+/// Kraut Code's own iroh ALPN (distinct from `azreview/companion/1`).
+pub const KRAUT_ALPN: &str = "kraut/companion/1";
+
+/// Back-compat alias pointing to Kraut's custom ALPN.
+pub const ALPN: &str = KRAUT_ALPN;
+
+/// Which iroh relay server an endpoint uses (`default` = n0 public relay, testing only).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum RelaySpec {
+    /// Direct LAN / IP paths only (recommended default for local desk pairing).
+    #[default]
+    Disabled,
+    /// Public n0 relay servers (convenient for testing only; do not rely on for production).
+    DefaultN0,
+    /// Self-hosted or operator-chosen relay URL (`https://...`).
+    Custom(String),
+}
+
+impl RelaySpec {
+    /// Parses `off|disabled|lan|none`, `default|n0`, or a custom `http(s)://` relay URL.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let s = raw.trim();
+        if s.is_empty()
+            || s.eq_ignore_ascii_case("off")
+            || s.eq_ignore_ascii_case("disabled")
+            || s.eq_ignore_ascii_case("lan")
+            || s.eq_ignore_ascii_case("none")
+        {
+            return Ok(Self::Disabled);
+        }
+        if s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("n0") {
+            return Ok(Self::DefaultN0);
+        }
+        if s.starts_with("https://") || s.starts_with("http://") {
+            return Ok(Self::Custom(s.to_string()));
+        }
+        Err(format!(
+            "invalid relay '{s}': expected 'off', 'default', or an https:// relay URL"
+        ))
+    }
+
+    /// Reads `KRAUT_IROH_RELAY`, defaulting to [`RelaySpec::Disabled`] when unset.
+    pub fn from_env() -> Self {
+        match std::env::var("KRAUT_IROH_RELAY") {
+            Ok(v) => Self::parse(&v).unwrap_or(Self::Disabled),
+            Err(_) => Self::Disabled,
+        }
+    }
+
+    /// Human-readable label for CLI/TUI/GUI status displays.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Disabled => "disabled (direct LAN only)".into(),
+            Self::DefaultN0 => "default (n0 public relay — testing only)".into(),
+            Self::Custom(url) => format!("custom ({url})"),
+        }
+    }
+}
+
+/// High-level event produced by [`CompanionHostState::poll`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompanionHostEvent {
+    PeerConnected {
+        peer: PeerHandle,
+        id: String,
+    },
+    PeerDisconnected {
+        peer: PeerHandle,
+        reason: String,
+    },
+    PromptSubmitted {
+        peer: PeerHandle,
+        session_id: String,
+        prompt: String,
+    },
+    VoiceText {
+        peer: PeerHandle,
+        session_id: String,
+        text: String,
+    },
+    PermissionDecision {
+        peer: PeerHandle,
+        request_id: String,
+        allow: bool,
+        always: bool,
+    },
+    Interrupted {
+        peer: PeerHandle,
+        session_id: String,
+    },
+    ProtocolError {
+        peer: PeerHandle,
+        error: DecodeError,
+    },
+    LinkFailed {
+        text: String,
+    },
+}
+
+/// Pure-Rust host state machine wired over any `azlin-review-link` [`Link`] transport.
+#[derive(Debug, Default)]
+pub struct CompanionHostState {
+    pub peers: Vec<PeerHandle>,
+    pub sessions: Vec<RemoteSessionSummary>,
+}
+
+impl CompanionHostState {
+    pub fn new(sessions: Vec<RemoteSessionSummary>) -> Self {
+        Self {
+            peers: Vec::new(),
+            sessions,
+        }
+    }
+
+    /// Replaces the advertised session list.
+    pub fn set_sessions(&mut self, sessions: Vec<RemoteSessionSummary>) {
+        self.sessions = sessions;
+    }
+
+    /// Polls `link`, answers `ListSessions` automatically, and emits [`CompanionHostEvent`]s.
+    pub fn poll<L: Link>(&mut self, link: &mut L, now_ms: Millis) -> Vec<CompanionHostEvent> {
+        let mut out = Vec::new();
+        for ev in link.poll(now_ms) {
+            match ev {
+                LinkEvent::Connected { peer, id } => {
+                    if !self.peers.contains(&peer) {
+                        self.peers.push(peer);
+                    }
+                    if let Ok(bytes) = encode_frame(&CompanionFrame::SessionList {
+                        sessions: self.sessions.clone(),
+                    }) {
+                        let _ = link.send(now_ms, peer, &bytes, Delivery::Reliable);
+                    }
+                    out.push(CompanionHostEvent::PeerConnected { peer, id });
+                }
+                LinkEvent::Disconnected { peer, reason } => {
+                    self.peers.retain(|&p| p != peer);
+                    out.push(CompanionHostEvent::PeerDisconnected { peer, reason });
+                }
+                LinkEvent::Received { peer, bytes, .. } => match decode_frame(&bytes) {
+                    Ok(CompanionFrame::ListSessions) => {
+                        if let Ok(resp) = encode_frame(&CompanionFrame::SessionList {
+                            sessions: self.sessions.clone(),
+                        }) {
+                            let _ = link.send(now_ms, peer, &resp, Delivery::Reliable);
+                        }
+                    }
+                    Ok(CompanionFrame::SubmitPrompt { session_id, prompt }) => {
+                        out.push(CompanionHostEvent::PromptSubmitted {
+                            peer,
+                            session_id,
+                            prompt,
+                        });
+                    }
+                    Ok(CompanionFrame::VoiceText { session_id, text }) => {
+                        out.push(CompanionHostEvent::VoiceText {
+                            peer,
+                            session_id,
+                            text,
+                        });
+                    }
+                    Ok(CompanionFrame::PermissionDecision {
+                        request_id,
+                        allow,
+                        always,
+                    }) => {
+                        out.push(CompanionHostEvent::PermissionDecision {
+                            peer,
+                            request_id,
+                            allow,
+                            always,
+                        });
+                    }
+                    Ok(CompanionFrame::Interrupted { session_id }) => {
+                        out.push(CompanionHostEvent::Interrupted { peer, session_id });
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        out.push(CompanionHostEvent::ProtocolError { peer, error });
+                    }
+                },
+                LinkEvent::Failed { text } => {
+                    out.push(CompanionHostEvent::LinkFailed { text });
+                }
+                LinkEvent::Ready { .. } => {}
+            }
+        }
+        out
+    }
+
+    /// Broadcasts a streaming transcript delta to all connected peers.
+    pub fn broadcast_delta<L: Link>(
+        &self,
+        link: &mut L,
+        now_ms: Millis,
+        session_id: &str,
+        text: &str,
+        done: bool,
+    ) {
+        let Ok(bytes) = encode_frame(&CompanionFrame::TranscriptDelta {
+            session_id: session_id.to_string(),
+            text: text.to_string(),
+            done,
+        }) else {
+            return;
+        };
+        for &peer in &self.peers {
+            let _ = link.send(now_ms, peer, &bytes, Delivery::Reliable);
+        }
+    }
+
+    /// Broadcasts a permission prompt request to all connected peers.
+    pub fn broadcast_permission_request<L: Link>(
+        &self,
+        link: &mut L,
+        now_ms: Millis,
+        request_id: &str,
+        tool_name: &str,
+        summary: &str,
+    ) {
+        let Ok(bytes) = encode_frame(&CompanionFrame::PermissionRequest {
+            request_id: request_id.to_string(),
+            tool_name: tool_name.to_string(),
+            summary: summary.to_string(),
+        }) else {
+            return;
+        };
+        for &peer in &self.peers {
+            let _ = link.send(now_ms, peer, &bytes, Delivery::Reliable);
+        }
+    }
+}
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -466,5 +702,88 @@ mod tests {
         let lines = render_qr_half_blocks(&qr);
         assert!(!lines.is_empty());
         assert!(lines.iter().all(|l| l.chars().count() == qr.size() + 4));
+    }
+
+    #[test]
+    fn relay_spec_parses_disabled_default_and_custom_urls() {
+        assert_eq!(RelaySpec::parse("off").unwrap(), RelaySpec::Disabled);
+        assert_eq!(RelaySpec::parse("disabled").unwrap(), RelaySpec::Disabled);
+        assert_eq!(RelaySpec::parse("lan").unwrap(), RelaySpec::Disabled);
+        assert_eq!(RelaySpec::parse("default").unwrap(), RelaySpec::DefaultN0);
+        assert_eq!(RelaySpec::parse("n0").unwrap(), RelaySpec::DefaultN0);
+        assert_eq!(
+            RelaySpec::parse("https://relay.krautcode.app").unwrap(),
+            RelaySpec::Custom("https://relay.krautcode.app".into())
+        );
+        assert!(RelaySpec::parse("ftp://invalid").is_err());
+    }
+
+    #[test]
+    fn host_state_dispatches_frames_over_azlin_review_link_mock_net() {
+        let net = azul_review_link::mock::MockNet::new();
+        let mut host_link = net.endpoint("host");
+        let mut phone_link = net.endpoint("phone");
+        let host_ticket = host_link.ticket();
+        phone_link.connect(10, &host_ticket).expect("connect");
+
+        let mut host = CompanionHostState::new(vec![RemoteSessionSummary {
+            id: "sess-1".into(),
+            title: "Refactor auth".into(),
+            model: "claude-haiku-4-5".into(),
+            active: true,
+        }]);
+
+        let host_evs = host.poll(&mut host_link, 50);
+        assert!(
+            host_evs
+                .iter()
+                .any(|e| matches!(e, CompanionHostEvent::PeerConnected { .. }))
+        );
+        assert_eq!(host.peers.len(), 1);
+
+        // Phone receives the automatic SessionList pushed on connect.
+        let phone_evs = phone_link.poll(100);
+        let got_list = phone_evs.iter().find_map(|ev| match ev {
+            LinkEvent::Received { bytes, .. } => decode_frame(bytes).ok(),
+            _ => None,
+        });
+        assert!(matches!(
+            got_list,
+            Some(CompanionFrame::SessionList { sessions }) if sessions.len() == 1 && sessions[0].id == "sess-1"
+        ));
+
+        // Phone sends VoiceText + PermissionDecision to host.
+        let peer = phone_evs
+            .iter()
+            .find_map(|ev| match ev {
+                LinkEvent::Connected { peer, .. } => Some(*peer),
+                _ => None,
+            })
+            .expect("phone connected");
+        let voice = encode_frame(&CompanionFrame::VoiceText {
+            session_id: "sess-1".into(),
+            text: "run unit tests".into(),
+        })
+        .expect("encode voice");
+        assert!(phone_link.send(110, peer, &voice, Delivery::Reliable));
+        let perm = encode_frame(&CompanionFrame::PermissionDecision {
+            request_id: "req-1".into(),
+            allow: true,
+            always: false,
+        })
+        .expect("encode perm");
+        assert!(phone_link.send(111, peer, &perm, Delivery::Reliable));
+
+        let dispatched = host.poll(&mut host_link, 200);
+        assert!(dispatched.iter().any(|e| matches!(
+            e,
+            CompanionHostEvent::VoiceText { session_id, text, .. }
+                if session_id == "sess-1" && text == "run unit tests"
+        )));
+        assert!(dispatched.iter().any(|e| matches!(
+            e,
+            CompanionHostEvent::PermissionDecision { request_id, allow: true, always: false, .. }
+                if request_id == "req-1"
+        )));
     }
 }
