@@ -42,6 +42,28 @@ fn search_settings_override() -> &'static RwLock<Option<kraut_config::SearchSett
     SETTINGS.get_or_init(|| RwLock::new(None))
 }
 
+fn max_concurrent_subagents_override() -> &'static RwLock<Option<usize>> {
+    static LIMIT: OnceLock<RwLock<Option<usize>>> = OnceLock::new();
+    LIMIT.get_or_init(|| RwLock::new(None))
+}
+
+/// Set the process-wide maximum number of concurrently running subagents (clamped to `1..=64`).
+pub fn set_max_concurrent_subagents(limit: usize) {
+    let resolved = crate::bg::resolve_max_concurrent_subagents(Some(limit));
+    if let Ok(mut guard) = max_concurrent_subagents_override().write() {
+        *guard = Some(resolved);
+    }
+}
+
+/// Return the active maximum number of concurrently running subagents (defaults to `4`).
+pub fn current_max_concurrent_subagents() -> usize {
+    let configured = max_concurrent_subagents_override()
+        .read()
+        .ok()
+        .and_then(|guard| *guard);
+    crate::bg::resolve_max_concurrent_subagents(configured)
+}
+
 /// Set the active search settings (layers, merge flag, custom RAG adapters) for this process.
 pub fn set_search_settings(settings: kraut_config::SearchSettings) {
     if let Some(ref provider) = settings.provider
@@ -1377,11 +1399,30 @@ async fn tool_task(input: &Value, cwd: &Path) -> ToolResult {
             diff: None,
         };
     };
+
+    let bg_mgr = crate::bg::BgManager::new();
+    let max_subagents = current_max_concurrent_subagents();
+    let active_count = bg_mgr.active_running_count();
+    if active_count >= max_subagents {
+        return ToolResult {
+            output: format!(
+                "Cannot spawn subagent '{description}': {active_count} subagent(s) already running (max {max_subagents}). Wait for one to finish, pause/stop one, or raise `maxConcurrentSubagents` in settings."
+            ),
+            is_error: true,
+            diff: None,
+        };
+    }
+
     let max_turns = input
         .get("max_turns")
         .and_then(Value::as_u64)
         .unwrap_or(8)
         .clamp(1, 32);
+    let model_opt = input
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|m| !m.is_empty());
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
@@ -1400,20 +1441,100 @@ async fn tool_task(input: &Value, cwd: &Path) -> ToolResult {
         .arg("json")
         .arg("--no-session-persistence")
         .arg("--max-turns")
-        .arg(max_turns.to_string());
-    if let Some(model) = input
-        .get("model")
-        .and_then(Value::as_str)
-        .filter(|m| !m.trim().is_empty())
-    {
+        .arg(max_turns.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(model) = model_opt {
         cmd.arg("--model").arg(model);
     }
 
-    match tokio::time::timeout(Duration::from_secs(180), cmd.output()).await {
+    let session_id = format!("task-{}", uuid::Uuid::new_v4().simple());
+    let parent_id = std::env::var("KRAUT_PARENT_AGENT_ID")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let started = std::time::Instant::now();
+
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return ToolResult {
+                output: format!("Failed to spawn subagent '{description}': {e}"),
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
+    let registered = child.id().and_then(|pid| {
+        bg_mgr
+            .register_external(
+                pid,
+                cwd,
+                &session_id,
+                Some(description),
+                prompt,
+                model_opt,
+                parent_id.as_deref(),
+            )
+            .ok()
+    });
+
+    match tokio::time::timeout(Duration::from_secs(180), child.wait_with_output()).await {
         Ok(Ok(out)) => {
+            let elapsed_secs = started.elapsed().as_secs();
             let stdout = String::from_utf8_lossy(&out.stdout).to_string();
             let stderr = String::from_utf8_lossy(&out.stderr).to_string();
             if !out.status.success() {
+                let combined = format!("{stderr}\n{stdout}");
+                if crate::agent::is_rate_limit_error(&combined) {
+                    let reset_at = crate::agent::extract_rate_limit_reset(&combined);
+                    let snap_id = format!("rl-{}", uuid::Uuid::new_v4().simple());
+                    let snapshot = crate::freeze::FrozenSnapshot {
+                        id: snap_id.clone(),
+                        label: Some(description.to_string()),
+                        cwd: cwd.to_path_buf(),
+                        session_id: session_id.clone(),
+                        parent_session_id: parent_id.clone(),
+                        provider_id: None,
+                        model: model_opt.map(str::to_string),
+                        effort: None,
+                        messages: Vec::new(),
+                        pending_prompt: Some(prompt.to_string()),
+                        bg_id: registered.as_ref().map(|r| r.id.clone()),
+                        worktree: None,
+                        overlay_root: None,
+                        pause_reason: Some("rate_limit".to_string()),
+                        reset_at: reset_at.clone(),
+                        elapsed_secs: Some(elapsed_secs),
+                        status: Some("paused".to_string()),
+                        frozen_at: chrono::Utc::now(),
+                    };
+                    let _ = crate::freeze::FrozenManager::new().save(&snapshot);
+                    if let Some(ref rec) = registered {
+                        let _ = bg_mgr.pause(&rec.id, "rate_limit");
+                    }
+                    let reset_note = reset_at
+                        .as_deref()
+                        .map(|r| format!(" (resets {r})"))
+                        .unwrap_or_default();
+                    return ToolResult {
+                        output: format!(
+                            "Subagent '{description}' paused on rate limit after {elapsed_secs}s{reset_note}; snapshot saved as '{snap_id}'."
+                        ),
+                        is_error: true,
+                        diff: None,
+                    };
+                }
+                if let Some(ref rec) = registered {
+                    let _ = bg_mgr.update_status(
+                        &rec.id,
+                        crate::bg::BgStatus::Stopped,
+                        None,
+                        Some(elapsed_secs),
+                    );
+                }
                 return ToolResult {
                     output: format!(
                         "Subagent '{description}' failed (exit {:?}):\n{}\n{}",
@@ -1424,6 +1545,14 @@ async fn tool_task(input: &Value, cwd: &Path) -> ToolResult {
                     is_error: true,
                     diff: None,
                 };
+            }
+            if let Some(ref rec) = registered {
+                let _ = bg_mgr.update_status(
+                    &rec.id,
+                    crate::bg::BgStatus::Exited,
+                    None,
+                    Some(elapsed_secs),
+                );
             }
             if let Ok(val) = serde_json::from_str::<Value>(&stdout)
                 && let Some(result) = val.get("result").and_then(Value::as_str)
@@ -1440,16 +1569,38 @@ async fn tool_task(input: &Value, cwd: &Path) -> ToolResult {
                 diff: None,
             }
         }
-        Ok(Err(e)) => ToolResult {
-            output: format!("Failed to spawn subagent '{description}': {e}"),
-            is_error: true,
-            diff: None,
-        },
-        Err(_) => ToolResult {
-            output: format!("Subagent '{description}' timed out after 180s"),
-            is_error: true,
-            diff: None,
-        },
+        Ok(Err(e)) => {
+            let elapsed_secs = started.elapsed().as_secs();
+            if let Some(ref rec) = registered {
+                let _ = bg_mgr.update_status(
+                    &rec.id,
+                    crate::bg::BgStatus::Stopped,
+                    None,
+                    Some(elapsed_secs),
+                );
+            }
+            ToolResult {
+                output: format!("Failed to spawn subagent '{description}': {e}"),
+                is_error: true,
+                diff: None,
+            }
+        }
+        Err(_) => {
+            let elapsed_secs = started.elapsed().as_secs();
+            if let Some(ref rec) = registered {
+                let _ = bg_mgr.update_status(
+                    &rec.id,
+                    crate::bg::BgStatus::Stopped,
+                    Some("timeout".to_string()),
+                    Some(elapsed_secs),
+                );
+            }
+            ToolResult {
+                output: format!("Subagent '{description}' timed out after 180s"),
+                is_error: true,
+                diff: None,
+            }
+        }
     }
 }
 

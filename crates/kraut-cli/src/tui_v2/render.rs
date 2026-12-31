@@ -866,13 +866,22 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
         let pill_area = Rect::new(pill_x, pill_y, pill_w, 1);
         let shown = truncate_chars(label, pill_w as usize);
         frame.render_widget(Clear, pill_area);
+        let jump_hover = state.hovered_target == Some(ClickTarget::JumpToBottom);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 shown,
                 Style::default()
-                    .fg(theme.info)
+                    .fg(if jump_hover {
+                        theme.selection_fg
+                    } else {
+                        theme.info
+                    })
                     .bg(theme.selection_bg)
-                    .add_modifier(Modifier::BOLD),
+                    .add_modifier(if jump_hover {
+                        Modifier::BOLD | Modifier::UNDERLINED
+                    } else {
+                        Modifier::BOLD
+                    }),
             ))),
             pill_area,
         );
@@ -1578,6 +1587,7 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &
         spans.push(Span::styled(clip_hint, Style::default().fg(theme.fg_dim)));
     }
 
+    let effort_hover = state.hovered_target == Some(ClickTarget::EffortHint);
     let effort_x = area.x + area.width.saturating_sub(effort_len as u16);
     spans.push(Span::styled(
         "◉ ",
@@ -1585,11 +1595,31 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &
     ));
     spans.push(Span::styled(
         effort_str.to_string(),
-        Style::default().fg(theme.fg_muted),
+        Style::default()
+            .fg(if effort_hover {
+                theme.fg
+            } else {
+                theme.fg_muted
+            })
+            .add_modifier(if effort_hover {
+                Modifier::UNDERLINED
+            } else {
+                Modifier::empty()
+            }),
     ));
     spans.push(Span::styled(
         " · /effort ",
-        Style::default().fg(theme.fg_dim),
+        Style::default()
+            .fg(if effort_hover {
+                theme.fg_muted
+            } else {
+                theme.fg_dim
+            })
+            .add_modifier(if effort_hover {
+                Modifier::UNDERLINED
+            } else {
+                Modifier::empty()
+            }),
     ));
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);

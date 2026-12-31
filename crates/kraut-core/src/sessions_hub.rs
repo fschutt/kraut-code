@@ -75,8 +75,28 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn is_temp_media_storage(path: &Path) -> bool {
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("tempmediaStorage"))
+    {
+        return true;
+    }
+    path.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::Normal(name)
+                if name.to_str().is_some_and(|n| n.eq_ignore_ascii_case("tempmediaStorage"))
+        )
+    })
+}
+
 /// Compute recursive size and file count for a file or directory.
 pub fn path_disk_usage(path: &Path) -> (u64, usize) {
+    if is_temp_media_storage(path) {
+        return (0, 0);
+    }
     if path.is_file() {
         let sz = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         return (sz, 1);
@@ -88,11 +108,17 @@ pub fn path_disk_usage(path: &Path) -> (u64, usize) {
     let mut count = 0usize;
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
+        if is_temp_media_storage(&dir) {
+            continue;
+        }
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in rd.flatten() {
             let p = entry.path();
+            if is_temp_media_storage(&p) {
+                continue;
+            }
             let Ok(meta) = std::fs::symlink_metadata(&p) else {
                 continue;
             };
@@ -147,6 +173,7 @@ pub fn scan_all_sessions() -> Vec<UnifiedSession> {
     );
 
     // Largest or newest first? Newest first in sidebar feels natural; disk overview sorts by size.
+    out.retain(|s| !is_temp_media_storage(&s.path));
     out.sort_by_key(|a| std::cmp::Reverse(a.modified));
     out
 }
@@ -207,16 +234,20 @@ fn scan_claude_projects(root: &Path, out: &mut Vec<UnifiedSession>) {
     };
     for proj in projects.flatten() {
         let proj_path = proj.path();
-        if !proj_path.is_dir() {
+        if !proj_path.is_dir() || is_temp_media_storage(&proj_path) {
             continue;
         }
         let proj_name = proj.file_name().to_string_lossy().to_string();
+        if proj_name.eq_ignore_ascii_case("tempmediaStorage") {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(&proj_path) else {
             continue;
         };
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            if is_temp_media_storage(&p) || p.extension().and_then(|e| e.to_str()) != Some("jsonl")
+            {
                 continue;
             }
             let id = p
@@ -257,7 +288,10 @@ fn scan_antigravity(root: &Path, out: &mut Vec<UnifiedSession>) {
             continue;
         }
         let id = entry.file_name().to_string_lossy().to_string();
-        if id.starts_with('.') || id == "tempmediaStorage" {
+        if id.starts_with('.')
+            || id.eq_ignore_ascii_case("tempmediaStorage")
+            || is_temp_media_storage(&p)
+        {
             continue;
         }
         let (size, files) = path_disk_usage(&p);
@@ -287,7 +321,7 @@ fn scan_gemini_cli(root: &Path, out: &mut Vec<UnifiedSession>) {
     };
     for entry in entries.flatten() {
         let p = entry.path();
-        if !p.is_dir() {
+        if !p.is_dir() || is_temp_media_storage(&p) {
             continue;
         }
         let (size, files) = path_disk_usage(&p);
@@ -315,6 +349,9 @@ fn scan_codex(root: &Path, out: &mut Vec<UnifiedSession>) {
     };
     for entry in entries.flatten() {
         let p = entry.path();
+        if is_temp_media_storage(&p) {
+            continue;
+        }
         let (size, files) = path_disk_usage(&p);
         if size == 0 {
             continue;
@@ -411,6 +448,9 @@ fn scan_opencode(root: &Path, out: &mut Vec<UnifiedSession>) {
     {
         for entry in entries.flatten() {
             let p = entry.path();
+            if is_temp_media_storage(&p) {
+                continue;
+            }
             let (size, files) = path_disk_usage(&p);
             if size == 0 {
                 continue;
@@ -474,12 +514,15 @@ fn scan_opencode_subdir(root: &Path, subdir: &str, label: &str, out: &mut Vec<Un
     };
     for entry in entries.flatten() {
         let p = entry.path();
+        if is_temp_media_storage(&p) {
+            continue;
+        }
         let (size, files) = path_disk_usage(&p);
         if size == 0 {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if name.starts_with('.') || name.eq_ignore_ascii_case("tempmediaStorage") {
             continue;
         }
         let short: String = name.chars().take(12).collect();
@@ -517,6 +560,9 @@ fn scan_kimi_cli(root: &Path, out: &mut Vec<UnifiedSession>) {
     };
     for entry in entries.flatten() {
         let p = entry.path();
+        if is_temp_media_storage(&p) {
+            continue;
+        }
         let (size, files) = path_disk_usage(&p);
         if size == 0 {
             continue;

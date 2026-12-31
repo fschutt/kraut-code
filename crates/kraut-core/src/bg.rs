@@ -304,20 +304,105 @@ impl BgManager {
         Ok(record)
     }
 
-    /// Stops a running background agent safely, marks its status as `"paused"`, records the
-    /// pause reason and elapsed runtime, and preserves session/worktree metadata for resuming.
+    /// Records an already-spawned subagent process (e.g. from the `Task` tool) so concurrency
+    /// caps, `/overview`, and pause/resume track it while running.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_external(
+        &self,
+        pid: u32,
+        cwd: &Path,
+        session_id: &str,
+        name: Option<&str>,
+        prompt: &str,
+        model: Option<&str>,
+        parent_id: Option<&str>,
+    ) -> Result<BgAgentRecord, String> {
+        let id = Uuid::new_v4().simple().to_string();
+        let record = BgAgentRecord {
+            id: id.clone(),
+            name: name.map(str::to_string),
+            pid,
+            cwd: cwd.to_path_buf(),
+            worktree: None,
+            session_id: session_id.to_string(),
+            prompt: prompt.to_string(),
+            model: model.map(str::to_string),
+            effort: None,
+            pause_reason: None,
+            elapsed_secs: None,
+            parent_id: parent_id.map(str::to_string),
+            log_path: self.dir.join(format!("{id}.log")),
+            started_at: Utc::now(),
+            status: BgStatus::Running,
+        };
+        self.save_record(&record).map_err(|e| format!("{e:#}"))?;
+        Ok(record)
+    }
+
+    /// Updates the lifecycle status (and optional pause reason / elapsed runtime) of an agent.
+    pub fn update_status(
+        &self,
+        id: &str,
+        status: BgStatus,
+        pause_reason: Option<String>,
+        elapsed_secs: Option<u64>,
+    ) -> Result<BgAgentRecord, String> {
+        let mut record = self
+            .find(id)
+            .ok_or_else(|| format!("no background agent matching '{id}'"))?;
+        record.status = status;
+        record.pause_reason = pause_reason;
+        if let Some(elapsed) = elapsed_secs {
+            record.elapsed_secs = Some(elapsed);
+        }
+        self.save_record(&record).map_err(|e| format!("{e:#}"))?;
+        Ok(record)
+    }
+
+    /// Counts currently live background agents whose status is `BgStatus::Running`.
+    pub fn active_running_count(&self) -> usize {
+        self.list()
+            .into_iter()
+            .filter(|r| r.status == BgStatus::Running)
+            .count()
+    }
+
+    /// Suspends a running background agent cleanly (Unix `kill -STOP`, plus Linux cgroup v2
+    /// freeze when a dedicated scope exists), marks its status as `Paused`, records the pause
+    /// reason and elapsed runtime, and preserves session/worktree metadata for resuming.
     pub fn pause(&self, id: &str, reason: &str) -> Result<BgAgentRecord, String> {
+        self.pause_with_scope(id, reason, None)
+    }
+
+    /// Variant of [`Self::pause`] that optionally targets an explicit Linux cgroup v2 scope path
+    /// in addition to sending `kill -STOP` on Unix.
+    pub fn pause_with_scope(
+        &self,
+        id: &str,
+        reason: &str,
+        scope_dir: Option<&Path>,
+    ) -> Result<BgAgentRecord, String> {
         let mut record = self
             .find(id)
             .ok_or_else(|| format!("no background agent matching '{id}'"))?;
 
         if record.status == BgStatus::Running && is_pid_alive(record.pid) {
-            terminate_pid(record.pid).map_err(|e| {
+            #[cfg(unix)]
+            pause_process_pid(record.pid).map_err(|e| {
                 format!(
-                    "failed to pause background agent '{}' (pid {}): {e:#}",
+                    "failed to pause background agent '{}' (pid {}): {e}",
                     record.id, record.pid
                 )
             })?;
+            #[cfg(target_os = "linux")]
+            if let Some(dir) = scope_dir
+                .map(Path::to_path_buf)
+                .or_else(|| dedicated_cgroup_scope_for_pid(record.pid))
+            {
+                let _ = crate::freeze::try_cgroup_freeze(&dir, true);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = scope_dir;
         }
 
         let elapsed = Utc::now()
@@ -331,6 +416,33 @@ impl BgManager {
         } else {
             trimmed_reason.to_string()
         });
+        self.save_record(&record).map_err(|e| format!("{e:#}"))?;
+        Ok(record)
+    }
+
+    /// Resumes a paused background agent (Unix `kill -CONT`, plus Linux cgroup v2 thaw when a
+    /// dedicated scope exists), sets status back to `Running`, and clears `pause_reason`.
+    pub fn resume(&self, id: &str) -> Result<BgAgentRecord, String> {
+        let mut record = self
+            .find(id)
+            .ok_or_else(|| format!("no background agent matching '{id}'"))?;
+
+        if record.status == BgStatus::Paused && is_pid_alive(record.pid) {
+            #[cfg(target_os = "linux")]
+            if let Some(dir) = dedicated_cgroup_scope_for_pid(record.pid) {
+                let _ = crate::freeze::try_cgroup_freeze(&dir, false);
+            }
+            #[cfg(unix)]
+            resume_process_pid(record.pid).map_err(|e| {
+                format!(
+                    "failed to resume background agent '{}' (pid {}): {e}",
+                    record.id, record.pid
+                )
+            })?;
+        }
+
+        record.status = BgStatus::Running;
+        record.pause_reason = None;
         self.save_record(&record).map_err(|e| format!("{e:#}"))?;
         Ok(record)
     }
@@ -369,15 +481,26 @@ impl BgManager {
             .find(id_or_name)
             .with_context(|| format!("no background agent matching '{id_or_name}'"))?;
 
-        if record.status == BgStatus::Running && is_pid_alive(record.pid) {
-            if !force {
+        if matches!(record.status, BgStatus::Running | BgStatus::Paused) && is_pid_alive(record.pid)
+        {
+            if !force && record.status == BgStatus::Running {
                 bail!(
                     "background agent '{}' is still running (pid {}); stop it first or pass force",
                     record.id,
                     record.pid
                 );
             }
-            let _ = terminate_pid(record.pid);
+            if force {
+                if record.status == BgStatus::Paused {
+                    #[cfg(target_os = "linux")]
+                    if let Some(dir) = dedicated_cgroup_scope_for_pid(record.pid) {
+                        let _ = crate::freeze::try_cgroup_freeze(&dir, false);
+                    }
+                    #[cfg(unix)]
+                    let _ = resume_process_pid(record.pid);
+                }
+                let _ = terminate_pid(record.pid);
+            }
         }
 
         let json_path = self.metadata_path(&record.id);
@@ -472,6 +595,95 @@ fn is_pid_alive(pid: u32) -> bool {
 #[cfg(not(any(unix, windows)))]
 fn is_pid_alive(_pid: u32) -> bool {
     false
+}
+
+/// Suspends a live process using safe `kill -STOP <pid>` on Unix.
+#[cfg(unix)]
+pub fn pause_process_pid(pid: u32) -> Result<(), String> {
+    if pid == 0 {
+        return Err("invalid pid 0".to_string());
+    }
+    let pid_str = pid.to_string();
+    let status = Command::new("kill")
+        .args(["-STOP", &pid_str])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("failed to invoke `kill -STOP`: {e}"))?;
+    if !status.success() && is_pid_alive(pid) {
+        return Err(format!("kill -STOP {pid} exited with status {status}"));
+    }
+    Ok(())
+}
+
+/// Suspends a live process (unsupported outside Unix).
+#[cfg(not(unix))]
+pub fn pause_process_pid(_pid: u32) -> Result<(), String> {
+    Err("suspending processes is not supported on this platform".to_string())
+}
+
+/// Resumes a suspended process using safe `kill -CONT <pid>` on Unix.
+#[cfg(unix)]
+pub fn resume_process_pid(pid: u32) -> Result<(), String> {
+    if pid == 0 {
+        return Err("invalid pid 0".to_string());
+    }
+    let pid_str = pid.to_string();
+    let status = Command::new("kill")
+        .args(["-CONT", &pid_str])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("failed to invoke `kill -CONT`: {e}"))?;
+    if !status.success() && is_pid_alive(pid) {
+        return Err(format!("kill -CONT {pid} exited with status {status}"));
+    }
+    Ok(())
+}
+
+/// Resumes a suspended process (unsupported outside Unix).
+#[cfg(not(unix))]
+pub fn resume_process_pid(_pid: u32) -> Result<(), String> {
+    Err("resuming processes is not supported on this platform".to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn read_cgroup_v2_path(proc_file: &str) -> Option<String> {
+    let raw = fs::read_to_string(proc_file).ok()?;
+    for line in raw.lines() {
+        if let Some(rel) = line.strip_prefix("0::") {
+            let trimmed = rel.trim();
+            if trimmed.starts_with('/') && !trimmed.contains("..") {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn dedicated_cgroup_scope_for_pid(pid: u32) -> Option<PathBuf> {
+    if pid == 0 {
+        return None;
+    }
+    let child_cg = read_cgroup_v2_path(&format!("/proc/{pid}/cgroup"))?;
+    let self_cg = read_cgroup_v2_path("/proc/self/cgroup")?;
+    // Never freeze the parent's own cgroup or any ancestor containing it.
+    if child_cg == self_cg
+        || child_cg == "/"
+        || self_cg
+            .strip_prefix(&child_cg)
+            .is_some_and(|rest| rest.starts_with('/'))
+    {
+        return None;
+    }
+    let rel = child_cg.trim_start_matches('/');
+    let scope_dir = Path::new("/sys/fs/cgroup").join(rel);
+    if scope_dir.join("cgroup.freeze").is_file() {
+        Some(scope_dir)
+    } else {
+        None
+    }
 }
 
 #[cfg(unix)]

@@ -1350,6 +1350,10 @@ pub enum ActiveModal {
         network: Option<String>,
     },
     BackgroundModal(Box<BackgroundModalState>),
+    ExitConfirmModal {
+        items: Vec<BackgroundItem>,
+        selected: usize,
+    },
 }
 
 /// Commands emitted by the TUI to the host application.
@@ -1428,6 +1432,7 @@ pub enum TuiCommand {
     SetMaxConcurrentSubagents(usize),
     PasteClipboardImage,
     Quit,
+    QuitStopBackground,
 }
 
 /// Events pushed by the host/agent runtime into the TUI.
@@ -1568,6 +1573,8 @@ pub struct TuiState {
     pub click_regions: Vec<ClickRegion>,
     /// Bounds `(x, y, w, h)` of the currently rendered modal for outside-click dismissal.
     pub modal_rect: Option<(u16, u16, u16, u16)>,
+    /// Currently hovered click target (updated on `MouseEventKind::Moved`).
+    pub hovered_target: Option<ClickTarget>,
 
     // Prompt input & history
     pub input: String,
@@ -1664,6 +1671,7 @@ impl TuiState {
             tool_hitboxes: Vec::new(),
             click_regions: Vec::new(),
             modal_rect: None,
+            hovered_target: None,
             input: String::new(),
             cursor_pos: 0,
             input_selection_anchor: None,
@@ -1739,6 +1747,14 @@ impl TuiState {
             .iter()
             .filter(|b| b.status != "exited")
             .count()
+    }
+
+    pub fn running_background_items(&self) -> Vec<BackgroundItem> {
+        self.background_items
+            .iter()
+            .filter(|b| b.status == "running")
+            .cloned()
+            .collect()
     }
 
     pub fn latest_user_prompt(&self) -> Option<&str> {
@@ -2366,14 +2382,33 @@ impl TuiState {
             }
             TuiEvent::SetBackgroundItems(items) => {
                 self.background_items = items;
+                let running: Vec<BackgroundItem> = self
+                    .background_items
+                    .iter()
+                    .filter(|b| b.status == "running")
+                    .cloned()
+                    .collect();
+                if let Some(ActiveModal::ExitConfirmModal {
+                    items: cur,
+                    selected,
+                }) = &mut self.active_modal
+                {
+                    *cur = running;
+                    if cur.is_empty() {
+                        self.active_modal = None;
+                    } else if *selected > 2 {
+                        *selected = 0;
+                    }
+                }
             }
             TuiEvent::OpenBackgroundModal {
                 items,
                 max_concurrent,
             } => {
-                let clamped = max_concurrent.clamp(1, 16);
+                let clamped = max_concurrent.clamp(1, 64);
                 self.background_items = items.clone();
                 self.max_concurrent_subagents = clamped;
+                self.hovered_target = None;
                 self.active_modal = Some(ActiveModal::BackgroundModal(Box::new(
                     BackgroundModalState {
                         items,
@@ -2384,7 +2419,7 @@ impl TuiState {
                 )));
             }
             TuiEvent::SetMaxConcurrentSubagents(n) => {
-                let clamped = n.clamp(1, 16);
+                let clamped = n.clamp(1, 64);
                 self.max_concurrent_subagents = clamped;
                 if let Some(ActiveModal::BackgroundModal(bg)) = &mut self.active_modal {
                     bg.max_concurrent = clamped;

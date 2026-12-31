@@ -10,7 +10,7 @@ pub mod view_model;
 mod tests;
 
 #[allow(unused_imports)]
-pub use input::{handle_key_event, handle_mouse_event};
+pub use input::{handle_key_event, handle_mouse_event, handle_mouse_event_redraw};
 #[allow(unused_imports)]
 pub use modals::render_modal;
 #[allow(unused_imports)]
@@ -112,6 +112,13 @@ fn current_term_progress(state: &TuiState) -> term_ext::TermProgress {
     match state.active_modal.as_ref() {
         Some(ActiveModal::ApiErrorModal { .. }) => term_ext::TermProgress::Error,
         Some(ActiveModal::PermissionPromptModal(_)) => term_ext::TermProgress::Paused,
+        Some(ActiveModal::ArchiveModal {
+            progress: Some((done, total, _)),
+            ..
+        }) => {
+            let pct = ((*done as u64).saturating_mul(100) / (*total as u64).max(1)).min(100) as u8;
+            term_ext::TermProgress::Normal(pct)
+        }
         _ if state.busy => term_ext::TermProgress::Indeterminate,
         _ => term_ext::TermProgress::Clear,
     }
@@ -239,11 +246,16 @@ async fn event_loop(
                         draw_sync(terminal, state)?;
                     }
                     Some(Ok(Event::Mouse(mouse))) => {
-                        let cmds = handle_mouse_event(state, mouse);
+                        let (cmds, needs_redraw) = handle_mouse_event_redraw(state, mouse);
                         for cmd in cmds {
                             let _ = cmd_tx.send(cmd);
                         }
-                        draw_sync(terminal, state)?;
+                        if state.should_quit {
+                            return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
+                        }
+                        if needs_redraw {
+                            draw_sync(terminal, state)?;
+                        }
                     }
                     Some(Ok(Event::Paste(text))) => {
                         handle_paste_event(state, &text);
@@ -259,7 +271,6 @@ async fn event_loop(
                         let _ = terminal.clear();
                         draw_sync(terminal, state)?;
                     }
-                    Some(Ok(_)) => {}
                     Some(Err(err)) => {
                         return Err(err.into());
                     }

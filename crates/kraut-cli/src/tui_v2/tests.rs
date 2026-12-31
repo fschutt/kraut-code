@@ -1542,3 +1542,165 @@ fn slash_popup_is_full_width_and_clipboard_hint_and_timing_line() {
     );
     assert!(timed.contains("● Done!"), "missing assistant bullet dot");
 }
+
+#[test]
+fn exit_confirm_half_popover_and_mouse_hover_highlight() {
+    let mut s = sample_state(false);
+    s.background_items = vec![
+        BackgroundItem {
+            id: "bg-1".into(),
+            parent_id: None,
+            depth: 0,
+            label: "Wait until azctl is compiled".into(),
+            status: "running".into(),
+            model: "sonnet".into(),
+            effort: EffortLevelView::High,
+            elapsed: "12s".into(),
+            detail: "pid 123".into(),
+            is_frozen: false,
+            is_bg_process: true,
+        },
+        BackgroundItem {
+            id: "bg-2".into(),
+            parent_id: None,
+            depth: 0,
+            label: "cd /Users/fschutt/Development/azul-wt".into(),
+            status: "running".into(),
+            model: "sonnet".into(),
+            effort: EffortLevelView::High,
+            elapsed: "45s".into(),
+            detail: "pid 456".into(),
+            is_frozen: false,
+            is_bg_process: true,
+        },
+    ];
+
+    // Quitting with running background tasks opens bottom half-popover instead of quitting immediately.
+    let cmds = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+    );
+    assert!(cmds.is_empty());
+    assert!(!s.should_quit);
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::ExitConfirmModal { selected: 0, .. })
+    ));
+
+    let screen = render_to_string(&mut s, 96, 24);
+    assert!(screen.contains("Background work is running"));
+    assert!(screen.contains("The following will stop when you exit:"));
+    assert!(screen.contains("shell · Wait until azctl is compiled"));
+    assert!(screen.contains("1. Exit and stop tasks"));
+    assert!(screen.contains("2. Move to background and exit"));
+    assert!(screen.contains("3. Stay"));
+    // Bottom-anchored: last row stays inside the half-popover region.
+    let (_, my, mw, mh) = s.modal_rect.expect("missing modal_rect");
+    assert_eq!(mw, 96);
+    assert_eq!(my + mh, 24);
+
+    // Hovering option 1 moves selection highlight without clicking.
+    let opt1 = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::ModalOption(1))
+        .cloned()
+        .expect("missing ExitConfirmModal option 1 region");
+    let (_, changed) = handle_mouse_event_redraw(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: opt1.x,
+            row: opt1.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(changed);
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::ExitConfirmModal { selected: 1, .. })
+    ));
+
+    // Clicking Stay (option 2) closes modal and keeps session alive.
+    let opt2 = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::ModalOption(2))
+        .cloned()
+        .expect("missing ExitConfirmModal option 2 region");
+    let stay_cmds = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: opt2.x,
+            row: opt2.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(stay_cmds.is_empty());
+    assert!(s.active_modal.is_none());
+    assert!(!s.should_quit);
+
+    // Re-open and choose '1' -> emits QuitStopBackground.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+    );
+    let stop_cmds = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE),
+    );
+    assert_eq!(stop_cmds, vec![TuiCommand::QuitStopBackground]);
+    assert!(s.should_quit);
+}
+
+#[test]
+fn mouse_hover_highlights_slash_popup_and_effort_picker() {
+    let mut s = sample_state(false);
+    s.set_input("/".into());
+    let _ = render_to_string(&mut s, 96, 24);
+    let slash2 = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::SlashOption(2))
+        .cloned()
+        .expect("missing slash option 2 region");
+    let (_, changed) = handle_mouse_event_redraw(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: slash2.x,
+            row: slash2.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(changed);
+    assert_eq!(s.slash_selected, 2);
+
+    s.clear_input();
+    s.active_modal = Some(ActiveModal::EffortPicker { selected: 0 });
+    let _ = render_to_string(&mut s, 96, 24);
+    let (_, my, mw, mh) = s.modal_rect.expect("missing EffortPicker modal_rect");
+    assert_eq!(mw, 96);
+    assert_eq!(my + mh, 24);
+    let eff3 = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::ModalOption(3))
+        .cloned()
+        .expect("missing EffortPicker option 3 region");
+    let (_, eff_changed) = handle_mouse_event_redraw(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: eff3.x,
+            row: eff3.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(eff_changed);
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::EffortPicker { selected: 3 })
+    ));
+}

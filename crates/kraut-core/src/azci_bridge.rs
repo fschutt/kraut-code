@@ -22,8 +22,8 @@ use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 /// Parsed `/run` target classification.
@@ -674,8 +674,9 @@ enum StreamChunk {
 fn stream_child_with_timeout(
     mut child: Child,
     timeout: Duration,
+    cancel: Option<&Arc<AtomicBool>>,
     on_line: &mut dyn FnMut(&str),
-) -> Result<(i32, String, bool), String> {
+) -> Result<(i32, String, bool, bool), String> {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let (tx, rx) = mpsc::channel::<StreamChunk>();
@@ -703,15 +704,21 @@ fn stream_child_with_timeout(
     let deadline = Instant::now() + timeout;
     let mut done_count = 0usize;
     let mut timed_out = false;
+    let mut cancelled = false;
     let mut stderr_buf = String::new();
 
     while done_count < 2 {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            let _ = child.kill();
+            cancelled = true;
+            break;
+        }
         if Instant::now() >= deadline {
             let _ = child.kill();
             timed_out = true;
             break;
         }
-        match rx.recv_timeout(Duration::from_millis(100)) {
+        match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(StreamChunk::Line(line)) => on_line(&line),
             Ok(StreamChunk::StderrLine(line)) => {
                 stderr_buf.push_str(&line);
@@ -729,12 +736,14 @@ fn stream_child_with_timeout(
         .map_err(|e| format!("failed waiting for child process: {e}"))?;
     let _ = out_handle.join();
     let _ = err_handle.join();
-    let code = if timed_out {
+    let code = if cancelled {
+        130
+    } else if timed_out {
         124
     } else {
         status.code().unwrap_or(-1)
     };
-    Ok((code, stderr_buf, timed_out))
+    Ok((code, stderr_buf, timed_out, cancelled))
 }
 
 fn wasmer_read_dirs() -> Vec<PathBuf> {
@@ -875,8 +884,39 @@ pub fn run_local_sandboxed_streaming(
     policy: &SandboxPolicy,
     on_line: &mut dyn FnMut(&str),
 ) -> Result<RunOutcome, String> {
+    run_local_sandboxed_streaming_cancelable(cmd, cwd, policy, None, on_line)
+}
+
+/// Cancelable variant of [`run_local_sandboxed_streaming`].
+///
+/// Refuses to run unsandboxed in [`SandboxMode::Strict`] when opening the Door proxy fails with
+/// network access enabled, or when `EnvScrubOnly` is the only available backend and
+/// `KRAUT_ALLOW_UNSANDBOXED != "1"`. Polls `cancel` roughly every 50 ms and kills the child on
+/// cancellation.
+pub fn run_local_sandboxed_streaming_cancelable(
+    cmd: &str,
+    cwd: &Path,
+    policy: &SandboxPolicy,
+    cancel: Option<&Arc<AtomicBool>>,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<RunOutcome, String> {
     for (kind, target) in prescan_shell_command(cmd, policy) {
         record_access_need(kind, &target, "run-prescan");
+    }
+
+    let backend = detect_backend();
+    let allow_unsandboxed = std::env::var("KRAUT_ALLOW_UNSANDBOXED").ok().as_deref() == Some("1");
+    let will_try_wasix =
+        policy.prefer_wasix && detect_wasmer_bin().is_some() && has_cached_wasmer_bash();
+    if policy.mode == SandboxMode::Strict
+        && matches!(backend, crate::sandbox::SandboxBackend::EnvScrubOnly)
+        && !will_try_wasix
+        && !allow_unsandboxed
+    {
+        let msg = "Sandbox mode is 'strict' but only EnvScrubOnly backend is available (install bubblewrap/sandbox-exec, switch to `/sandbox auto`, or set KRAUT_ALLOW_UNSANDBOXED=1)."
+            .to_string();
+        on_line(&format!("[kraut] {msg}"));
+        return Err(msg);
     }
 
     let overlay: Option<OverlayPaths> = if policy.overlay_cwd {
@@ -887,12 +927,29 @@ pub fn run_local_sandboxed_streaming(
     };
 
     let force_door = cfg!(target_os = "macos") && policy.mode == SandboxMode::Strict;
-    let door_handle =
-        if force_door || policy.network_read.is_open() || policy.network_write.is_open() {
-            open_door_proxy(policy).ok()
-        } else {
-            None
-        };
+    let door_handle = if force_door
+        || policy.network_read.is_open()
+        || policy.network_write.is_open()
+    {
+        match open_door_proxy(policy) {
+            Ok(handle) => Some(handle),
+            Err(err) => {
+                if policy.mode == SandboxMode::Strict && policy.allows_network() {
+                    let msg = format!(
+                        "[kraut] refusing to run in strict mode: failed to open Door network proxy: {err}"
+                    );
+                    on_line(&msg);
+                    return Err(msg);
+                }
+                on_line(&format!(
+                    "[kraut] warning: Door network proxy unavailable ({err}); continuing without Door proxy"
+                ));
+                None
+            }
+        }
+    } else {
+        None
+    };
     let proxy_addr = door_handle.as_ref().map(DoorHandle::addr);
     let proxy_env = door_handle
         .as_ref()
@@ -911,10 +968,7 @@ pub fn run_local_sandboxed_streaming(
     ));
     let mut created_vars_file = false;
 
-    let (child, engine, notice) = if policy.prefer_wasix
-        && let Some(wasmer_bin) = detect_wasmer_bin()
-        && has_cached_wasmer_bash()
-    {
+    let (child, engine, notice) = if will_try_wasix && let Some(wasmer_bin) = detect_wasmer_bin() {
         let door_ref = proxy_addr.map(|addr| (addr, proxy_env.as_slice()));
         let spawned =
             spawn_wasix_with_azci(&wasmer_bin, cmd, work_dir, policy, door_ref, &vars_file);
@@ -924,6 +978,19 @@ pub fn run_local_sandboxed_streaming(
             Err(wasix_err) => {
                 let _ = std::fs::remove_file(&vars_file);
                 created_vars_file = false;
+                if policy.mode == SandboxMode::Strict
+                    && matches!(backend, crate::sandbox::SandboxBackend::EnvScrubOnly)
+                    && !allow_unsandboxed
+                {
+                    let msg = format!(
+                        "WASIX launch failed ({wasix_err}) and strict mode forbids EnvScrubOnly fallback (set KRAUT_ALLOW_UNSANDBOXED=1 to override)."
+                    );
+                    on_line(&format!("[kraut] {msg}"));
+                    return Err(msg);
+                }
+                if let Some(caveat) = crate::sandbox::sandbox_network_caveat(policy, &backend) {
+                    on_line(&format!("[kraut] {caveat}"));
+                }
                 let mut fallback_cmd = build_sandboxed_std_shell_with_policy(
                     cmd,
                     cwd,
@@ -941,7 +1008,7 @@ pub fn run_local_sandboxed_streaming(
                     .map_err(|e| format!("failed to spawn OS sandbox shell: {e}"))?;
                 (
                     c,
-                    RunEngine::OsSandbox(detect_backend().label().to_string()),
+                    RunEngine::OsSandbox(backend.label().to_string()),
                     Some(format!(
                         "WASIX launch failed ({wasix_err}) — ran in OS sandbox overlay"
                     )),
@@ -949,6 +1016,9 @@ pub fn run_local_sandboxed_streaming(
             }
         }
     } else {
+        if let Some(caveat) = crate::sandbox::sandbox_network_caveat(policy, &backend) {
+            on_line(&format!("[kraut] {caveat}"));
+        }
         let mut fallback_cmd = build_sandboxed_std_shell_with_policy(
             cmd,
             cwd,
@@ -967,20 +1037,18 @@ pub fn run_local_sandboxed_streaming(
         let note = policy
             .prefer_wasix
             .then(|| "WASIX runtime not installed — ran in OS sandbox overlay".to_string());
-        (
-            c,
-            RunEngine::OsSandbox(detect_backend().label().to_string()),
-            note,
-        )
+        (c, RunEngine::OsSandbox(backend.label().to_string()), note)
     };
 
     let timeout = policy.effective_timeout(None);
-    let stream_res = stream_child_with_timeout(child, timeout, on_line);
+    let stream_res = stream_child_with_timeout(child, timeout, cancel, on_line);
     if created_vars_file {
         let _ = std::fs::remove_file(&vars_file);
     }
-    let (exit_code, stderr_buf, timed_out) = stream_res?;
-    if timed_out {
+    let (exit_code, stderr_buf, timed_out, cancelled) = stream_res?;
+    if cancelled {
+        on_line("[kraut] command cancelled");
+    } else if timed_out {
         on_line(&format!(
             "[kraut] command timed out after {}s",
             timeout.as_secs()
@@ -1027,6 +1095,22 @@ pub fn run_azci_via_self_streaming(
     cwd: &Path,
     on_line: &mut dyn FnMut(&str),
 ) -> Result<RunOutcome, String> {
+    run_azci_via_self_streaming_with_policy(args, cwd, None, None, on_line)
+}
+
+/// Policy-aware, cancelable variant of [`run_azci_via_self_streaming`].
+///
+/// When `policy` is `Some(p)`, forwards `AZCI_CACHE_REMOTE` (`p.cache_url` or `"off"`), sets
+/// `AZCI_SECRETS_OFF=1` and removes `AZCI_SECRETS_STORE` when `p.secrets_store` is `None`, and
+/// sets `AZCI_SECRETS_STORE=<s>` when `p.secrets_store` is `Some(s)`. Polls `cancel` roughly
+/// every 50 ms and kills the child on cancellation.
+pub fn run_azci_via_self_streaming_with_policy(
+    args: &[String],
+    cwd: &Path,
+    policy: Option<&SandboxPolicy>,
+    cancel: Option<&Arc<AtomicBool>>,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<RunOutcome, String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("failed to locate current executable for __azci: {e}"))?;
     let mut cmd = Command::new(exe);
@@ -1037,12 +1121,29 @@ pub fn run_azci_via_self_streaming(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    if let Some(p) = policy {
+        let cache_val = p.cache_url.as_deref().unwrap_or("off");
+        cmd.env("AZCI_CACHE_REMOTE", cache_val);
+        match p.secrets_store.as_deref() {
+            Some(store) if !store.trim().is_empty() => {
+                cmd.env_remove("AZCI_SECRETS_OFF");
+                cmd.env("AZCI_SECRETS_STORE", store);
+            }
+            _ => {
+                cmd.env("AZCI_SECRETS_OFF", "1");
+                cmd.env_remove("AZCI_SECRETS_STORE");
+            }
+        }
+    }
+
     let child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn __azci subprocess: {e}"))?;
-    let (exit_code, stderr_buf, timed_out) =
-        stream_child_with_timeout(child, Duration::from_secs(900), on_line)?;
-    if timed_out {
+    let (exit_code, stderr_buf, timed_out, cancelled) =
+        stream_child_with_timeout(child, Duration::from_secs(900), cancel, on_line)?;
+    if cancelled {
+        on_line("[kraut] __azci workflow cancelled");
+    } else if timed_out {
         on_line("[kraut] __azci workflow timed out after 900s");
     }
     let detected_needs = scan_stderr_for_denials(&stderr_buf, "azci");

@@ -299,7 +299,38 @@ pub fn render_modal(
             render_background_modal(frame, full_area, state, bg, theme);
             None
         }
+        ActiveModal::ExitConfirmModal { items, selected } => {
+            render_exit_confirm_modal(frame, full_area, state, items, *selected, theme);
+            None
+        }
     }
+}
+
+/// Full-width bottom-anchored half-popover matching Claude Code's bottom sheets.
+fn bottom_half_popover_rect(area: Rect, desired_h: u16) -> Rect {
+    let h = desired_h.min(area.height).max(4.min(area.height));
+    let y = area.y + area.height.saturating_sub(h);
+    Rect::new(area.x, y, area.width, h)
+}
+
+fn half_popover_block(title: &str, footer_hint: &str, theme: &Theme) -> Block<'static> {
+    let mut block = Block::default()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(theme.rule))
+        .style(Style::default().bg(theme.modal_bg).fg(theme.fg));
+    if !title.is_empty() {
+        block = block.title(Span::styled(
+            format!(" {title} "),
+            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+        ));
+    }
+    if !footer_hint.is_empty() {
+        block = block.title_bottom(Line::from(Span::styled(
+            format!(" {footer_hint} "),
+            Style::default().fg(theme.fg_dim),
+        )));
+    }
+    block
 }
 
 fn centered_modal_rect(area: Rect, pct_w: u16, max_w: u16, pct_h: u16, max_h: u16) -> Rect {
@@ -496,7 +527,7 @@ fn render_model_picker(
     Some((cursor_x, chunks[0].y))
 }
 
-/// 2. EffortPicker with `◉`/`○` radio indicators.
+/// 2. EffortPicker as a bottom-anchored half-popover with `◉`/`○` radio indicators.
 fn render_effort_picker(
     frame: &mut Frame,
     area: Rect,
@@ -504,12 +535,13 @@ fn render_effort_picker(
     selected: usize,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 64, 66, 48, 12);
+    let desired_h = (EffortLevelView::ALL.len() as u16).saturating_add(4);
+    let rect = bottom_half_popover_rect(area, desired_h);
     state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
-    let block = modal_block(
+    let block = half_popover_block(
         "Reasoning Effort",
-        "↑↓ navigate · enter/click select · esc cancel",
+        "↑↓/hover navigate · enter/click select · esc cancel",
         theme,
     );
     let inner = block.inner(rect);
@@ -3364,12 +3396,13 @@ fn render_run_network_modal(
     selected: usize,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 68, 72, 48, 16);
+    let desired_h = (options.len() as u16).clamp(3, 10).saturating_add(5);
+    let rect = bottom_half_popover_rect(area, desired_h);
     state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
-    let block = modal_block(
+    let block = half_popover_block(
         "Select azci Network",
-        "↑/↓ select · Enter/click run · Esc cancel",
+        "↑/↓/hover select · Enter/click run · Esc cancel",
         theme,
     );
     let inner = block.inner(rect);
@@ -3471,7 +3504,8 @@ fn render_azci_action_modal(
     retry_target: &str,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 72, 78, 56, 16);
+    let desired_h = (options.len() as u16).clamp(3, 8).saturating_add(7);
+    let rect = bottom_half_popover_rect(area, desired_h);
     state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let (title, accent) = match kind {
@@ -3479,7 +3513,11 @@ fn render_azci_action_modal(
         AzciActionKind::NoRunners => ("No Online azci Runners", theme.error),
         AzciActionKind::VaultRequired => ("Secrets Store Required", theme.accent_secondary),
     };
-    let block = modal_block(title, "↑/↓ select · Enter/click choose · Esc cancel", theme);
+    let block = half_popover_block(
+        title,
+        "↑/↓/hover select · Enter/click choose · Esc cancel",
+        theme,
+    );
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -3593,12 +3631,16 @@ fn render_background_modal(
     bg: &BackgroundModalState,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 90, 102, 74, 24);
+    let desired_h = (bg.items.len() as u16)
+        .clamp(4, 12)
+        .saturating_add(5)
+        .min((area.height * 3 / 5).max(8));
+    let rect = bottom_half_popover_rect(area, desired_h);
     state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
-    let block = modal_block(
+    let block = half_popover_block(
         "Background Shells & Subagents",
-        "↑↓ nav · p pause · m effort · x stop · Enter resume · -/+ max · Esc close",
+        "↑/↓/hover nav · p pause · m effort · x stop · Enter resume · -/+ max · Esc close",
         theme,
     );
     let inner = block.inner(rect);
@@ -3790,6 +3832,115 @@ fn render_background_modal(
         ax += blen;
     }
     frame.render_widget(Paragraph::new(Line::from(act_spans)), chunks[2]);
+}
+
+/// Bottom-anchored half-popover confirming exit when background shells/subagents are still running.
+fn render_exit_confirm_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &mut TuiState,
+    items: &[crate::tui_v2::view_model::BackgroundItem],
+    selected: usize,
+    theme: &Theme,
+) {
+    let max_shown = 5usize;
+    let shown_items = items.len().min(max_shown);
+    let extra_more = usize::from(items.len() > max_shown);
+    let desired_h = (shown_items + extra_more + 9) as u16;
+    let rect = bottom_half_popover_rect(area, desired_h);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
+    frame.render_widget(Clear, rect);
+    let block = half_popover_block(
+        "",
+        "↑/↓/hover or 1-3 select · enter/click confirm · esc stay",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 4 || inner.width < 16 {
+        return;
+    }
+
+    let w = inner.width as usize;
+    let mut lines: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            "  Background work is running",
+            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            "  The following will stop when you exit:",
+            Style::default().fg(theme.fg_muted),
+        )),
+        Line::from(""),
+    ];
+
+    for item in items.iter().take(max_shown) {
+        let kind = if item.is_bg_process { "shell" } else { "agent" };
+        let prefix = format!("    {kind} · ");
+        let avail = w.saturating_sub(prefix.chars().count() + 1);
+        let summary = truncate_chars(&item.label, avail.max(8));
+        lines.push(Line::from(vec![
+            Span::styled(prefix, Style::default().fg(theme.fg_dim)),
+            Span::styled(summary, Style::default().fg(theme.fg_muted)),
+        ]));
+    }
+    if items.len() > max_shown {
+        lines.push(Line::from(Span::styled(
+            format!("    … and {} more", items.len() - max_shown),
+            Style::default().fg(theme.fg_dim),
+        )));
+    }
+    lines.push(Line::from(""));
+
+    let choices = [
+        "1. Exit and stop tasks",
+        "2. Move to background and exit",
+        "3. Stay",
+    ];
+    let opt_start_y = inner.y + lines.len() as u16;
+    for (idx, label) in choices.iter().enumerate() {
+        let is_sel = idx == selected;
+        let bg = if is_sel {
+            theme.selection_bg
+        } else {
+            theme.modal_bg
+        };
+        let fg = if is_sel { theme.selection_fg } else { theme.fg };
+        let prefix = if is_sel { "  ❯ " } else { "    " };
+        let used = prefix.chars().count() + label.chars().count();
+        let tail = " ".repeat(w.saturating_sub(used));
+        lines.push(Line::from(vec![
+            Span::styled(
+                prefix,
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                (*label).to_string(),
+                Style::default().fg(fg).bg(bg).add_modifier(if is_sel {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+            ),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+        let row_y = opt_start_y + idx as u16;
+        if row_y < inner.y + inner.height {
+            state.push_click_region(
+                inner.x,
+                row_y,
+                inner.width,
+                1,
+                ClickTarget::ModalOption(idx),
+            );
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

@@ -1145,6 +1145,7 @@ async fn run_interactive_tui(
     initial_state.sessions = build_session_items(&agent_cfg.cwd);
     initial_state.max_concurrent_subagents =
         kraut_core::resolve_max_concurrent_subagents(settings.max_concurrent_subagents);
+    kraut_core::set_max_concurrent_subagents(initial_state.max_concurrent_subagents);
     initial_state.background_items = build_background_items(&agent_cfg.cwd);
     if let Some(pf) = prefill {
         initial_state.set_input(pf);
@@ -1204,6 +1205,8 @@ async fn run_interactive_tui(
     let max_concurrent_subagents = Arc::new(std::sync::atomic::AtomicUsize::new(
         initial_state.max_concurrent_subagents,
     ));
+    let active_run_cancel: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>> =
+        Arc::new(Mutex::new(None));
 
     let initial_cmd_tx = cmd_tx.clone();
     {
@@ -1273,9 +1276,29 @@ async fn run_interactive_tui(
                     }
                     break;
                 }
-                TuiCommand::InterruptTurn => {
+                TuiCommand::QuitStopBackground => {
                     if let Some(handle) = active_turn.lock().await.take() {
                         handle.abort();
+                    }
+                    let mgr = BgManager::new();
+                    for rec in mgr.list() {
+                        if rec.status == kraut_core::BgStatus::Running {
+                            let _ = mgr.stop(&rec.id);
+                        }
+                    }
+                    break;
+                }
+                TuiCommand::InterruptTurn => {
+                    let mut interrupted = false;
+                    if let Some(cancel) = active_run_cancel.lock().await.take() {
+                        cancel.store(true, std::sync::atomic::Ordering::Release);
+                        interrupted = true;
+                    }
+                    if let Some(handle) = active_turn.lock().await.take() {
+                        handle.abort();
+                        interrupted = true;
+                    }
+                    if interrupted {
                         let _ = ev_tx.send(TuiEvent::SetBusy(false));
                         let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                             "Interrupted.".into(),
@@ -1572,11 +1595,14 @@ async fn run_interactive_tui(
                 TuiCommand::ConfirmRunNetwork { target, network } => {
                     let cwd = cfg.lock().await.cwd.clone();
                     let policy = kraut_core::effective_policy(&cwd);
+                    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                     spawn_azci_run(
                         target,
                         network,
                         cwd,
                         policy,
+                        Some(cancel),
                         Arc::clone(&last_overlay_files),
                         ev_tx.clone(),
                     );
@@ -1625,10 +1651,13 @@ async fn run_interactive_tui(
                         }
                         (kraut_core::AzciActionKind::NoRunners, 0) => {
                             if !is_ci && !retry_target.trim().is_empty() {
+                                let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                                 spawn_local_sandbox_run(
                                     retry_target,
                                     cwd,
                                     policy,
+                                    Some(cancel),
                                     Arc::clone(&last_overlay),
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
@@ -1708,11 +1737,14 @@ async fn run_interactive_tui(
                                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                     "[run] retrying CI without secrets store configured (note: workflows requiring vault secrets still need /sandbox)".to_string(),
                                 )));
+                                let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                                 spawn_azci_run(
                                     retry_target,
                                     net,
                                     cwd,
                                     retry_policy,
+                                    Some(cancel),
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
                                 );
@@ -1720,10 +1752,13 @@ async fn run_interactive_tui(
                                 let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                                     "[run] retrying locally without secrets store".to_string(),
                                 )));
+                                let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                                 spawn_local_sandbox_run(
                                     retry_target,
                                     cwd,
                                     retry_policy,
+                                    Some(cancel),
                                     Arc::clone(&last_overlay),
                                     Arc::clone(&last_overlay_files),
                                     ev_tx.clone(),
@@ -1962,6 +1997,7 @@ async fn run_interactive_tui(
                         &session,
                         &checkpoints,
                         &active_turn,
+                        &active_run_cancel,
                         &usage_total,
                         &last_overlay,
                         &last_overlay_files,
@@ -2290,7 +2326,27 @@ async fn run_interactive_tui(
                 }
                 TuiCommand::BackgroundResume(id) => {
                     let bg_mgr = BgManager::new();
-                    let target_id = bg_mgr.find(&id).map(|r| r.session_id).unwrap_or(id);
+                    let target_id = if let Some(rec) = bg_mgr.find(&id) {
+                        if rec.status == kraut_core::BgStatus::Paused {
+                            match bg_mgr.resume(&id) {
+                                Ok(_) => {
+                                    let _ =
+                                        ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                            format!("Resumed paused background process '{id}'."),
+                                        )));
+                                }
+                                Err(e) => {
+                                    let _ =
+                                        ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                            format!("Failed to resume '{id}': {e}"),
+                                        )));
+                                }
+                            }
+                        }
+                        rec.session_id
+                    } else {
+                        id
+                    };
                     let _ = initial_cmd_tx.send(TuiCommand::ResumeSession(target_id));
                 }
                 TuiCommand::BackgroundCycleModel { id, model, effort } => {
@@ -2313,8 +2369,9 @@ async fn run_interactive_tui(
                     let _ = ev_tx.send(TuiEvent::SetBackgroundItems(build_background_items(&cwd)));
                 }
                 TuiCommand::SetMaxConcurrentSubagents(n) => {
-                    let clamped = n.clamp(1, 16);
+                    let clamped = n.clamp(1, 64);
                     max_concurrent_subagents.store(clamped, std::sync::atomic::Ordering::Relaxed);
+                    kraut_core::set_max_concurrent_subagents(clamped);
                     let _ = kraut_config::save_user_patch(&serde_json::json!({
                         "maxConcurrentSubagents": clamped
                     }));
@@ -2494,6 +2551,7 @@ fn spawn_azci_run(
     network: String,
     cwd: PathBuf,
     policy: kraut_core::SandboxPolicy,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
@@ -2512,6 +2570,7 @@ fn spawn_azci_run(
         Some(network),
         cwd,
         policy,
+        cancel,
         last_overlay_files,
         ev_tx,
     );
@@ -2527,6 +2586,7 @@ fn spawn_azci_args(
     network: Option<String>,
     cwd: PathBuf,
     policy: kraut_core::SandboxPolicy,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
@@ -2542,7 +2602,13 @@ fn spawn_azci_args(
             )));
         };
         let mut action_prompt = None;
-        match kraut_core::azci_bridge::run_azci_via_self_streaming(&args, &cwd, &mut on_line) {
+        match kraut_core::azci_bridge::run_azci_via_self_streaming_with_policy(
+            &args,
+            &cwd,
+            Some(&policy),
+            cancel.as_ref(),
+            &mut on_line,
+        ) {
             Ok(outcome) => {
                 if outcome.exit_code != 0 {
                     action_prompt = kraut_core::classify_azci_error(&captured, &policy);
@@ -2664,10 +2730,12 @@ fn split_shell_args(input: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_local_sandbox_run(
     cmd: String,
     cwd: PathBuf,
     policy: kraut_core::SandboxPolicy,
+    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     last_overlay: Arc<std::sync::Mutex<Option<kraut_core::OverlayPaths>>>,
     last_overlay_files: Arc<std::sync::Mutex<Vec<String>>>,
     ev_tx: mpsc::UnboundedSender<TuiEvent>,
@@ -2686,10 +2754,11 @@ fn spawn_local_sandbox_run(
             )));
         };
         let mut action_prompt = None;
-        match kraut_core::azci_bridge::run_local_sandboxed_streaming(
+        match kraut_core::azci_bridge::run_local_sandboxed_streaming_cancelable(
             &cmd,
             &cwd,
             &policy,
+            cancel.as_ref(),
             &mut on_line,
         ) {
             Ok(outcome) => {
@@ -2791,6 +2860,7 @@ async fn handle_tui_slash(
     session: &Arc<Mutex<Arc<SessionStore>>>,
     checkpoints: &Arc<Mutex<CheckpointManager>>,
     active_turn: &Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    active_run_cancel: &Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     usage_total: &Arc<Mutex<Usage>>,
     last_overlay: &Arc<std::sync::Mutex<Option<kraut_core::OverlayPaths>>>,
     last_overlay_files: &Arc<std::sync::Mutex<Vec<String>>>,
@@ -3334,11 +3404,14 @@ async fn handle_tui_slash(
                 kraut_core::azci_bridge::RunTarget::Ci { event, raw: _ } => {
                     match kraut_core::azci_bridge::detect_azci_network(&cwd, &policy) {
                         kraut_core::azci_bridge::AzciNetworkChoice::Configured(net) => {
+                            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                            *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                             spawn_azci_run(
                                 event,
                                 net,
                                 cwd,
                                 policy,
+                                Some(cancel),
                                 Arc::clone(last_overlay_files),
                                 ev_tx.clone(),
                             );
@@ -3352,10 +3425,13 @@ async fn handle_tui_slash(
                     }
                 }
                 kraut_core::azci_bridge::RunTarget::LocalSandbox { cmd } => {
+                    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                     spawn_local_sandbox_run(
                         cmd,
                         cwd,
                         policy,
+                        Some(cancel),
                         Arc::clone(last_overlay),
                         Arc::clone(last_overlay_files),
                         ev_tx.clone(),
@@ -3385,6 +3461,8 @@ async fn handle_tui_slash(
                     Ok(parsed_args) if !parsed_args.is_empty() => {
                         let cwd = cfg.lock().await.cwd.clone();
                         let policy = kraut_core::effective_policy(&cwd);
+                        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        *active_run_cancel.lock().await = Some(Arc::clone(&cancel));
                         spawn_azci_args(
                             "ci",
                             parsed_args,
@@ -3394,6 +3472,7 @@ async fn handle_tui_slash(
                             None,
                             cwd,
                             policy,
+                            Some(cancel),
                             Arc::clone(last_overlay_files),
                             ev_tx.clone(),
                         );
@@ -4818,6 +4897,47 @@ async fn handle_tui_slash(
                     args.trim()
                 ))));
                 let _ = cmd_tx.send(TuiCommand::SubmitPrompt(args.trim().to_string()));
+            }
+        }
+        "heapdump" => {
+            let cwd = cfg.lock().await.cwd.clone();
+            let msg_count = messages.lock().await.len();
+            let bg_count = BgManager::new().active_running_count();
+            let frozen_count = kraut_core::FrozenManager::new().list().len();
+            let ov_count = last_overlay_files.lock().ok().map(|v| v.len()).unwrap_or(0);
+            let out_path = dirs::home_dir()
+                .unwrap_or_else(|| cwd.clone())
+                .join(".kraut")
+                .join("tmp")
+                .join(format!("heapdump-{}.json", chrono::Utc::now().timestamp()));
+            let payload = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "cwd": cwd.display().to_string(),
+                "messages": msg_count,
+                "active_bg_count": bg_count,
+                "frozen_snapshots": frozen_count,
+                "overlay_files": ov_count,
+                "max_concurrent_subagents": kraut_core::current_max_concurrent_subagents(),
+                "timestamp": chrono::Utc::now().to_rfc3339(),
+            });
+            let written = out_path
+                .parent()
+                .map(std::fs::create_dir_all)
+                .transpose()
+                .and_then(|_| serde_json::to_vec_pretty(&payload).map_err(std::io::Error::other))
+                .and_then(|bytes| std::fs::write(&out_path, bytes));
+            match written {
+                Ok(()) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(format!(
+                        "Wrote runtime memory/state snapshot (no raw allocator heap profiler in safe Rust) to {}",
+                        out_path.display()
+                    ))));
+                }
+                Err(e) => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
+                        "Failed to write heapdump snapshot: {e}"
+                    ))));
+                }
             }
         }
         "bug" | "share" | "feedback" => {

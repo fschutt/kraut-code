@@ -29,21 +29,34 @@ pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> 
     }
 }
 
-/// Handle mouse scroll wheel and click events across transcript, chrome, and modals.
+/// Handle mouse scroll wheel, hover, and click events across transcript, chrome, and modals.
 pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCommand> {
+    handle_mouse_event_redraw(state, mouse).0
+}
+
+/// Like [`handle_mouse_event`], but also reports whether the visual state changed and needs a redraw.
+pub fn handle_mouse_event_redraw(
+    state: &mut TuiState,
+    mouse: MouseEvent,
+) -> (Vec<TuiCommand>, bool) {
     if state.phase != ScreenPhase::Main {
-        return Vec::new();
+        return (Vec::new(), false);
+    }
+
+    if matches!(mouse.kind, MouseEventKind::Moved) {
+        let changed = handle_mouse_hover(state, mouse.column, mouse.row);
+        return (Vec::new(), changed);
     }
 
     if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-        return handle_left_click(state, mouse.column, mouse.row);
+        return (handle_left_click(state, mouse.column, mouse.row), true);
     }
 
     let step = state.config.scroll_speed.max(1) as usize;
     let up = match mouse.kind {
         MouseEventKind::ScrollUp => true,
         MouseEventKind::ScrollDown => false,
-        _ => return Vec::new(),
+        _ => return (Vec::new(), false),
     };
 
     // Never scroll the background transcript when ANY modal/overlay is open.
@@ -82,11 +95,143 @@ pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCom
             }
             _ => {}
         }
-        return Vec::new();
+        return (Vec::new(), true);
     }
 
     scroll_transcript(state, up, step);
-    Vec::new()
+    (Vec::new(), true)
+}
+
+fn handle_mouse_hover(state: &mut TuiState, col: u16, row: u16) -> bool {
+    let hit = state
+        .click_regions
+        .iter()
+        .rev()
+        .find(|r| r.contains(col, row))
+        .map(|r| r.target.clone());
+    let mut changed = state.hovered_target != hit;
+    state.hovered_target = hit.clone();
+
+    if let Some(target) = hit {
+        match target {
+            ClickTarget::ModalOption(idx) => {
+                if let Some(modal) = &mut state.active_modal {
+                    match modal {
+                        ActiveModal::ExitConfirmModal { selected, .. } if idx < 3 => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::EffortPicker { selected }
+                            if idx < EffortLevelView::ALL.len() =>
+                        {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::PermissionsModal { tab, selected, .. }
+                            if *tab == 0 && idx < PermissionModeView::ALL.len() =>
+                        {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::RunNetworkModal {
+                            options, selected, ..
+                        } if idx < options.len() => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::AzciActionModal {
+                            options, selected, ..
+                        } if idx < options.len() => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::BackgroundModal(bg) if idx < bg.items.len() => {
+                            if bg.selected != idx {
+                                bg.selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::SandboxModal {
+                            tab: SandboxModalTab::Policy,
+                            selected,
+                            ..
+                        } if idx < SANDBOX_FIELD_COUNT => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::SandboxModal {
+                            tab: SandboxModalTab::Needs,
+                            selected,
+                            needs,
+                            ..
+                        } if idx < needs.len() => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::ApiErrorModal { selected, .. }
+                        | ActiveModal::SearchPaymentsModal { selected, .. }
+                        | ActiveModal::KevOptInModal { selected, .. }
+                        | ActiveModal::ConfigModal { selected }
+                        | ActiveModal::ThemePicker { selected, .. }
+                        | ActiveModal::ModelPicker { selected, .. }
+                        | ActiveModal::ResumePicker { selected, .. }
+                        | ActiveModal::RewindPicker { selected, .. }
+                        | ActiveModal::ArchiveModal { selected, .. }
+                        | ActiveModal::ListInspectorModal { selected, .. } => {
+                            if *selected != idx {
+                                *selected = idx;
+                                changed = true;
+                            }
+                        }
+                        ActiveModal::PermissionPromptModal(prompt) if idx < 3 => {
+                            if prompt.selected != idx {
+                                prompt.selected = idx;
+                                changed = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ClickTarget::SlashOption(idx) if state.active_modal.is_none() => {
+                if state.slash_selected != idx {
+                    state.slash_selected = idx;
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+fn request_quit(state: &mut TuiState) -> Vec<TuiCommand> {
+    let running = state.running_background_items();
+    if !running.is_empty() {
+        state.hovered_target = None;
+        state.active_modal = Some(ActiveModal::ExitConfirmModal {
+            items: running,
+            selected: 0,
+        });
+        return Vec::new();
+    }
+    state.quit_exit = Some(TuiExit::Quit);
+    state.should_quit = true;
+    vec![TuiCommand::Quit]
 }
 
 fn handle_left_click(state: &mut TuiState, col: u16, row: u16) -> Vec<TuiCommand> {
@@ -279,7 +424,7 @@ fn handle_modal_click(state: &mut TuiState, target: ClickTarget) -> Vec<TuiComma
         }
         ClickTarget::BackgroundConcurrencyDelta(delta) => {
             let cur = state.max_concurrent_subagents as isize;
-            let next = (cur + isize::from(delta)).clamp(1, 16) as usize;
+            let next = (cur + isize::from(delta)).clamp(1, 64) as usize;
             state.max_concurrent_subagents = next;
             if let Some(ActiveModal::BackgroundModal(bg)) = &mut state.active_modal {
                 bg.max_concurrent = next;
@@ -407,6 +552,10 @@ fn handle_modal_click(state: &mut TuiState, target: ClickTarget) -> Vec<TuiComma
                     }
                     ActiveModal::ApiErrorModal { selected, .. }
                     | ActiveModal::SearchPaymentsModal { selected, .. } => {
+                        *selected = idx;
+                        dispatch_enter = true;
+                    }
+                    ActiveModal::ExitConfirmModal { selected, .. } if idx < 3 => {
                         *selected = idx;
                         dispatch_enter = true;
                     }
@@ -627,9 +776,7 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 .is_some_and(|t| now.duration_since(t) <= std::time::Duration::from_millis(1500));
             if state.busy {
                 if double {
-                    state.quit_exit = Some(TuiExit::Quit);
-                    state.should_quit = true;
-                    return vec![TuiCommand::Quit];
+                    return request_quit(state);
                 }
                 state.last_ctrl_c_at = Some(now);
                 state.status_message = Some("Interrupted · press Ctrl+C again to quit".to_string());
@@ -641,16 +788,12 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     Some("Cleared input · press Ctrl+C again to quit".to_string());
                 return Vec::new();
             } else {
-                state.quit_exit = Some(TuiExit::Quit);
-                state.should_quit = true;
-                return vec![TuiCommand::Quit];
+                return request_quit(state);
             }
         }
         KeyCode::Char('d') if ctrl => {
             if state.input.is_empty() {
-                state.quit_exit = Some(TuiExit::Quit);
-                state.should_quit = true;
-                return vec![TuiCommand::Quit];
+                return request_quit(state);
             }
             state.delete_forward();
             return Vec::new();
@@ -912,9 +1055,7 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
 
     match lower.as_str() {
         "/exit" | "/quit" => {
-            state.quit_exit = Some(TuiExit::Quit);
-            state.should_quit = true;
-            return vec![TuiCommand::Quit];
+            return request_quit(state);
         }
         "/clear" => {
             state.entries.clear();
@@ -2117,7 +2258,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     cmds.push(TuiCommand::SetMaxConcurrentSubagents(next));
                 }
                 KeyCode::Char('+') | KeyCode::Char('=') => {
-                    let next = (bg.max_concurrent + 1).min(16);
+                    let next = (bg.max_concurrent + 1).min(64);
                     bg.max_concurrent = next;
                     state.max_concurrent_subagents = next;
                     cmds.push(TuiCommand::SetMaxConcurrentSubagents(next));
@@ -2152,6 +2293,39 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 _ => {}
             }
         }
+        ActiveModal::ExitConfirmModal { selected, .. } => match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('3') => close = true,
+            KeyCode::Up | KeyCode::Char('k') => {
+                *selected = if *selected == 0 { 2 } else { *selected - 1 };
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                *selected = (*selected + 1) % 3;
+            }
+            KeyCode::Char('1') => {
+                state.quit_exit = Some(TuiExit::Quit);
+                state.should_quit = true;
+                return vec![TuiCommand::QuitStopBackground];
+            }
+            KeyCode::Char('2') => {
+                state.quit_exit = Some(TuiExit::Quit);
+                state.should_quit = true;
+                return vec![TuiCommand::Quit];
+            }
+            KeyCode::Enter => match *selected {
+                0 => {
+                    state.quit_exit = Some(TuiExit::Quit);
+                    state.should_quit = true;
+                    return vec![TuiCommand::QuitStopBackground];
+                }
+                1 => {
+                    state.quit_exit = Some(TuiExit::Quit);
+                    state.should_quit = true;
+                    return vec![TuiCommand::Quit];
+                }
+                _ => close = true,
+            },
+            _ => {}
+        },
     }
 
     if !close {

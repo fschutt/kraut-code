@@ -1662,6 +1662,24 @@ impl SandboxedCommandSpec {
     }
 }
 
+/// Returns a one-line warning when `backend` cannot fully enforce network or OS isolation for
+/// `policy` (Linux `bwrap` with open network lacks netns/slirp filtering of raw sockets, and
+/// `EnvScrubOnly` provides environment scrubbing only).
+pub fn sandbox_network_caveat(policy: &SandboxPolicy, backend: &SandboxBackend) -> Option<String> {
+    if policy.mode == SandboxMode::Off {
+        return None;
+    }
+    match backend {
+        SandboxBackend::LinuxBwrap(_) if policy.allows_network() => Some(
+            "warning: bwrap shares the host network namespace when network access is open; raw sockets aren't blocked by HTTP proxy env vars without netns/slirp.".to_string(),
+        ),
+        SandboxBackend::EnvScrubOnly => Some(
+            "warning: no OS sandbox backend found (EnvScrubOnly); only environment variable scrubbing is enforced.".to_string(),
+        ),
+        _ => None,
+    }
+}
+
 /// Human-readable summary of enforced and advisory resource limits for `policy`.
 ///
 /// Note: `ulimit -v` is intentionally NOT applied unconditionally on macOS (or to virtual-address-heavy
@@ -1761,9 +1779,12 @@ pub fn build_sandboxed_command_spec(
         });
     }
 
-    if policy.mode == SandboxMode::Strict && matches!(backend, SandboxBackend::EnvScrubOnly) {
+    if policy.mode == SandboxMode::Strict
+        && matches!(backend, SandboxBackend::EnvScrubOnly)
+        && std::env::var("KRAUT_ALLOW_UNSANDBOXED").ok().as_deref() != Some("1")
+    {
         return Err(
-            "Sandbox mode is 'strict' but no OS sandbox backend was found (need macOS sandbox-exec or Linux bwrap). Install bubblewrap or switch via `/sandbox auto`."
+            "Sandbox mode is 'strict' but no OS sandbox backend was found (need macOS sandbox-exec or Linux bwrap). Install bubblewrap, switch via `/sandbox auto`, or set KRAUT_ALLOW_UNSANDBOXED=1."
                 .into(),
         );
     }
