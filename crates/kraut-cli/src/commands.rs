@@ -412,6 +412,60 @@ pub async fn handle_subcommand(
             );
             Ok(())
         }
+        Commands::Ship {
+            folder,
+            site,
+            network,
+            proxy,
+            percent,
+            acme,
+            dry_run,
+        } => {
+            let net = network
+                .clone()
+                .or_else(|| std::env::var("AZPROXY_NETWORK").ok())
+                .filter(|s| !s.trim().is_empty());
+            let mut cmd_args = vec![
+                "deploy".to_string(),
+                folder.display().to_string(),
+                "--site".to_string(),
+                site.clone(),
+            ];
+            if let Some(ref p) = proxy {
+                cmd_args.push("--proxy".to_string());
+                cmd_args.push(p.clone());
+            } else if let Some(ref n) = net {
+                cmd_args.push("--network".to_string());
+                cmd_args.push(n.clone());
+            }
+            if let Some(pct) = percent {
+                cmd_args.push("--percent".to_string());
+                cmd_args.push((*pct).min(100).to_string());
+            }
+            if *acme {
+                cmd_args.push("--acme".to_string());
+            }
+            println!("azproxy {}", cmd_args.join(" "));
+            if *dry_run {
+                return Ok(());
+            }
+            let status = std::process::Command::new("azproxy")
+                .args(&cmd_args)
+                .status();
+            match status {
+                Ok(s) if s.success() => Ok(()),
+                Ok(s) => anyhow::bail!("azproxy exited with status {s}"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    anyhow::bail!(
+                        "`azproxy` not found on PATH. Build/install it from ../azul/libs/azproxy, then re-run `kraut ship --site {site}{}`.",
+                        net.as_deref()
+                            .map(|n| format!(" --network {n}"))
+                            .unwrap_or_default()
+                    )
+                }
+                Err(e) => Err(e.into()),
+            }
+        }
         Commands::RemoteControl(rc_args) => {
             let host_name = rc_args
                 .name

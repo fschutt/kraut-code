@@ -65,15 +65,18 @@
 <h2>Already Integrated</h2>
 <ul>
 <li><strong>PQC release signing</strong>: <code>azlin-crypto</code> Suite 4 (<code>root-1024</code>) → Suite 3 (<code>strong-1024</code>).</li>
-<li><strong>Direct LAN / Relay pairing</strong>: <code>azlin-review-link</code> (<code>kraut/companion/1</code>) + <code>azul</code> <code>iroh</code> feature (<code>KRAUT_IROH_RELAY=off|default|https://your-relay</code>).</li>
+<li><strong>Direct LAN / Relay pairing</strong>: <code>azlin-review-link</code> (<code>kraut/companion/1</code>) + <code>azul</code> <code>iroh</code> feature (<code>KRAUT_IROH_RELAY=off|default|azlin|https://your-relay</code>, falling back to <code>AZMEET_RELAY</code> and <code>~/.azlin/config.json</code> <code>endpoints.relay</code>).</li>
 <li><strong>QR codes</strong>: <code>azlin-appkit::qr::QrCode</code> in CLI, TUI, and desktop GUI.</li>
 <li><strong>Voice dictation</strong>: <code>azul::speech::Speech</code> push-to-talk in <code>kraut gui</code>.</li>
+<li><strong>Site / app shipping (<code>kraut ship</code>)</strong>: delegates directly to <code>azproxy deploy &lt;folder&gt; --site &lt;host&gt; --network &lt;net&gt;</code> (so secret scanning via <code>azlin-keyfind</code>, <code>.sdt</code> signing, and SSH rollout stay inside <code>azproxy</code>).</li>
 </ul>
+<pre class="snippet"><code>kraut ship ./dist --site app.example.org --network prod
+kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run</code></pre>
 <h2>Ready for Next Integrations (<code>../azul/libs/</code>)</h2>
 <ul>
 <li><code>azlin-cloud-kit</code>: encrypted S3-backed session archive backups with OS-keyring refresh (no GitHub required).</li>
 <li><code>azlin-sync-node</code>: compare-and-swap append logs for multi-device session sync.</li>
-<li><code>azlin-azrun</code> / <code>azlin-azproxy</code> / <code>azlin-azci</code>: self-hosted WASIX app hosting and CI runner workflows.</li>
+<li><code>azlin-azrun</code> / <code>azlin-azci</code>: self-hosted WASIX app hosting and CI runner workflows.</li>
 </ul>
       </article>
     </div>

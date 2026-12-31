@@ -379,14 +379,20 @@ Kraut Code is designed for self-hosted and local-first setups, reusing crates fr
 
 ## Already Integrated
 - **PQC release signing**: `azlin-crypto` Suite 4 (`root-1024`) → Suite 3 (`strong-1024`).
-- **Direct LAN / Relay pairing**: `azlin-review-link` (`kraut/companion/1`) + `azul` `iroh` feature (`KRAUT_IROH_RELAY=off|default|https://your-relay`).
+- **Direct LAN / Relay pairing**: `azlin-review-link` (`kraut/companion/1`) + `azul` `iroh` feature (`KRAUT_IROH_RELAY=off|default|azlin|https://your-relay`, falling back to `AZMEET_RELAY` and `~/.azlin/config.json` `endpoints.relay`).
 - **QR codes**: `azlin-appkit::qr::QrCode` in CLI, TUI, and desktop GUI.
 - **Voice dictation**: `azul::speech::Speech` push-to-talk in `kraut gui`.
+- **Site / app shipping (`kraut ship`)**: delegates directly to `azproxy deploy <folder> --site <host> --network <net>` (so secret scanning via `azlin-keyfind`, `.sdt` signing, and SSH rollout stay inside `azproxy`).
+
+```sh
+kraut ship ./dist --site app.example.org --network prod
+kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
+```
 
 ## Ready for Next Integrations (`../azul/libs/`)
 - `azlin-cloud-kit`: encrypted S3-backed session archive backups with OS-keyring refresh (no GitHub required).
 - `azlin-sync-node`: compare-and-swap append logs for multi-device session sync.
-- `azlin-azrun` / `azlin-azproxy` / `azlin-azci`: self-hosted WASIX app hosting and CI runner workflows.
+- `azlin-azrun` / `azlin-azci`: self-hosted WASIX app hosting and CI runner workflows.
 """,
     ),
 ]

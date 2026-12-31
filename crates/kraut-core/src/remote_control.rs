@@ -41,11 +41,15 @@ pub enum RelaySpec {
     Custom(String),
 }
 
+/// Azlin's own iroh relay address (matches `azlin-appkit-config::azlin_config::AZLIN_RELAY`).
+pub const AZLIN_RELAY_URL: &str = "https://connect.azlin.io";
+
 impl RelaySpec {
-    /// Parses `off|disabled|lan|none`, `default|n0`, or a custom `http(s)://` relay URL.
+    /// Parses `off|disabled|lan|none|0`, `default|n0|1`, `azlin`, or a custom `http(s)://` relay URL.
     pub fn parse(raw: &str) -> Result<Self, String> {
         let s = raw.trim();
         if s.is_empty()
+            || s == "0"
             || s.eq_ignore_ascii_case("off")
             || s.eq_ignore_ascii_case("disabled")
             || s.eq_ignore_ascii_case("lan")
@@ -53,23 +57,34 @@ impl RelaySpec {
         {
             return Ok(Self::Disabled);
         }
-        if s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("n0") {
+        if s == "1" || s.eq_ignore_ascii_case("default") || s.eq_ignore_ascii_case("n0") {
             return Ok(Self::DefaultN0);
+        }
+        if s.eq_ignore_ascii_case("azlin") {
+            return Ok(Self::Custom(AZLIN_RELAY_URL.to_string()));
         }
         if s.starts_with("https://") || s.starts_with("http://") {
             return Ok(Self::Custom(s.to_string()));
         }
         Err(format!(
-            "invalid relay '{s}': expected 'off', 'default', or an https:// relay URL"
+            "invalid relay '{s}': expected 'off', 'default', 'azlin', or an https:// relay URL"
         ))
     }
 
-    /// Reads `KRAUT_IROH_RELAY`, defaulting to [`RelaySpec::Disabled`] when unset.
+    /// Reads `KRAUT_IROH_RELAY`, falling back to `AZMEET_RELAY`, then `~/.azlin/config.json`
+    /// (`endpoints.relay`), and finally [`RelaySpec::Disabled`] when unset.
     pub fn from_env() -> Self {
-        match std::env::var("KRAUT_IROH_RELAY") {
-            Ok(v) => Self::parse(&v).unwrap_or(Self::Disabled),
-            Err(_) => Self::Disabled,
+        if let Ok(v) = std::env::var("KRAUT_IROH_RELAY").or_else(|_| std::env::var("AZMEET_RELAY"))
+            && let Ok(spec) = Self::parse(&v)
+        {
+            return spec;
         }
+        if let Some(v) = read_azlin_config_relay()
+            && let Ok(spec) = Self::parse(&v)
+        {
+            return spec;
+        }
+        Self::Disabled
     }
 
     /// Human-readable label for CLI/TUI/GUI status displays.
@@ -565,6 +580,16 @@ pub fn companion_state_path() -> PathBuf {
         .join("companion-offer.txt")
 }
 
+fn read_azlin_config_relay() -> Option<String> {
+    let path = dirs::home_dir()?.join(".azlin").join("config.json");
+    let raw = std::fs::read_to_string(path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    val.get("endpoints")?
+        .get("relay")?
+        .as_str()
+        .map(str::to_string)
+}
+
 /// Saves the `azrv2:...` pairing offer text to `path`.
 pub fn save_pairing_offer(offer: &PairingOffer, path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -711,6 +736,10 @@ mod tests {
         assert_eq!(RelaySpec::parse("lan").unwrap(), RelaySpec::Disabled);
         assert_eq!(RelaySpec::parse("default").unwrap(), RelaySpec::DefaultN0);
         assert_eq!(RelaySpec::parse("n0").unwrap(), RelaySpec::DefaultN0);
+        assert_eq!(
+            RelaySpec::parse("azlin").unwrap(),
+            RelaySpec::Custom(AZLIN_RELAY_URL.into())
+        );
         assert_eq!(
             RelaySpec::parse("https://relay.krautcode.app").unwrap(),
             RelaySpec::Custom("https://relay.krautcode.app".into())

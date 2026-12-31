@@ -938,6 +938,30 @@ pub enum Commands {
         #[arg(long = "platform")]
         platform: Option<String>,
     },
+    /// Package and deploy a folder/site to an azproxy network (delegates to `azproxy deploy`)
+    Ship {
+        /// Folder to package and deploy (default: current directory)
+        #[arg(default_value = ".")]
+        folder: PathBuf,
+        /// Target site host name (e.g. app.example.org)
+        #[arg(long = "site")]
+        site: String,
+        /// Target azproxy network name
+        #[arg(long = "network", env = "KRAUT_AZPROXY_NETWORK")]
+        network: Option<String>,
+        /// Single azproxy server name (alternative to --network)
+        #[arg(long = "proxy")]
+        proxy: Option<String>,
+        /// Rollout share percentage (0..=100; 0 stages without sending live traffic)
+        #[arg(long = "percent")]
+        percent: Option<u8>,
+        /// Request a Let's Encrypt certificate via azproxy --acme
+        #[arg(long = "acme")]
+        acme: bool,
+        /// Print the azproxy command without executing it
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
     /// Post-quantum release signing & verification (Azul azlin-crypto: Suite 4 root + Suite 3 signing)
     Sign {
         #[command(subcommand)]
