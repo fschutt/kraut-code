@@ -1009,8 +1009,31 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 *tab = tab.prev();
                 *scroll = 0;
             }
+            KeyCode::Char('[') if *tab == HelpTab::Docs => {
+                let n = kraut_core::BUILTIN_DOCS.len();
+                state.help_doc_idx = if state.help_doc_idx == 0 {
+                    n.saturating_sub(1)
+                } else {
+                    state.help_doc_idx - 1
+                };
+                *scroll = 0;
+            }
+            KeyCode::Char(']') if *tab == HelpTab::Docs => {
+                let n = kraut_core::BUILTIN_DOCS.len().max(1);
+                state.help_doc_idx = (state.help_doc_idx + 1) % n;
+                *scroll = 0;
+            }
+            KeyCode::Char(d @ '1'..='9') if *tab == HelpTab::Docs => {
+                let idx = (d as u8 - b'1') as usize;
+                if idx < kraut_core::BUILTIN_DOCS.len() {
+                    state.help_doc_idx = idx;
+                    *scroll = 0;
+                }
+            }
             KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+            KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
+            KeyCode::PageDown => *scroll = scroll.saturating_add(10),
             _ => {}
         },
         ActiveModal::UsageModal => match key.code {

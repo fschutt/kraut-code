@@ -259,6 +259,30 @@ pub async fn handle_subcommand(
             .await
         }
         Commands::Sign { command } => cmd_sign(command),
+        Commands::Docs { topic, raw } => {
+            if let Some(q) = topic.as_deref() {
+                let Some(doc) = kraut_core::find_builtin_doc(q) else {
+                    let slugs: Vec<&str> =
+                        kraut_core::BUILTIN_DOCS.iter().map(|d| d.slug).collect();
+                    anyhow::bail!(
+                        "No built-in doc matching '{q}'. Available: {}",
+                        slugs.join(", ")
+                    );
+                };
+                if *raw {
+                    print!("{}", doc.markdown);
+                } else {
+                    print!("{}", format_doc_for_terminal(doc.markdown));
+                }
+            } else {
+                println!("Built-in Kraut Code Documentation\n");
+                for (i, doc) in kraut_core::BUILTIN_DOCS.iter().enumerate() {
+                    println!("  {}  {:<22}  {}", i + 1, doc.slug, doc.summary);
+                }
+                println!("\nView a guide: kraut docs <topic>  (or press /help -> Docs in the TUI)");
+            }
+            Ok(())
+        }
         Commands::SetupToken => {
             println!(
                 "Long-lived OAuth tokens require a Claude subscription via the official Claude Code CLI.\n\
@@ -2493,6 +2517,41 @@ async fn cmd_update(
         backup.display()
     );
     Ok(())
+}
+
+fn format_doc_for_terminal(markdown: &str) -> String {
+    use std::io::IsTerminal;
+    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    if !color {
+        return markdown.to_string();
+    }
+    let mut out = String::new();
+    let mut in_code = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            out.push_str(&format!("\x1b[38;2;96;168;252m  {line}\x1b[0m\n"));
+        } else if let Some(h) = trimmed.strip_prefix("# ") {
+            out.push_str(&format!("\x1b[1;38;2;235;130;82m{h}\x1b[0m\n"));
+        } else if let Some(h) = trimmed.strip_prefix("## ") {
+            out.push_str(&format!("\n\x1b[1;38;2;92;204;146m{h}\x1b[0m\n"));
+        } else if let Some(h) = trimmed.strip_prefix("### ") {
+            out.push_str(&format!("\x1b[1;38;2;170;142;250m{h}\x1b[0m\n"));
+        } else if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            out.push_str(&format!("  \x1b[38;2;92;204;146m•\x1b[0m {item}\n"));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn default_pqc_keys_dir() -> PathBuf {

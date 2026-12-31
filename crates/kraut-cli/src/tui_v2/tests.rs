@@ -358,6 +358,27 @@ fn about_modal_renders_ourlady_mascot_and_sha384() {
 }
 
 #[test]
+fn help_docs_tab_renders_markdown_and_switches_topics() {
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::HelpModal {
+        tab: HelpTab::Docs,
+        scroll: 0,
+    });
+    let screen1 = render_to_string(&mut s, 100, 30);
+    assert!(screen1.contains("Getting Started"));
+    assert!(screen1.contains("krautcode.app/install.sh"));
+
+    // Press '6' to jump straight to Updates & PQC docs.
+    handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('6'), KeyModifiers::NONE),
+    );
+    let screen6 = render_to_string(&mut s, 100, 30);
+    assert!(screen6.contains("Updates, SHA-384 & PQC Signing"));
+    assert!(screen6.contains("Suite 4"));
+}
+
+#[test]
 fn api_error_modal_classifies_and_saves_key() {
     assert_eq!(
         ApiErrorKind::classify("API error 401 (anthropic): invalid x-api-key"),

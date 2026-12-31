@@ -1117,7 +1117,12 @@ fn render_help_modal(
 ) {
     let rect = centered_modal_rect(area, 86, 98, 78, 28);
     frame.render_widget(Clear, rect);
-    let block = modal_block("Help", "tab/←/→ switch tab · ↑↓ scroll · esc close", theme);
+    let hint = if tab == HelpTab::Docs {
+        "tab/←/→ switch tab · 1-6 or [/] doc · ↑↓ scroll · esc close"
+    } else {
+        "tab/←/→ switch tab · ↑↓ scroll · esc close"
+    };
+    let block = modal_block("Help", hint, theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -1202,6 +1207,34 @@ fn render_help_modal(
                         Style::default().fg(theme.fg_muted),
                     ),
                 ]));
+            }
+        }
+        HelpTab::Docs => {
+            let docs = kraut_core::BUILTIN_DOCS;
+            let active_idx = state.help_doc_idx.min(docs.len().saturating_sub(1));
+            let mut topic_spans = vec![Span::raw("  ")];
+            for (i, d) in docs.iter().enumerate() {
+                if i > 0 {
+                    topic_spans.push(Span::styled("  ", Style::default()));
+                }
+                let st = if i == active_idx {
+                    Style::default()
+                        .fg(theme.accent_secondary)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.fg_dim)
+                };
+                topic_spans.push(Span::styled(format!("[{}] {}", i + 1, d.slug), st));
+            }
+            lines.push(Line::from(topic_spans));
+            lines.push(Line::from(Span::styled(
+                format!("  {}", "─".repeat(w.saturating_sub(4))),
+                Style::default().fg(theme.rule),
+            )));
+            if let Some(doc) = docs.get(active_idx) {
+                let mut md_lines: Vec<Line<'static>> = Vec::new();
+                crate::tui_v2::render::render_markdown_light(doc.markdown, theme, &mut md_lines);
+                lines.extend(md_lines);
             }
         }
     }

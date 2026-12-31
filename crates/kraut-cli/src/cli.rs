@@ -943,6 +943,14 @@ pub enum Commands {
         #[command(subcommand)]
         command: SignCommands,
     },
+    /// Browse built-in offline Markdown user documentation
+    Docs {
+        /// Topic slug, 1-based number, or search term (omit to list all guides)
+        topic: Option<String>,
+        /// Print raw Markdown without terminal ANSI styling
+        #[arg(long = "raw")]
+        raw: bool,
+    },
 
     // -------------------------------------------------------------------------
     // Hidden subcommands (parity with Claude Code 2.1.358)

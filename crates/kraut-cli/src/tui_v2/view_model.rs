@@ -508,6 +508,7 @@ pub enum HelpTab {
     Keybindings,
     CliFlags,
     Providers,
+    Docs,
 }
 
 impl HelpTab {
@@ -516,6 +517,7 @@ impl HelpTab {
         HelpTab::Keybindings,
         HelpTab::CliFlags,
         HelpTab::Providers,
+        HelpTab::Docs,
     ];
 
     pub fn label(self) -> &'static str {
@@ -524,6 +526,7 @@ impl HelpTab {
             Self::Keybindings => "Keybindings",
             Self::CliFlags => "CLI Flags",
             Self::Providers => "Providers",
+            Self::Docs => "Docs",
         }
     }
 
@@ -895,6 +898,7 @@ pub struct TuiState {
     pub usage: UsageStats,
     pub usage_summary: kraut_core::UsageSummary,
     pub usage_scroll: usize,
+    pub help_doc_idx: usize,
     pub cli_flags_help: Vec<KeyValueItem>,
     pub providers_help: Vec<KeyValueItem>,
 
@@ -957,6 +961,7 @@ impl TuiState {
             usage: UsageStats::default(),
             usage_summary: kraut_core::UsageSummary::default(),
             usage_scroll: 0,
+            help_doc_idx: 0,
             cli_flags_help: default_cli_flags_help(),
             providers_help: default_providers_help(),
             active_modal: None,

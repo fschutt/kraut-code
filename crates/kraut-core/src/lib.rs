@@ -19,6 +19,7 @@ pub mod cactus;
 pub mod checkpoint;
 pub mod decision;
 pub mod dedup;
+pub mod docs;
 pub mod git_backup;
 pub mod hooks;
 pub mod local_engine;
@@ -66,6 +67,7 @@ pub use decision::{
     format_kev_examples_first, is_kev_downloaded, kev_runtime_dir, routing_profile_path,
 };
 pub use dedup::ReadDedupCache;
+pub use docs::{BUILTIN_DOCS, BuiltinDoc, find_builtin_doc};
 pub use git_backup::{
     DetectedGitHost, GitBackupReport, GitHost, backup_sessions_to_git, detect_git_hosts,
     ensure_private_backup_repo,
