@@ -46,6 +46,12 @@ impl SandboxMode {
     }
 }
 
+impl std::fmt::Display for SandboxMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 impl std::str::FromStr for SandboxMode {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -1683,6 +1689,7 @@ fn wrap_shell_with_safe_rlimits(shell_cmd: &str, policy: &SandboxPolicy) -> Stri
     if policy.mode != SandboxMode::Strict {
         return shell_cmd.to_string();
     }
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut prefix = String::new();
     #[cfg(unix)]
     if let Some(secs) = policy.timeout_secs
