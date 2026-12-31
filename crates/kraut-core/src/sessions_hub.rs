@@ -862,10 +862,15 @@ fn parse_json_entry_into_blocks(
             serde_json::Value::String(s) => {
                 let text = s.trim();
                 if !text.is_empty() {
-                    if let Some((media_type, bytes, size_bytes, note)) =
-                        try_extract_data_uri_image(text)
-                    {
-                        push_image_block(media_type, bytes, size_bytes, note, max_images, preview);
+                    if let Some(img) = try_extract_data_uri_image(text) {
+                        push_image_block(
+                            img.media_type,
+                            img.bytes,
+                            img.size_bytes,
+                            img.note,
+                            max_images,
+                            preview,
+                        );
                     } else {
                         preview.blocks.push(ParsedSessionBlock::Turn {
                             role: role.to_string(),
@@ -1021,9 +1026,16 @@ fn extract_image_object(
         .pointer("/image_url/url")
         .or_else(|| item.get("url"))
         .and_then(|u| u.as_str())
-        && let Some((mt, bytes, sz, note)) = try_extract_data_uri_image(url)
+        && let Some(img) = try_extract_data_uri_image(url)
     {
-        push_image_block(mt, bytes, sz, note, max_images, preview);
+        push_image_block(
+            img.media_type,
+            img.bytes,
+            img.size_bytes,
+            img.note,
+            max_images,
+            preview,
+        );
         return;
     }
 
@@ -1076,7 +1088,14 @@ fn extract_image_object(
     }
 }
 
-fn try_extract_data_uri_image(s: &str) -> Option<(String, Option<Vec<u8>>, usize, Option<String>)> {
+struct ExtractedDataUri {
+    media_type: String,
+    bytes: Option<Vec<u8>>,
+    size_bytes: usize,
+    note: Option<String>,
+}
+
+fn try_extract_data_uri_image(s: &str) -> Option<ExtractedDataUri> {
     use base64::Engine;
     let rest = s.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(";base64,")?;
@@ -1085,25 +1104,30 @@ fn try_extract_data_uri_image(s: &str) -> Option<(String, Option<Vec<u8>>, usize
     }
     let approx = (payload.len() * 3) / 4;
     if approx > MAX_DECODED_IMAGE_BYTES {
-        return Some((
-            meta.to_string(),
-            None,
-            approx,
-            Some("oversized for inline preview".to_string()),
-        ));
+        return Some(ExtractedDataUri {
+            media_type: meta.to_string(),
+            bytes: None,
+            size_bytes: approx,
+            note: Some("oversized for inline preview".to_string()),
+        });
     }
     let clean: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
     match base64::engine::general_purpose::STANDARD.decode(&clean) {
         Ok(bytes) => {
             let sz = bytes.len();
-            Some((meta.to_string(), Some(bytes), sz, None))
+            Some(ExtractedDataUri {
+                media_type: meta.to_string(),
+                bytes: Some(bytes),
+                size_bytes: sz,
+                note: None,
+            })
         }
-        Err(_) => Some((
-            meta.to_string(),
-            None,
-            approx,
-            Some("invalid base64 payload".to_string()),
-        )),
+        Err(_) => Some(ExtractedDataUri {
+            media_type: meta.to_string(),
+            bytes: None,
+            size_bytes: approx,
+            note: Some("invalid base64 payload".to_string()),
+        }),
     }
 }
 
