@@ -1060,6 +1060,16 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 close = true;
             }
         }
+        ActiveModal::QrPairingModal { .. } => match key.code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => close = true,
+            KeyCode::Char('r') => {
+                cmds.push(TuiCommand::SubmitSlash {
+                    command: "/remote-control".into(),
+                    args: String::new(),
+                });
+            }
+            _ => {}
+        },
         ActiveModal::ListInspectorModal {
             items,
             filter,

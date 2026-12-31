@@ -387,6 +387,32 @@ fn about_modal_renders_ourlady_mascot_and_sha384() {
 }
 
 #[test]
+fn qr_pairing_modal_renders_azrv2_offer_and_sas_code() {
+    let offer = kraut_core::generate_pairing_offer("node-demo").expect("offer");
+    let text = offer.to_text();
+    let qr = kraut_core::QrCode::encode(text.as_bytes()).expect("qr");
+    let qr_lines = kraut_core::render_qr_half_blocks(&qr);
+    let sas = kraut_core::format_code(kraut_core::confirmation_code(
+        &offer.secret,
+        &offer.ticket,
+        "pending-phone",
+    ));
+    let mut s = sample_state(false);
+    s.active_modal = Some(ActiveModal::QrPairingModal {
+        offer_text: text,
+        sas_code: sas.clone(),
+        alpn: kraut_core::COMPANION_ALPN.to_string(),
+        qr_lines,
+        status: "No relay (direct LAN iroh).".into(),
+    });
+    let screen = render_to_string(&mut s, 110, 36);
+    assert!(screen.contains("Pair Device"));
+    assert!(screen.contains(&sas));
+    assert!(screen.contains("azrv2:"));
+    assert!(screen.contains('█'));
+}
+
+#[test]
 fn help_docs_tab_renders_markdown_and_switches_topics() {
     let mut s = sample_state(false);
     s.active_modal = Some(ActiveModal::HelpModal {

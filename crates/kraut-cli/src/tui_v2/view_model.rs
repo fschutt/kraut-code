@@ -728,6 +728,13 @@ pub enum ActiveModal {
     },
     UsageModal,
     AboutModal,
+    QrPairingModal {
+        offer_text: String,
+        sas_code: String,
+        alpn: String,
+        qr_lines: Vec<String>,
+        status: String,
+    },
     ListInspectorModal {
         title: String,
         subtitle: Option<String>,

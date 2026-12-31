@@ -113,9 +113,10 @@ pub use providers::{
 };
 pub use remote_control::{
     ALPN as COMPANION_ALPN, CompanionFrame, DecodeError, MAGIC as COMPANION_MAGIC, OFFER_PREFIX,
-    OsEntropy, PairingOffer, RemoteSessionSummary, WIRE_VERSION as COMPANION_WIRE_VERSION,
-    companion_state_path, confirmation_code, decode_frame, encode_frame, format_code,
-    generate_pairing_offer, proof as pairing_proof, save_pairing_offer, tag as companion_tag,
+    OsEntropy, PairingOffer, QR_MAX_BYTES, QrCode, QrError, RemoteSessionSummary,
+    WIRE_VERSION as COMPANION_WIRE_VERSION, companion_state_path, confirmation_code, decode_frame,
+    encode_frame, format_code, generate_pairing_offer, proof as pairing_proof,
+    render_qr_half_blocks, save_pairing_offer, tag as companion_tag,
     verify_proof as verify_pairing_proof,
 };
 pub use sandbox::{

@@ -145,6 +145,18 @@ pub fn render_modal(
             render_about_modal(frame, full_area, state, theme);
             None
         }
+        ActiveModal::QrPairingModal {
+            offer_text,
+            sas_code,
+            alpn,
+            qr_lines,
+            status,
+        } => {
+            render_qr_pairing_modal(
+                frame, full_area, offer_text, sas_code, alpn, qr_lines, status, theme,
+            );
+            None
+        }
         ActiveModal::ListInspectorModal {
             title,
             subtitle,
@@ -1735,6 +1747,95 @@ fn render_about_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
     }
 
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_qr_pairing_modal(
+    frame: &mut Frame,
+    area: Rect,
+    offer_text: &str,
+    sas_code: &str,
+    alpn: &str,
+    qr_lines: &[String],
+    status: &str,
+    theme: &Theme,
+) {
+    let qr_w = qr_lines
+        .first()
+        .map(|l| l.chars().count())
+        .unwrap_or(0)
+        .min(64) as u16;
+    let width = (qr_w.saturating_add(40)).max(64);
+    let height = (qr_lines.len() as u16 + 8).max(16);
+    let rect = centered_modal_rect(area, width, 96, height, 42);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Pair Device (iroh LAN · Direct)",
+        "r regenerate · esc/q close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    if inner.height < 4 || inner.width < 20 {
+        return;
+    }
+
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(qr_w.saturating_add(2).min(inner.width)),
+            Constraint::Min(18),
+        ])
+        .split(inner);
+
+    if !qr_lines.is_empty() {
+        let mut qr_render: Vec<Line<'static>> = Vec::with_capacity(qr_lines.len());
+        let qr_style = Style::default()
+            .fg(ratatui::style::Color::White)
+            .bg(ratatui::style::Color::Black);
+        for row in qr_lines {
+            qr_render.push(Line::from(Span::styled(row.clone(), qr_style)));
+        }
+        frame.render_widget(Paragraph::new(qr_render), cols[0]);
+    } else {
+        frame.render_widget(
+            Paragraph::new("QR unavailable\n(offer > 213 bytes)"),
+            cols[0],
+        );
+    }
+
+    lines.push(Line::from(vec![
+        Span::styled("ALPN: ", Style::default().fg(theme.fg_dim)),
+        Span::styled(
+            alpn.to_string(),
+            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("SAS:  ", Style::default().fg(theme.fg_dim)),
+        Span::styled(
+            sas_code.to_string(),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Offer (azrv2 / copy to phone):",
+        Style::default().fg(theme.fg_dim),
+    )));
+    lines.push(Line::from(Span::styled(
+        offer_text.to_string(),
+        Style::default().fg(theme.fg_muted),
+    )));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        status.to_string(),
+        Style::default().fg(theme.accent_secondary),
+    )));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), cols[1]);
 }
 
 /// 12. Reusable ListInspectorModal for `/mcp`, `/hooks`, `/memory`, `/skills`,

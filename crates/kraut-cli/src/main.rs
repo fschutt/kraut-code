@@ -2526,39 +2526,53 @@ async fn handle_tui_slash(
         }
         "remote-control" | "rc" | "mobile" | "ios" | "android" => {
             let state_path = kraut_core::companion_state_path();
-            let offer_status = if state_path.is_file() {
-                format!("pairing offer saved at {}", state_path.display())
-            } else {
-                "not paired yet — run `kraut remote-control` to generate a QR URI".into()
-            };
-            let items = vec![
-                KeyValueItem::new(
-                    "Protocol",
-                    format!(
-                        "{} (magic 0x{:02X}, v{}, tags 27..=34)",
-                        kraut_core::COMPANION_ALPN,
-                        kraut_core::COMPANION_MAGIC,
-                        kraut_core::COMPANION_WIRE_VERSION
-                    ),
-                )
-                .with_status(ItemStatus::Ok),
-                KeyValueItem::new(
-                    "Transport",
-                    "azlin-review-link IrohLink::bind (azul iroh feature, relay off by default)",
-                )
-                .with_status(ItemStatus::Ok),
-                KeyValueItem::new("Pairing state", offer_status).with_status(ItemStatus::Info),
-                KeyValueItem::new(
-                    "Android APK",
-                    "See docs/guide/companion-android.md (cdylib + ctor + deferred IrohLink::bind)",
-                )
-                .with_status(ItemStatus::Info),
-            ];
-            let _ = ev_tx.send(TuiEvent::OpenInspector {
-                title: "Remote Control / Mobile".into(),
-                subtitle: Some("Azlin Companion (iroh LAN) integration".into()),
-                items,
-            });
+            let offer = std::fs::read_to_string(&state_path)
+                .ok()
+                .and_then(|txt| kraut_core::PairingOffer::parse(&txt).ok())
+                .or_else(|| {
+                    let placeholder = uuid::Uuid::new_v4().simple().to_string();
+                    let created = kraut_core::generate_pairing_offer(&placeholder).ok()?;
+                    let _ = kraut_core::save_pairing_offer(&created, &state_path);
+                    Some(created)
+                });
+            match offer {
+                Some(offer) => {
+                    let offer_text = offer.to_text();
+                    let sas_code = kraut_core::format_code(kraut_core::confirmation_code(
+                        &offer.secret,
+                        &offer.ticket,
+                        "pending-phone",
+                    ));
+                    let (qr_lines, status) = match kraut_core::QrCode::encode(offer_text.as_bytes())
+                    {
+                        Ok(qr) => (
+                            kraut_core::render_qr_half_blocks(&qr),
+                            format!(
+                                "No relay (direct LAN iroh). Saved: {} · Run `kraut gui` for live ticket.",
+                                state_path.display()
+                            ),
+                        ),
+                        Err(e) => (
+                            Vec::new(),
+                            format!(
+                                "Offer exceeds QR cap ({e}) — paste azrv2 text. Run `kraut gui` for live ticket."
+                            ),
+                        ),
+                    };
+                    let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::QrPairingModal {
+                        offer_text,
+                        sas_code,
+                        alpn: kraut_core::COMPANION_ALPN.to_string(),
+                        qr_lines,
+                        status,
+                    }));
+                }
+                None => {
+                    let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                        "Failed to generate pairing offer from OS entropy.".into(),
+                    )));
+                }
+            }
         }
         "plan" => {
             permissions.lock().await.set_mode(PermissionMode::Plan);

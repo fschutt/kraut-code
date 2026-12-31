@@ -428,13 +428,31 @@ pub async fn handle_subcommand(
                 &placeholder_ticket,
                 "pending-phone",
             ));
+            let offer_text = offer.to_text();
             println!("Kraut Remote Control (reusing azlin-review-link / iroh LAN)");
             println!("  ALPN:       {}", kraut_core::COMPANION_ALPN);
             println!("  Host name:  {host_name}");
             println!("  SAS code:   {sas}");
-            println!("  Offer:      {}", offer.to_text());
+            println!("  Offer:      {offer_text}");
             println!("  Saved to:   {}", state_path.display());
             println!();
+            match kraut_core::QrCode::encode(offer_text.as_bytes()) {
+                Ok(qr) => {
+                    println!(
+                        "Scan with AzCompanion / Kraut mobile (QR v{}-M, {}x{}):",
+                        qr.version(),
+                        qr.size(),
+                        qr.size()
+                    );
+                    for line in kraut_core::render_qr_half_blocks(&qr) {
+                        println!("  {line}");
+                    }
+                    println!();
+                }
+                Err(e) => {
+                    println!("(QR omitted: {e} — paste the azrv2 offer text above)");
+                }
+            }
             println!(
                 "Reuses azlin-review-link pairing ({}, magic 0x{:02X}, v{}, extension tags 27..=34).",
                 kraut_core::OFFER_PREFIX,

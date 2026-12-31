@@ -1,15 +1,17 @@
 //! Kraut Code remote-control extension over `azlin-review-link` (`../azul/libs/review-link`).
 //!
-//! Directly reuses `azlin-review-link` for:
+//! Directly reuses `azlin-review-link` and `azlin-appkit::qr` for:
 //! - Frame constants (`MAGIC = 0xA7`, `WIRE_VERSION = 1`, `MAX_FRAME_BYTES`, `PAIRING_SECRET_BYTES`)
 //! - Pairing offers (`azrv2:...`), OS entropy (`OsEntropy`), HMAC-SHA256 proofs (`proof`,
 //!   `verify_proof`), and 6-digit SAS confirmation codes (`confirmation_code`, `format_code`)
+//! - Scannable QR code generation (`azul_appkit::qr::QrCode`, ISO/IEC 18004 level M, zero copies)
 //! - Identity & pairing persistence (`FileStore`, `MemoryStore`, `PhoneStore`, `load_identity`)
 //! - Local-network iroh transport (`iroh_link::IrohLink`, enabled in `kraut-gui` via feature `azul`)
 //!
 //! Tags `1..=26` belong to `azlin-review-link`; Kraut Code adds only its session/prompt/approval
 //! extension frames on tags `27..=34`.
 
+pub use azul_appkit::qr::{MAX_BYTES as QR_MAX_BYTES, QrCode, QrError};
 pub use azul_review_link::limits::{ALPN, MAGIC, MAX_FRAME_BYTES, PAIRING_SECRET_BYTES};
 pub use azul_review_link::pairing::{
     Entropy, EntropyError, OFFER_PREFIX, OfferError, OsEntropy, PairingOffer, confirmation_code,
@@ -336,6 +338,45 @@ pub fn save_pairing_offer(offer: &PairingOffer, path: &Path) -> Result<(), Strin
         .map_err(|e| format!("write {} failed: {e}", path.display()))
 }
 
+/// Renders an `azlin-appkit` [`QrCode`] as compact Unicode half-block rows for terminal/TUI display.
+/// Uses a 2-module light quiet zone on every side (dark = `black`, light = `white` so scanners
+/// read dark modules on a bright background in dark terminals).
+pub fn render_qr_half_blocks(qr: &QrCode) -> Vec<String> {
+    let size = qr.size();
+    let quiet: usize = 2;
+    let total = size + quiet * 2;
+    let is_light = |x: usize, y: usize| -> bool {
+        if x < quiet || y < quiet || x >= quiet + size || y >= quiet + size {
+            true
+        } else {
+            !qr.is_dark(x - quiet, y - quiet)
+        }
+    };
+    let mut rows = Vec::with_capacity(total.div_ceil(2));
+    let mut y = 0;
+    while y < total {
+        let mut line = String::with_capacity(total * 3);
+        for x in 0..total {
+            let top_light = is_light(x, y);
+            let bot_light = if y + 1 < total {
+                is_light(x, y + 1)
+            } else {
+                true
+            };
+            let ch = match (top_light, bot_light) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                (false, false) => ' ',
+            };
+            line.push(ch);
+        }
+        rows.push(line);
+        y += 2;
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,5 +461,10 @@ mod tests {
         let p = proof(&offer.secret, "host-a", "phone-b");
         assert!(verify_proof(&offer.secret, "host-a", "phone-b", &p));
         assert!(!verify_proof(&offer.secret, "host-a", "phone-other", &p));
+
+        let qr = QrCode::encode(text.as_bytes()).expect("qr encode");
+        let lines = render_qr_half_blocks(&qr);
+        assert!(!lines.is_empty());
+        assert!(lines.iter().all(|l| l.chars().count() == qr.size() + 4));
     }
 }

@@ -25,10 +25,10 @@ use azul_review_link::iroh_link::{IrohLink, IrohOptions};
 use azul_review_link::link::Link;
 use chrono::Utc;
 use kraut_core::{
-    DetectedGitHost, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
-    backup_sessions_to_git, companion_state_path, compute_disk_overview, default_archive_dir,
-    detect_git_hosts, format_bytes, generate_pairing_offer, read_session_preview,
-    save_pairing_offer, scan_all_sessions,
+    COMPANION_ALPN, DetectedGitHost, DiskOverview, QrCode, SessionSource, UnifiedSession,
+    archive_sessions_to_zip, backup_sessions_to_git, companion_state_path, compute_disk_overview,
+    default_archive_dir, detect_git_hosts, format_bytes, generate_pairing_offer,
+    read_session_preview, save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -79,6 +79,8 @@ struct AppState {
     voice_transcript: String,
     iroh_link: Option<IrohLink>,
     pairing_offer_text: Option<String>,
+    pairing_qr: Option<QrCode>,
+    show_qr_dialog: bool,
 }
 
 impl AppState {
@@ -116,6 +118,8 @@ impl AppState {
             voice_transcript: String::new(),
             iroh_link: None,
             pairing_offer_text: None,
+            pairing_qr: None,
+            show_qr_dialog: false,
         }
     }
 
@@ -265,6 +269,14 @@ extern "C" fn on_start_voice_dictation(mut data: RefAny, mut info: CallbackInfo)
     Update::RefreshDom
 }
 
+extern "C" fn on_close_qr_dialog(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.show_qr_dialog = false;
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
 extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         if d.iroh_link.is_none() {
@@ -275,13 +287,16 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
                     match generate_pairing_offer(ticket) {
                         Ok(offer) => {
                             let text = offer.to_text();
+                            let qr = QrCode::encode(text.as_bytes()).ok();
                             let _ = save_pairing_offer(&offer, &companion_state_path());
                             let short_id: String = local_id.chars().take(12).collect();
                             d.status_message = format!(
                                 "iRoh LAN bound ({short_id}…) · pairing offer saved ({})",
                                 companion_state_path().display()
                             );
+                            d.pairing_qr = qr;
                             d.pairing_offer_text = Some(text);
+                            d.show_qr_dialog = true;
                             d.iroh_link = Some(link);
                         }
                         Err(e) => {
@@ -294,9 +309,12 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, _: CallbackInfo) -> Update {
                     d.status_message = format!("iRoh LAN bind failed: {e}");
                 }
             }
-        } else if let Some(ref link) = d.iroh_link {
-            let short_id: String = link.local_id().chars().take(12).collect();
-            d.status_message = format!("iRoh LAN already active ({short_id}…, relay off).");
+        } else {
+            d.show_qr_dialog = !d.show_qr_dialog;
+            if let Some(ref link) = d.iroh_link {
+                let short_id: String = link.local_id().chars().take(12).collect();
+                d.status_message = format!("iRoh LAN active ({short_id}…, relay off).");
+            }
         }
         return Update::RefreshDom;
     }
@@ -848,6 +866,53 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         main_pane.add_child(hdr);
     }
 
+    if state.show_qr_dialog
+        && let Some(ref offer) = state.pairing_offer_text
+    {
+        let mut qr_card = Dom::create_div();
+        qr_card.set_css(
+            "display: flex; flex-direction: row; gap: 16px; align-items: flex-start; \
+             padding: 14px 16px; margin: 12px 16px 0 16px; background-color: #141f17; \
+             border: 1px solid #35543c; border-radius: 8px;",
+        );
+        if let Some(ref symbol) = state.pairing_qr {
+            qr_card.add_child(render_qr_dom(symbol, 4));
+        }
+        let mut info = Dom::create_div();
+        info.set_css("display: flex; flex-direction: column; gap: 6px; flex-grow: 1;");
+        let mut h = Dom::create_p_with_text("Pair Device — Direct iroh LAN (no relay)");
+        h.set_css("font-size: 13px; font-weight: bold; color: #d8f4db; margin: 0;");
+        info.add_child(h);
+        let mut meta = Dom::create_p_with_text(
+            format!("ALPN: {COMPANION_ALPN}  ·  Offer (azrv2 / azlin-review-link):").as_str(),
+        );
+        meta.set_css("font-size: 11px; color: #8ec797; margin: 0;");
+        info.add_child(meta);
+        if state.pairing_qr.is_none() {
+            let mut note = Dom::create_p_with_text(
+                "Offer exceeds QR v10-M limit (213 bytes) — paste the text below on your phone.",
+            );
+            note.set_css("font-size: 11px; color: #f2c98a; margin: 0;");
+            info.add_child(note);
+        }
+        let mut txt = Dom::create_p_with_text(offer.as_str());
+        txt.set_css(
+            "font-family: monospace; font-size: 10px; color: #cfe6d2; margin: 0; \
+             padding: 8px; background-color: #0e1610; border: 1px solid #263829; \
+             border-radius: 4px; word-break: break-all;",
+        );
+        info.add_child(txt);
+        info.add_child(action_btn(
+            "Close QR",
+            "#2a392e",
+            "#dceade",
+            data_handle.clone(),
+            on_close_qr_dialog,
+        ));
+        qr_card.add_child(info);
+        main_pane.add_child(qr_card);
+    }
+
     // Embedded ephemeral <webview> popup (reusing Azul's origin-checked navigation guard)
     if let Some(ref url) = state.popup_url {
         let mut popup_bar = Dom::create_div();
@@ -891,6 +956,55 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     body.add_child(sidebar);
     body.add_child(main_pane);
     body
+}
+
+/// Renders an `azlin-appkit` [`QrCode`] using its `dark_runs` helper (mirroring `azul_appkit::ui::qr_dom`).
+fn render_qr_dom(symbol: &QrCode, module: usize) -> Dom {
+    let side = symbol.size() * module;
+    let quiet = 4 * module;
+    let mut rows = Dom::create_div();
+    rows.set_css(
+        format!(
+            "display: flex; flex-direction: column; flex-shrink: 0; width: {side}px; \
+             padding: {quiet}px; background-color: #ffffff; border-radius: 4px;"
+        )
+        .as_str(),
+    );
+    for y in 0..symbol.size() {
+        let mut row = Dom::create_div();
+        row.set_css(
+            format!(
+                "display: flex; flex-direction: row; flex-shrink: 0; width: {side}px; height: {module}px;"
+            )
+            .as_str(),
+        );
+        let mut at = 0;
+        for (start, len) in symbol.dark_runs(y) {
+            if start > at {
+                let mut spacer = Dom::create_div();
+                spacer.set_css(
+                    format!(
+                        "flex-shrink: 0; width: {}px; height: {module}px;",
+                        (start - at) * module
+                    )
+                    .as_str(),
+                );
+                row.add_child(spacer);
+            }
+            let mut run = Dom::create_div();
+            run.set_css(
+                format!(
+                    "flex-shrink: 0; width: {}px; height: {module}px; background-color: #000000;",
+                    len * module
+                )
+                .as_str(),
+            );
+            row.add_child(run);
+            at = start + len;
+        }
+        rows.add_child(row);
+    }
+    rows
 }
 
 fn render_markdown_dom(text: &str) -> Dom {

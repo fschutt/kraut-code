@@ -9,6 +9,7 @@ homepage.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+azlin-appkit.workspace = true
 azlin-crypto.workspace = true
 azlin-review-link.workspace = true
 base64.workspace = true
