@@ -173,6 +173,91 @@ pub struct HookMatcher {
 
 pub type HooksConfig = BTreeMap<String, Vec<HookMatcher>>;
 
+/// Serializable network access policy for sandboxed execution.
+///
+/// JSON forms: `"off"`, `"anyPublic"`, or `{"allowlist": ["crates.io", "*.github.com"]}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NetworkPolicySettings {
+    #[default]
+    Off,
+    Allowlist(Vec<String>),
+    AnyPublic,
+}
+
+/// Typed `sandbox` section in `settings.json` (`~/.kraut/settings.json`, `.kraut/settings.json`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SandboxSettings {
+    pub mode: Option<String>,
+    pub overlay_cwd: Option<bool>,
+    pub read_paths: Vec<String>,
+    pub write_paths: Vec<String>,
+    pub allowed_env: Vec<String>,
+    pub network_read: Option<NetworkPolicySettings>,
+    pub network_write: Option<NetworkPolicySettings>,
+    pub open_ports: Vec<u16>,
+    pub cpu_limit_pct: Option<u32>,
+    pub memory_limit_mb: Option<u64>,
+    pub timeout_secs: Option<u64>,
+    pub prefer_wasix: Option<bool>,
+    pub azci_network: Option<String>,
+}
+
+impl SandboxSettings {
+    /// Merge `other` into `self`: scalar `Some(_)` values override, and list fields append
+    /// uniquely (matching `deep_merge` semantics for `settings.json`).
+    pub fn merge_from(&mut self, other: &Self) {
+        if other.mode.is_some() {
+            self.mode = other.mode.clone();
+        }
+        if other.overlay_cwd.is_some() {
+            self.overlay_cwd = other.overlay_cwd;
+        }
+        for p in &other.read_paths {
+            if !self.read_paths.contains(p) {
+                self.read_paths.push(p.clone());
+            }
+        }
+        for p in &other.write_paths {
+            if !self.write_paths.contains(p) {
+                self.write_paths.push(p.clone());
+            }
+        }
+        for v in &other.allowed_env {
+            if !self.allowed_env.contains(v) {
+                self.allowed_env.push(v.clone());
+            }
+        }
+        if other.network_read.is_some() {
+            self.network_read = other.network_read.clone();
+        }
+        if other.network_write.is_some() {
+            self.network_write = other.network_write.clone();
+        }
+        for port in &other.open_ports {
+            if !self.open_ports.contains(port) {
+                self.open_ports.push(*port);
+            }
+        }
+        if other.cpu_limit_pct.is_some() {
+            self.cpu_limit_pct = other.cpu_limit_pct;
+        }
+        if other.memory_limit_mb.is_some() {
+            self.memory_limit_mb = other.memory_limit_mb;
+        }
+        if other.timeout_secs.is_some() {
+            self.timeout_secs = other.timeout_secs;
+        }
+        if other.prefer_wasix.is_some() {
+            self.prefer_wasix = other.prefer_wasix;
+        }
+        if other.azci_network.is_some() {
+            self.azci_network = other.azci_network.clone();
+        }
+    }
+}
+
 /// Full Claude Code `settings.json`-compatible configuration.
 /// Unknown keys are preserved in `extra` so existing Claude configs carry over losslessly.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -234,6 +319,8 @@ pub struct Settings {
     pub verbose: Option<bool>,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<SandboxSettings>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -640,5 +727,54 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sandbox_settings_deserialize_legacy_and_full() {
+        let none_settings: Settings = serde_json::from_str("{}").expect("empty settings");
+        assert!(none_settings.sandbox.is_none());
+
+        let legacy: Settings =
+            serde_json::from_str(r#"{"sandbox": {"mode": "auto"}}"#).expect("legacy sandbox");
+        let sb = legacy.sandbox.expect("sandbox present");
+        assert_eq!(sb.mode.as_deref(), Some("auto"));
+        assert!(sb.read_paths.is_empty());
+        assert!(sb.network_read.is_none());
+
+        let full: Settings = serde_json::from_str(
+            r#"{
+                "sandbox": {
+                    "mode": "strict",
+                    "overlayCwd": true,
+                    "readPaths": ["/opt/data"],
+                    "writePaths": ["/tmp/out"],
+                    "allowedEnv": ["PATH", "HOME"],
+                    "networkRead": {"allowlist": ["crates.io", "*.github.com"]},
+                    "networkWrite": "off",
+                    "openPorts": [3000, 8080],
+                    "cpuLimitPct": 50,
+                    "memoryLimitMb": 1024,
+                    "timeoutSecs": 90,
+                    "preferWasix": true,
+                    "azciNetwork": "home"
+                }
+            }"#,
+        )
+        .expect("full sandbox");
+        let mut merged = sb;
+        merged.merge_from(&full.sandbox.expect("full present"));
+        assert_eq!(merged.mode.as_deref(), Some("strict"));
+        assert_eq!(merged.overlay_cwd, Some(true));
+        assert_eq!(merged.read_paths, vec!["/opt/data"]);
+        assert_eq!(merged.open_ports, vec![3000, 8080]);
+        assert_eq!(
+            merged.network_read,
+            Some(NetworkPolicySettings::Allowlist(vec![
+                "crates.io".into(),
+                "*.github.com".into()
+            ]))
+        );
+        assert_eq!(merged.network_write, Some(NetworkPolicySettings::Off));
+        assert_eq!(merged.azci_network.as_deref(), Some("home"));
     }
 }

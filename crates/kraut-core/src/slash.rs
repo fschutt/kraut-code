@@ -421,8 +421,8 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         "sandbox",
         &[],
         SlashCategory::ConfigUi,
-        "Configure command execution sandboxing",
-        Some("[on|off]"),
+        "Live sandbox policy editor (paths, env, net read/write, ports, limits, overlay, detected needs)",
+        Some("[off|auto|strict|needs]"),
         false,
         SlashAction::OpenModal(ModalKind::Sandbox),
     ),
@@ -973,10 +973,10 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         "run",
         &[],
         SlashCategory::Skills,
-        "Build and run the project, verifying behavior",
-        Some("[target]"),
+        "Run a command in WASIX/OS sandbox overlay or dispatch an azci workflow",
+        Some("<cmd> | ci | ci:push | <workflow.yml>"),
         false,
-        SlashAction::RunSkillPrompt,
+        SlashAction::LocalAction,
     ),
     cmd(
         "run-skill-generator",
@@ -1345,9 +1345,6 @@ pub fn skill_prompt_for(command: &str, args: &str) -> Option<String> {
         }
         "verify" => {
             "Run the repository's formatting, lint, and test checks (or inspect CI status if local build is constrained), diagnose any failures, and report verified pass/fail results."
-        }
-        "run" => {
-            "Build, run, and verify the requested target or workflow in this repository, reporting exact commands and observed output."
         }
         "run-skill-generator" => {
             "Design and scaffold a reusable SKILL.md skill file for the requested workflow under .kraut/skills/ (or .claude/skills/), following Claude Code / Kraut Code conventions."

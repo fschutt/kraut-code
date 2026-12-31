@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Kraut Code — Claude Code CLI in Rust</title>
-  <meta name="description" content="A single-binary coding agent in Rust compatible with Claude Code settings, hooks, MCP configs, and JSONL sessions — with 32 providers, OS sandboxing, x402 search, and session archiving." />
+  <meta name="description" content="Kraut Code — a single Rust coding agent binary with automatic WASM sandboxing, 32 providers, crypto payments, TUI &amp; GUI, and full Claude CLI compatibility." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -28,16 +28,14 @@
     <section class="ui-hero">
       <div class="container">
         <div class="hero-content">
-          <h1>One Rust binary for every coding model.</h1>
-          <p class="tagline">
-            <strong>Kraut Code</strong> reads your existing <code>~/.claude/settings.json</code>,
-            hooks, <code>CLAUDE.md</code>, MCP configs, OMP/Pi skills, and JSONL sessions.
-            Run Anthropic, OpenRouter, ZDR European hosts, crypto-funded keys, or local models
-            without switching tools.
-          </p>
+          <h1>Like Claude, but without spyware.</h1>
           <div class="install-box">
             <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
             <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+          </div>
+          <div class="install-box hero-cmd-secondary">
+            <code id="safe-cmd">kraut --safely-skip-permissions --model ant:opus</code>
+            <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('safe-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
           </div>
           <div class="hero-links">
             <a href="/features.html">Explore all features &amp; screens →</a>
@@ -46,30 +44,29 @@
         </div>
         <div class="native-shot">
           <img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list showing 204 sessions totaling 27.59 GB across Claude, OpenCode, Antigravity, Gemini, and Kimi" />
-          <p class="shot-caption">Real macOS Terminal output: <code>kraut archive --list</code> scanning 204 sessions (27.59 GB)</p>
         </div>
       </div>
     </section>
 
     <section class="features-section">
       <div class="container">
-        <h2>Built for speed, privacy, and everyday terminal use.</h2>
+        <h2>We don't let your agent escape.</h2>
         <div class="features-grid">
           <article class="feature-card">
-            <h3>Native Markdown &amp; Selection</h3>
-            <p>Rendered headings, lists, and fenced code blocks in both terminal and GUI. Mouse capture stays off so dragging text and pasting files works naturally.</p>
+            <h3>Automatic WASM sandbox</h3>
+            <p>Agentic tools run inside a virtual sandbox with strict controls on environment variables, open ports and CPU / memory limits</p>
           </article>
           <article class="feature-card">
-            <h3>32 Providers &amp; OS Keyring</h3>
-            <p>Frontier, free (<code>opencode:</code>, <code>github:</code>, <code>openrouter:</code>), EU/ZDR/TEE hosts, and crypto-funded keys (<code>venice:</code>, <code>ppq:</code>, <code>nanogpt:</code>, <code>routstr:</code>) stored in the OS keyring.</p>
+            <h3>Bring your own key - or directly download a model</h3>
+            <p>Kraut gives you the familiarity of Claude Code, with none of the vendor lock-in: Pick from 32 providers and fine-tune a decision model to automatically route requests based on estimated complexity.</p>
           </article>
           <article class="feature-card">
-            <h3>Sandboxed by Default</h3>
-            <p>Runs shell commands under macOS Seatbelt or Linux Bubblewrap (<code style="white-space:nowrap">--cap-drop ALL</code>), hides secret folders, and scrubs provider API env vars.</p>
+            <h3>Stay private with crypto payments</h3>
+            <p>Top up your credit balance across country borders without having to reveal your identity or an account: Kraut includes safe credit card handling that only runs locally on your computer</p>
           </article>
           <article class="feature-card">
-            <h3>Session Control &amp; Archiving</h3>
-            <p>Exit prints the exact <code>--resume</code> command. Rename, fork, export to Markdown, or archive bloated base64-heavy chats into deduplicated <code>.zip</code> backups.</p>
+            <h3>TUI or GUI? One program includes both.</h3>
+            <p>Built on the Azlin UI toolkit, the GUI gives you a fast native desktop app, with remote-control included via p2p networking, in just 20 MB of code</p>
           </article>
         </div>
       </div>
@@ -79,12 +76,22 @@
       <div class="container">
         <div class="ui-example-grid">
           <div class="feature-intro">
-            <h2>Drop-in workflow, smaller footprint.</h2>
-            <p>Keep your existing configuration, permission modes, and session history under <code>~/.claude/</code>. Launch headless in CI with <code>-p</code> and <code>--output-format stream-json</code>, or open the static Azul desktop session hub with <code>kraut gui</code>.</p>
-            <p>Every crate enforces <code>#![forbid(unsafe_code)]</code> and denies non-test <code>unwrap</code>, <code>expect</code>, <code>panic</code>, and <code>unreachable!</code>.</p>
-            <pre class="snippet">kraut --model haiku --effort low
-kraut --model auto
-kraut archive --list --min-size 10</pre>
+            <h2>Embrace, extend, extinguish.</h2>
+            <ul class="extend-list">
+              <li>Full Claude CLI compatibility — including publishing artifacts, docs, and <code>/ship</code>.</li>
+              <li><strong>Local WASIX sandbox &amp; CI dispatch</strong> — configure paths, env vars, and network access with <code>--safely-skip-permissions</code> and <code>/sandbox</code>, run overlaid commands via <code>/run &lt;cmd&gt;</code>, and dispatch <code>azci</code> workflows with <code>/run ci</code> or <code>/run &lt;yml&gt;</code>.</li>
+              <li><strong>Built-in offline docs</strong> — browse six Markdown guides via <code>kraut docs</code> or <code>/help</code> without leaving the terminal.</li>
+              <li><strong>Cross-tool session archive &amp; dedup</strong> — scan Claude, OpenCode, Antigravity, Gemini CLI, Codex, and Kimi chats, deduplicate base64 images, and back up to <code>.zip</code>, private Git, or Azlin Drive.</li>
+              <li><strong>Native Office document tools</strong> — read <code>.docx</code>, <code>.odt</code>, and <code>.xlsx</code> as Markdown and export Markdown to <code>.docx</code> via <code>kraut doc</code>.</li>
+              <li><strong>Cache-safe <code>/btw</code> side questions</strong> — ask side questions in a floating overlay without invalidating your prompt cache.</li>
+              <li><strong>Spend tracking &amp; retro routing</strong> — color-coded local ledger (<code>~/.kraut/usage.jsonl</code>) and <code>kraut usage --retro</code> savings analysis.</li>
+              <li><strong>Post-quantum signed auto-updates</strong> — two-tier <code>azlin-crypto</code> Suite 4 → Suite 3 chain with SHA-384 verification and atomic <code>--rollback</code>.</li>
+              <li><strong>Multi-backend search &amp; spend caps</strong> — Brave API, x402 USDC micropayments with a 6-decimal <code>Micros</code> ledger, Chrome CDP, and DuckDuckGo fallback.</li>
+              <li><strong>OS keyring vault &amp; secret scrubbing</strong> — auto-detect provider keys, flag loose plaintext files, and scrub secret env vars from child processes.</li>
+              <li><strong>Deterministic UI captures</strong> — replay JSON scripts via <code>kraut ui-render --script</code> to generate reproducible TXT and SVG screenshots.</li>
+              <li><strong>Detached background agents</strong> — run parallel sessions with <code>--bg</code>, <code>kraut agents</code>, <code>logs</code>, <code>attach</code>, and git worktrees.</li>
+              <li><strong>Zero-unsafe, panic-free Rust</strong> — workspace-wide <code>#![forbid(unsafe_code)]</code> and non-test bans on <code>unwrap</code>, <code>expect</code>, <code>panic!</code>, and <code>unreachable!</code>.</li>
+            </ul>
           </div>
           <div>
             <img class="shot-frame" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" />

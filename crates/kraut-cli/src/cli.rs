@@ -272,6 +272,10 @@ pub struct Cli {
     #[arg(long = "dangerously-skip-permissions")]
     pub dangerously_skip_permissions: bool,
 
+    /// Bypass permission prompts while enforcing the strict OS/WASIX sandbox policy
+    #[arg(long = "safely-skip-permissions")]
+    pub safely_skip_permissions: bool,
+
     /// Enable bypassing all permission checks as an option, without enabling it by default
     #[arg(long = "allow-dangerously-skip-permissions")]
     pub allow_dangerously_skip_permissions: bool,

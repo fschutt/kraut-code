@@ -447,6 +447,104 @@ pub async fn execute_tool(
     }
 }
 
+fn canonical_check_path(abs: &Path) -> PathBuf {
+    if abs.exists() {
+        abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf())
+    } else {
+        abs.parent()
+            .and_then(|par| par.canonicalize().ok())
+            .map(|par| par.join(abs.file_name().unwrap_or_default()))
+            .unwrap_or_else(|| abs.to_path_buf())
+    }
+}
+
+fn check_policy_path(
+    raw: &str,
+    cwd: &Path,
+    is_write: bool,
+    source: &str,
+) -> Result<PathBuf, String> {
+    let p = Path::new(raw);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        cwd.join(p)
+    };
+    if let Some(policy) = crate::sandbox::active_policy()
+        && policy.mode == crate::sandbox::SandboxMode::Strict
+    {
+        let check_path = canonical_check_path(&abs);
+        let kind = if is_write {
+            crate::sandbox::AccessNeedKind::PathWrite
+        } else {
+            crate::sandbox::AccessNeedKind::PathRead
+        };
+        let hits_secret = crate::sandbox::secret_paths_to_hide().iter().any(|s| {
+            let cs = s.canonicalize().unwrap_or_else(|_| s.clone());
+            check_path.starts_with(cs)
+        });
+        if hits_secret {
+            crate::sandbox::record_access_need(kind, &check_path.display().to_string(), source);
+            return Err(format!(
+                "sandbox ({}): '{}' is a protected secret path",
+                kind.label(),
+                abs.display()
+            ));
+        }
+        let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+        let in_cwd = check_path.starts_with(&canonical_cwd);
+        let in_write = policy.write_paths.iter().any(|d| {
+            let cd = d.canonicalize().unwrap_or_else(|_| d.clone());
+            check_path.starts_with(cd)
+        });
+        let in_read = !is_write
+            && policy.read_paths.iter().any(|d| {
+                let cd = d.canonicalize().unwrap_or_else(|_| d.clone());
+                check_path.starts_with(cd)
+            });
+        if !in_cwd && !in_write && !in_read {
+            crate::sandbox::record_access_need(kind, &check_path.display().to_string(), source);
+            return Err(format!(
+                "sandbox ({}): '{}' is outside allowed paths — approve it in /sandbox",
+                kind.label(),
+                abs.display()
+            ));
+        }
+    }
+    Ok(abs)
+}
+
+fn check_policy_net_read(host: &str, source: &str) -> Result<(), String> {
+    if let Some(policy) = crate::sandbox::active_policy()
+        && policy.mode == crate::sandbox::SandboxMode::Strict
+        && !policy.network_read.allows_host(host)
+    {
+        crate::sandbox::record_access_need(crate::sandbox::AccessNeedKind::NetRead, host, source);
+        return Err(format!(
+            "sandbox (net:read): outbound read to '{host}' is blocked — approve it in /sandbox"
+        ));
+    }
+    Ok(())
+}
+
+fn extract_url_host(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let end = rest.find(['/', '?', '#', '"', '\'']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let without_auth = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(h) = without_auth.strip_prefix('[') {
+        h.split(']').next().unwrap_or("")
+    } else if without_auth.matches(':').count() == 1 {
+        without_auth.split(':').next().unwrap_or(without_auth)
+    } else {
+        without_auth
+    };
+    let lower = host.trim().to_ascii_lowercase();
+    (!lower.is_empty()).then_some(lower)
+}
+
 fn resolve_path(
     raw: &str,
     cwd: &Path,
@@ -461,20 +559,22 @@ fn resolve_path(
     };
     if restricted {
         let canonical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-        let check_path = if abs.exists() {
-            abs.canonicalize().unwrap_or_else(|_| abs.clone())
-        } else {
-            abs.parent()
-                .and_then(|par| par.canonicalize().ok())
-                .map(|par| par.join(abs.file_name().unwrap_or_default()))
-                .unwrap_or_else(|| abs.clone())
-        };
+        let check_path = canonical_check_path(&abs);
         let in_cwd = check_path.starts_with(&canonical_cwd);
         let in_extra = allowed_dirs.iter().any(|d| {
             let cd = d.canonicalize().unwrap_or_else(|_| d.clone());
             check_path.starts_with(cd)
         });
-        if !in_cwd && !in_extra {
+        let in_policy = crate::sandbox::active_policy().is_some_and(|pol| {
+            pol.read_paths
+                .iter()
+                .chain(pol.write_paths.iter())
+                .any(|d| {
+                    let cd = d.canonicalize().unwrap_or_else(|_| d.clone());
+                    check_path.starts_with(cd)
+                })
+        });
+        if !in_cwd && !in_extra && !in_policy {
             return Err(format!(
                 "restricted mode: path '{}' is outside allowed directories",
                 abs.display()
@@ -497,6 +597,13 @@ async fn tool_read(
             diff: None,
         };
     };
+    if let Err(e) = check_policy_path(raw, cwd, false, "Read") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
     let path = match resolve_path(raw, cwd, allowed_dirs, restricted) {
         Ok(p) => p,
         Err(e) => {
@@ -567,6 +674,13 @@ async fn tool_write(
             diff: None,
         };
     };
+    if let Err(e) = check_policy_path(raw, cwd, true, "Write") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
     let path = match resolve_path(raw, cwd, allowed_dirs, restricted) {
         Ok(p) => p,
         Err(e) => {
@@ -623,6 +737,13 @@ async fn tool_edit(
         .get("replace_all")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    if let Err(e) = check_policy_path(raw, cwd, true, "Edit") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
     let path = match resolve_path(raw, cwd, allowed_dirs, restricted) {
         Ok(p) => p,
         Err(e) => {
@@ -705,6 +826,13 @@ async fn tool_multi_edit(
     if edits.is_empty() {
         return ToolResult {
             output: "'edits' array must not be empty".into(),
+            is_error: true,
+            diff: None,
+        };
+    }
+    if let Err(e) = check_policy_path(raw, cwd, true, "MultiEdit") {
+        return ToolResult {
+            output: e,
             is_error: true,
             diff: None,
         };
@@ -808,6 +936,13 @@ async fn tool_ls(
     restricted: bool,
 ) -> ToolResult {
     let raw = input.get("path").and_then(Value::as_str).unwrap_or(".");
+    if let Err(e) = check_policy_path(raw, cwd, false, "LS") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
     let dir = match resolve_path(raw, cwd, allowed_dirs, restricted) {
         Ok(p) => p,
         Err(e) => {
@@ -1046,6 +1181,13 @@ async fn tool_notebook_edit(
             diff: None,
         };
     };
+    if let Err(e) = check_policy_path(raw_path, cwd, true, "NotebookEdit") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
     let path = match resolve_path(raw_path, cwd, allowed_dirs, restricted) {
         Ok(p) => p,
         Err(e) => {
@@ -1320,28 +1462,76 @@ async fn tool_bash(input: &Value, cwd: &Path) -> ToolResult {
             diff: None,
         };
     };
-    let timeout_ms = input
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .unwrap_or(120_000)
-        .min(600_000);
+    let requested_ms = input.get("timeout_ms").and_then(Value::as_u64);
+    let strict_policy =
+        crate::sandbox::active_policy().filter(|p| p.mode == crate::sandbox::SandboxMode::Strict);
+    let timeout_ms = if let Some(ref policy) = strict_policy {
+        policy.effective_timeout(requested_ms).as_millis() as u64
+    } else {
+        requested_ms.unwrap_or(120_000).min(600_000)
+    };
 
-    let mut shell = match crate::sandbox::build_sandboxed_shell(cmd, cwd) {
-        Ok(c) => c,
-        Err(e) => {
-            return ToolResult {
-                output: e,
-                is_error: true,
-                diff: None,
-            };
+    let mut used_door = false;
+    let mut shell = if let Some(ref policy) = strict_policy {
+        for (kind, target) in crate::sandbox::prescan_shell_command(cmd, policy) {
+            crate::sandbox::record_access_need(kind, &target, "Bash-prescan");
+        }
+        let net_open = policy.network_read.is_open() || policy.network_write.is_open();
+        let force_door = cfg!(target_os = "macos");
+        let door_info = match crate::azci_bridge::ensure_door_for_policy(policy, force_door) {
+            Ok(info) => info,
+            Err(e) if net_open => {
+                return ToolResult {
+                    output: format!("Failed to start azci Door policy proxy: {e}"),
+                    is_error: true,
+                    diff: None,
+                };
+            }
+            Err(_) => None,
+        };
+        let (proxy_addr, proxy_env) = match door_info {
+            Some((addr, env)) => {
+                used_door = true;
+                (Some(addr), env)
+            }
+            None => (None, Vec::new()),
+        };
+        match crate::sandbox::build_sandboxed_shell_with_proxy_env(
+            cmd, cwd, policy, proxy_addr, &proxy_env, None,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                return ToolResult {
+                    output: e,
+                    is_error: true,
+                    diff: None,
+                };
+            }
+        }
+    } else {
+        match crate::sandbox::build_sandboxed_shell(cmd, cwd) {
+            Ok(c) => c,
+            Err(e) => {
+                return ToolResult {
+                    output: e,
+                    is_error: true,
+                    diff: None,
+                };
+            }
         }
     };
     let fut = shell.output();
 
     match tokio::time::timeout(Duration::from_millis(timeout_ms), fut).await {
         Ok(Ok(out)) => {
+            if used_door {
+                crate::azci_bridge::flush_live_door_refused();
+            }
             let stdout = String::from_utf8_lossy(&out.stdout);
             let stderr = String::from_utf8_lossy(&out.stderr);
+            if strict_policy.is_some() {
+                let _ = crate::sandbox::scan_stderr_for_denials(&stderr, "Bash");
+            }
             let mut combined = String::new();
             if !stdout.is_empty() {
                 combined.push_str(&stdout);
@@ -1391,18 +1581,17 @@ async fn tool_glob(input: &Value, cwd: &Path) -> ToolResult {
             diff: None,
         };
     };
-    let root = input
-        .get("path")
-        .and_then(Value::as_str)
-        .map(|p| {
-            let pb = Path::new(p);
-            if pb.is_absolute() {
-                pb.to_path_buf()
-            } else {
-                cwd.join(pb)
-            }
-        })
-        .unwrap_or_else(|| cwd.to_path_buf());
+    let raw_root = input.get("path").and_then(Value::as_str).unwrap_or(".");
+    let root = match check_policy_path(raw_root, cwd, false, "Glob") {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
 
     let glob = match Glob::new(pattern) {
         Ok(g) => g,
@@ -1463,18 +1652,17 @@ async fn tool_grep(input: &Value, cwd: &Path) -> ToolResult {
         .get("case_insensitive")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let root = input
-        .get("path")
-        .and_then(Value::as_str)
-        .map(|p| {
-            let pb = Path::new(p);
-            if pb.is_absolute() {
-                pb.to_path_buf()
-            } else {
-                cwd.join(pb)
-            }
-        })
-        .unwrap_or_else(|| cwd.to_path_buf());
+    let raw_root = input.get("path").and_then(Value::as_str).unwrap_or(".");
+    let root = match check_policy_path(raw_root, cwd, false, "Grep") {
+        Ok(p) => p,
+        Err(e) => {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
+    };
 
     let re = match RegexBuilder::new(pattern)
         .case_insensitive(case_insensitive)
@@ -1617,6 +1805,13 @@ async fn tool_web_search(input: &Value) -> ToolResult {
     };
 
     if let Some(key) = brave_key {
+        if let Err(e) = check_policy_net_read("api.search.brave.com", "WebSearch") {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
         let resp = client
             .get("https://api.search.brave.com/res/v1/web/search")
             .query(&[("q", query), ("count", &count.to_string())])
@@ -1682,6 +1877,15 @@ async fn tool_web_search(input: &Value) -> ToolResult {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "https://search.agent.s.brave.app/res/v1/web/search".to_string());
+        if let Some(host) = extract_url_host(&endpoint)
+            && let Err(e) = check_policy_net_read(&host, "WebSearch")
+        {
+            return ToolResult {
+                output: e,
+                is_error: true,
+                diff: None,
+            };
+        }
         let mut req = client
             .get(&endpoint)
             .query(&[("q", query), ("count", &count.to_string())])
@@ -1857,6 +2061,15 @@ async fn tool_web_search(input: &Value) -> ToolResult {
     }
 
     // 3. Drive local Chrome CDP directly over WebSocket when 127.0.0.1:9222 is live.
+    // 3. Local Chrome CDP fallback + 4. Keyless DuckDuckGo HTML fallback.
+    if let Err(e) = check_policy_net_read("html.duckduckgo.com", "WebSearch") {
+        return ToolResult {
+            output: e,
+            is_error: true,
+            diff: None,
+        };
+    }
+
     let mut cdp_note: Option<String> = None;
     if matches!(search_mode.as_str(), "brave" | "cdp")
         && let Some(base) = probe_local_cdp().await
@@ -2389,6 +2602,15 @@ async fn tool_web_fetch(input: &Value) -> ToolResult {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return ToolResult {
             output: format!("WebFetch only supports http:// and https:// URLs (got '{url}')"),
+            is_error: true,
+            diff: None,
+        };
+    }
+    if let Some(host) = extract_url_host(url)
+        && let Err(e) = check_policy_net_read(&host, "WebFetch")
+    {
+        return ToolResult {
+            output: e,
             is_error: true,
             diff: None,
         };

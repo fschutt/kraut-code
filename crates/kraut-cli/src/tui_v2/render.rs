@@ -1,8 +1,8 @@
 use crate::tui_v2::modals::render_modal;
 use crate::tui_v2::theme::Theme;
 use crate::tui_v2::view_model::{
-    DiffLine, DiffLineKind, EffortLevelView, PermissionModeView, ScreenPhase, ToolRunStatus,
-    TranscriptEntry, TuiState,
+    DiffLine, DiffLineKind, EffortLevelView, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT,
+    ScreenPhase, ToolRunStatus, TranscriptEntry, TuiState, sandbox_field_rows,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -22,8 +22,21 @@ pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
         frame.render_widget(Block::default().style(Style::default().bg(theme.bg)), area);
     }
 
-    match state.phase {
+    match state.phase.clone() {
         ScreenPhase::TrustDialog => render_trust_dialog(frame, area, state, &theme),
+        ScreenPhase::SandboxConfig {
+            policy,
+            selected,
+            editing,
+        } => render_sandbox_config(
+            frame,
+            area,
+            &policy,
+            selected,
+            editing.as_ref().map(|(r, s)| (*r, s.as_str())),
+            state.status_message.as_deref(),
+            &theme,
+        ),
         ScreenPhase::Main => render_main_screen(frame, area, state, &theme),
     }
 }
@@ -93,6 +106,176 @@ pub fn render_trust_dialog(frame: &mut Frame, area: Rect, state: &TuiState, them
     )));
 
     let paragraph = Paragraph::new(lines)
+        .style(Style::default().bg(theme.bg).fg(theme.fg))
+        .wrap(Wrap { trim: false });
+    frame.render_widget(paragraph, area);
+}
+
+/// Renders the startup sandbox configuration screen for `--safely-skip-permissions`.
+pub fn render_sandbox_config(
+    frame: &mut Frame,
+    area: Rect,
+    policy: &kraut_core::SandboxPolicy,
+    selected: usize,
+    editing: Option<(usize, &str)>,
+    status_message: Option<&str>,
+    theme: &Theme,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let w = area.width as usize;
+    let rule_line = "─".repeat(w);
+    let mut header_lines: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(rule_line, Style::default().fg(theme.rule))),
+        Line::from(Span::styled(
+            " Sandbox Permissions (--safely-skip-permissions)",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            " Strict sandbox · CWD overlay · edit rules before starting",
+            Style::default().fg(theme.fg_muted),
+        )),
+    ];
+
+    let fields = sandbox_field_rows(policy);
+    let mut rows: Vec<Line<'static>> = Vec::with_capacity(SANDBOX_CONFIG_ROW_COUNT + 1);
+    let label_w = 24usize.min(w.saturating_sub(14));
+    let val_max = w.saturating_sub(label_w + 8);
+
+    for (idx, (label, val, is_toggle)) in fields.iter().enumerate() {
+        let is_sel = idx == selected;
+        let bg = if is_sel { theme.selection_bg } else { theme.bg };
+        let marker = if is_sel { " ❯ " } else { "   " };
+        let l_col = pad_or_truncate(label, label_w);
+        let v_col = truncate_chars(val, val_max);
+        let used = 3 + l_col.chars().count() + 2 + v_col.chars().count();
+        let tail = " ".repeat(w.saturating_sub(used));
+        let val_color = if *is_toggle && (val == "on" || val == "AnyPublic") {
+            theme.success
+        } else if val == "Off" || val == "off" {
+            theme.warning
+        } else {
+            theme.fg
+        };
+
+        rows.push(Line::from(vec![
+            Span::styled(
+                marker,
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                l_col,
+                Style::default()
+                    .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                    .bg(bg)
+                    .add_modifier(if is_sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            ),
+            Span::styled("  ", Style::default().bg(bg)),
+            Span::styled(v_col, Style::default().fg(val_color).bg(bg)),
+            Span::styled(tail, Style::default().bg(bg)),
+        ]));
+    }
+
+    rows.push(Line::from(""));
+    let start_sel = selected >= fields.len();
+    let start_bg = if start_sel {
+        theme.selection_bg
+    } else {
+        theme.bg
+    };
+    let start_label = "[ Start session with this policy ]";
+    let start_used = 3 + start_label.chars().count();
+    let start_tail = " ".repeat(w.saturating_sub(start_used));
+    rows.push(Line::from(vec![
+        Span::styled(
+            if start_sel { " ❯ " } else { "   " },
+            Style::default()
+                .fg(theme.accent)
+                .bg(start_bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            start_label,
+            Style::default()
+                .fg(if start_sel {
+                    theme.accent
+                } else {
+                    theme.success
+                })
+                .bg(start_bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(start_tail, Style::default().bg(start_bg)),
+    ]));
+
+    let mut footer_lines: Vec<Line<'static>> = Vec::with_capacity(2);
+    if let Some((row, buf)) = editing {
+        let hint = match row {
+            1 | 2 => "off | anyPublic | host1, *.host2",
+            7 => "cpu%, mem_mb, timeout_s (or none)",
+            _ => "comma-separated",
+        };
+        let label = fields.get(row).map(|(l, _, _)| *l).unwrap_or("value");
+        footer_lines.push(Line::from(vec![
+            Span::styled(
+                format!(" Edit {label}: "),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(buf.to_string(), Style::default().fg(theme.fg)),
+            Span::styled("█", Style::default().fg(theme.accent)),
+            Span::styled(format!("  ({hint})"), Style::default().fg(theme.fg_dim)),
+        ]));
+        footer_lines.push(Line::from(Span::styled(
+            " Enter save field · Esc cancel edit",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        if let Some(msg) = status_message {
+            footer_lines.push(Line::from(Span::styled(
+                format!(" {}", truncate_chars(msg, w.saturating_sub(2))),
+                Style::default().fg(theme.warning),
+            )));
+        }
+        footer_lines.push(Line::from(Span::styled(
+            " ↑/↓ select · Space/Enter toggle/edit · s start · Esc quit",
+            Style::default().fg(theme.fg_dim),
+        )));
+    }
+
+    let body_budget = (area.height as usize)
+        .saturating_sub(header_lines.len() + footer_lines.len())
+        .max(1);
+    let sel_row = if start_sel {
+        rows.len().saturating_sub(1)
+    } else {
+        selected.min(fields.len().saturating_sub(1))
+    };
+    let scroll = if rows.len() <= body_budget {
+        0
+    } else {
+        sel_row
+            .saturating_add(1)
+            .saturating_sub(body_budget)
+            .min(rows.len().saturating_sub(body_budget))
+    };
+
+    header_lines.extend(rows.into_iter().skip(scroll).take(body_budget));
+    header_lines.extend(footer_lines);
+
+    let paragraph = Paragraph::new(header_lines)
         .style(Style::default().bg(theme.bg).fg(theme.fg))
         .wrap(Wrap { trim: false });
     frame.render_widget(paragraph, area);
@@ -1320,7 +1503,24 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
     ];
 
     // Subtle right-aligned usage info only on wider terminals when non-zero
-    let left_len = left.chars().count() + cycle_hint.len();
+    let mut left_len = left.chars().count() + cycle_hint.len();
+    if state.pending_access_needs > 0 {
+        let full_badge = format!(
+            " · sandbox: {} pending (/sandbox)",
+            state.pending_access_needs
+        );
+        let short_badge = format!(" · sandbox: {} (/sandbox)", state.pending_access_needs);
+        let w = area.width as usize;
+        let badge = if w >= left_len + full_badge.chars().count() {
+            full_badge
+        } else if w >= left_len + short_badge.chars().count() {
+            short_badge
+        } else {
+            format!(" · sb:{}", state.pending_access_needs)
+        };
+        left_len += badge.chars().count();
+        spans.push(Span::styled(badge, Style::default().fg(theme.warning)));
+    }
     let right_text = if state.usage.cost_usd > 0.0 {
         format!(
             "${:.3} · {}% ctx  ",

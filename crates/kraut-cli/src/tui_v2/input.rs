@@ -1,7 +1,8 @@
 use crate::tui_v2::theme::ThemeId;
 use crate::tui_v2::view_model::{
-    ActiveModal, EffortLevelView, HelpTab, PermissionChoice, PermissionModeView, ScreenPhase,
-    TuiCommand, TuiExit, TuiState,
+    ActiveModal, EffortLevelView, HelpTab, PermissionChoice, PermissionModeView,
+    SANDBOX_CONFIG_ROW_COUNT, SANDBOX_FIELD_COUNT, SandboxModalTab, ScreenPhase, TuiCommand,
+    TuiExit, TuiState, apply_sandbox_edit, sandbox_field_edit_seed, toggle_sandbox_field,
 };
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -16,6 +17,7 @@ pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> 
 
     match state.phase {
         ScreenPhase::TrustDialog => handle_trust_key(state, key),
+        ScreenPhase::SandboxConfig { .. } => handle_sandbox_config_key(state, key),
         ScreenPhase::Main => {
             if state.active_modal.is_some() {
                 handle_modal_key(state, key)
@@ -128,6 +130,102 @@ fn handle_trust_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
         }
         _ => Vec::new(),
     }
+}
+
+fn handle_sandbox_config_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let mut confirm_policy = None;
+    let mut status_update: Option<Option<String>> = None;
+    let mut quit = false;
+
+    if let ScreenPhase::SandboxConfig {
+        policy,
+        selected,
+        editing,
+    } = &mut state.phase
+    {
+        if let Some((row, buf)) = editing.as_mut() {
+            match key.code {
+                KeyCode::Esc => {
+                    *editing = None;
+                }
+                KeyCode::Enter => {
+                    let target_row = *row;
+                    let value = buf.clone();
+                    let note = apply_sandbox_edit(policy, target_row, &value);
+                    status_update = Some(note);
+                    *editing = None;
+                }
+                KeyCode::Backspace => {
+                    buf.pop();
+                }
+                KeyCode::Char('u') if ctrl => {
+                    buf.clear();
+                }
+                KeyCode::Char(c) if !ctrl && !alt => {
+                    buf.push(c);
+                }
+                _ => {}
+            }
+        } else {
+            match key.code {
+                KeyCode::Esc => {
+                    quit = true;
+                }
+                KeyCode::Char('c') if ctrl => {
+                    quit = true;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = if *selected == 0 {
+                        SANDBOX_CONFIG_ROW_COUNT.saturating_sub(1)
+                    } else {
+                        selected.saturating_sub(1)
+                    };
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1) % SANDBOX_CONFIG_ROW_COUNT;
+                }
+                KeyCode::Char('s') => {
+                    confirm_policy = Some(policy.clone());
+                }
+                KeyCode::Char(' ') => {
+                    if *selected >= SANDBOX_FIELD_COUNT {
+                        confirm_policy = Some(policy.clone());
+                    } else if !toggle_sandbox_field(policy, *selected)
+                        && let Some(seed) = sandbox_field_edit_seed(policy, *selected)
+                    {
+                        *editing = Some((*selected, seed));
+                    }
+                }
+                KeyCode::Enter => {
+                    if *selected >= SANDBOX_FIELD_COUNT {
+                        confirm_policy = Some(policy.clone());
+                    } else if let Some(seed) = sandbox_field_edit_seed(policy, *selected) {
+                        *editing = Some((*selected, seed));
+                    } else {
+                        toggle_sandbox_field(policy, *selected);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if let Some(note) = status_update {
+        state.status_message = note;
+    }
+    if quit {
+        state.quit_exit = Some(TuiExit::Quit);
+        state.should_quit = true;
+        return vec![TuiCommand::Quit];
+    }
+    if let Some(policy) = confirm_policy {
+        state.phase = ScreenPhase::Main;
+        state.status_message = Some("Sandbox policy applied.".to_string());
+        return vec![TuiCommand::ConfirmSandboxPolicy(policy)];
+    }
+    Vec::new()
 }
 
 fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
@@ -1318,6 +1416,159 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
             KeyCode::Char(c) if !ctrl && !*submitted => {
                 question.push(c);
+            }
+            _ => {}
+        },
+        ActiveModal::SandboxModal {
+            tab,
+            selected,
+            policy,
+            editing,
+            needs,
+            overlay_files,
+        } => {
+            let alt = key.modifiers.contains(KeyModifiers::ALT);
+            if let Some((row, buf)) = editing.as_mut() {
+                match key.code {
+                    KeyCode::Esc => {
+                        *editing = None;
+                    }
+                    KeyCode::Enter => {
+                        let target_row = *row;
+                        let value = buf.clone();
+                        state.status_message = apply_sandbox_edit(policy, target_row, &value);
+                        *editing = None;
+                    }
+                    KeyCode::Backspace => {
+                        buf.pop();
+                    }
+                    KeyCode::Char('u') if ctrl => {
+                        buf.clear();
+                    }
+                    KeyCode::Char(c) if !ctrl && !alt => {
+                        buf.push(c);
+                    }
+                    _ => {}
+                }
+            } else {
+                match key.code {
+                    KeyCode::Esc => close = true,
+                    KeyCode::Tab | KeyCode::Right => {
+                        *tab = tab.next();
+                        *selected = 0;
+                    }
+                    KeyCode::BackTab | KeyCode::Left => {
+                        *tab = tab.prev();
+                        *selected = 0;
+                    }
+                    KeyCode::Char('s') => {
+                        cmds.push(TuiCommand::UpdateSandboxPolicy {
+                            policy: policy.clone(),
+                            persist: true,
+                        });
+                        state.status_message = Some("Sandbox policy saved & applied.".to_string());
+                        close = true;
+                    }
+                    KeyCode::Char('m') if *tab == SandboxModalTab::Policy => {
+                        policy.mode = match policy.mode {
+                            kraut_core::SandboxMode::Off => kraut_core::SandboxMode::Auto,
+                            kraut_core::SandboxMode::Auto => kraut_core::SandboxMode::Strict,
+                            kraut_core::SandboxMode::Strict => kraut_core::SandboxMode::Off,
+                        };
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        let count = match tab {
+                            SandboxModalTab::Policy => SANDBOX_FIELD_COUNT,
+                            SandboxModalTab::Needs => needs.len(),
+                            SandboxModalTab::Overlay => overlay_files.len(),
+                        };
+                        if count > 0 {
+                            *selected = if *selected == 0 {
+                                count.saturating_sub(1)
+                            } else {
+                                selected.saturating_sub(1)
+                            };
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        let count = match tab {
+                            SandboxModalTab::Policy => SANDBOX_FIELD_COUNT,
+                            SandboxModalTab::Needs => needs.len(),
+                            SandboxModalTab::Overlay => overlay_files.len(),
+                        };
+                        if count > 0 {
+                            *selected = (*selected + 1) % count;
+                        }
+                    }
+                    KeyCode::Char(' ') if *tab == SandboxModalTab::Policy => {
+                        if !toggle_sandbox_field(policy, *selected)
+                            && let Some(seed) = sandbox_field_edit_seed(policy, *selected)
+                        {
+                            *editing = Some((*selected, seed));
+                        }
+                    }
+                    KeyCode::Enter if *tab == SandboxModalTab::Policy => {
+                        if let Some(seed) = sandbox_field_edit_seed(policy, *selected) {
+                            *editing = Some((*selected, seed));
+                        } else {
+                            toggle_sandbox_field(policy, *selected);
+                        }
+                    }
+                    KeyCode::Char('a') | KeyCode::Char('d') if *tab == SandboxModalTab::Needs => {
+                        if let Some(need) = needs.get_mut(*selected) {
+                            let allow = matches!(key.code, KeyCode::Char('a'));
+                            need.allowed = Some(allow);
+                            if allow {
+                                policy.allow_need(need.kind, &need.target);
+                            }
+                            let id = need.id;
+                            let target = need.target.clone();
+                            state.pending_access_needs =
+                                needs.iter().filter(|n| n.allowed.is_none()).count();
+                            state.status_message = Some(format!(
+                                "{} {}",
+                                if allow { "Allowed" } else { "Denied" },
+                                target
+                            ));
+                            cmds.push(TuiCommand::ResolveAccessNeed {
+                                id,
+                                allow,
+                                persist: true,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        ActiveModal::RunNetworkModal {
+            target,
+            options,
+            selected,
+        } => match key.code {
+            KeyCode::Esc => close = true,
+            KeyCode::Up | KeyCode::Char('k') => {
+                if !options.is_empty() {
+                    *selected = if *selected == 0 {
+                        options.len().saturating_sub(1)
+                    } else {
+                        selected.saturating_sub(1)
+                    };
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if !options.is_empty() {
+                    *selected = (*selected + 1) % options.len();
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(network) = options.get(*selected) {
+                    cmds.push(TuiCommand::ConfirmRunNetwork {
+                        target: target.clone(),
+                        network: network.clone(),
+                    });
+                    close = true;
+                }
             }
             _ => {}
         },

@@ -4,8 +4,9 @@ use crate::tui_v2::render::{
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
     ActiveModal, ApiErrorKind, ArchiveRow, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
-    PermissionModeView, PermissionPromptState, TuiState,
+    PermissionModeView, PermissionPromptState, SandboxModalTab, TuiState, sandbox_field_rows,
 };
+use kraut_core::{AccessNeed, SandboxPolicy};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -195,6 +196,32 @@ pub fn render_modal(
         } => render_btw_overlay(
             frame, convo_area, hint_area, question, answer, *streaming, *submitted, theme,
         ),
+        ActiveModal::SandboxModal {
+            tab,
+            selected,
+            policy,
+            editing,
+            needs,
+            overlay_files,
+        } => render_sandbox_modal(
+            frame,
+            full_area,
+            *tab,
+            *selected,
+            policy,
+            editing.as_ref().map(|(r, s)| (*r, s.as_str())),
+            needs,
+            overlay_files,
+            theme,
+        ),
+        ActiveModal::RunNetworkModal {
+            target,
+            options,
+            selected,
+        } => {
+            render_run_network_modal(frame, full_area, target, options, *selected, theme);
+            None
+        }
     }
 }
 
@@ -2652,6 +2679,379 @@ fn render_kev_opt_in_modal(
         )));
     }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_sandbox_modal(
+    frame: &mut Frame,
+    area: Rect,
+    tab: SandboxModalTab,
+    selected: usize,
+    policy: &SandboxPolicy,
+    editing: Option<(usize, &str)>,
+    needs: &[AccessNeed],
+    overlay_files: &[String],
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let rect = centered_modal_rect(area, 88, 96, 82, 26);
+    frame.render_widget(Clear, rect);
+    let hint = if editing.is_some() {
+        "Enter save field · Esc cancel edit"
+    } else {
+        "Tab tab · ↑↓ sel · Space/Enter edit · a/d need · s save · Esc close"
+    };
+    let block = modal_block("Sandbox Policy", hint, theme);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 5 || inner.width < 16 {
+        return None;
+    }
+
+    let edit_h = if editing.is_some() { 2 } else { 0 };
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(1),
+            Constraint::Length(edit_h),
+        ])
+        .split(inner);
+
+    let pending_count = needs.iter().filter(|n| n.allowed.is_none()).count();
+    let mut tab_spans = vec![Span::raw("  ")];
+    for (i, t) in SandboxModalTab::ALL.iter().enumerate() {
+        if i > 0 {
+            tab_spans.push(Span::styled("  │  ", Style::default().fg(theme.rule)));
+        }
+        let label = match t {
+            SandboxModalTab::Policy => "Policy".to_string(),
+            SandboxModalTab::Needs => format!("Detected Needs ({pending_count})"),
+            SandboxModalTab::Overlay => format!("Overlay ({})", overlay_files.len()),
+        };
+        let st = if *t == tab {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::default().fg(theme.fg_muted)
+        };
+        tab_spans.push(Span::styled(label, st));
+    }
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![Line::from(tab_spans), sep]), chunks[0]);
+
+    let w = chunks[1].width as usize;
+    let body_h = chunks[1].height as usize;
+    let mut body_lines: Vec<Line<'static>> = Vec::new();
+    let fields = sandbox_field_rows(policy);
+
+    match tab {
+        SandboxModalTab::Policy => {
+            let backend = kraut_core::detect_backend().label();
+            let header = format!(
+                "  Mode: {} · Backend: {backend} · m cycle mode",
+                policy.mode.as_str()
+            );
+            body_lines.push(Line::from(Span::styled(
+                truncate_chars(&header, w),
+                Style::default().fg(theme.fg_muted),
+            )));
+            let list_h = body_h.saturating_sub(1).max(1);
+            let scroll = if fields.len() <= list_h {
+                0
+            } else {
+                selected
+                    .saturating_add(1)
+                    .saturating_sub(list_h)
+                    .min(fields.len().saturating_sub(list_h))
+            };
+            let label_w = 24usize.min(w.saturating_sub(14));
+            let val_max = w.saturating_sub(label_w + 8);
+            for (idx, (label, val, is_toggle)) in
+                fields.iter().enumerate().skip(scroll).take(list_h)
+            {
+                let is_sel = idx == selected;
+                let bg = if is_sel {
+                    theme.selection_bg
+                } else {
+                    theme.modal_bg
+                };
+                let l_col = pad_or_truncate(label, label_w);
+                let v_col = truncate_chars(val, val_max);
+                let used = 3 + l_col.chars().count() + 2 + v_col.chars().count();
+                let tail = " ".repeat(w.saturating_sub(used));
+                let val_fg = if *is_toggle && (val == "on" || val == "AnyPublic") {
+                    theme.success
+                } else if val == "Off" || val == "off" {
+                    theme.warning
+                } else {
+                    theme.fg
+                };
+                body_lines.push(Line::from(vec![
+                    Span::styled(
+                        if is_sel { " ❯ " } else { "   " },
+                        Style::default().fg(theme.accent).bg(bg),
+                    ),
+                    Span::styled(
+                        l_col,
+                        Style::default()
+                            .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                            .bg(bg)
+                            .add_modifier(if is_sel {
+                                Modifier::BOLD
+                            } else {
+                                Modifier::empty()
+                            }),
+                    ),
+                    Span::styled("  ", Style::default().bg(bg)),
+                    Span::styled(v_col, Style::default().fg(val_fg).bg(bg)),
+                    Span::styled(tail, Style::default().bg(bg)),
+                ]));
+            }
+        }
+        SandboxModalTab::Needs => {
+            if needs.is_empty() {
+                body_lines.push(Line::from(""));
+                body_lines.push(Line::from(Span::styled(
+                    "  No blocked or pending access needs recorded.",
+                    Style::default().fg(theme.fg_muted),
+                )));
+            } else {
+                let list_h = body_h.max(1);
+                let scroll = if needs.len() <= list_h {
+                    0
+                } else {
+                    selected
+                        .saturating_add(1)
+                        .saturating_sub(list_h)
+                        .min(needs.len().saturating_sub(list_h))
+                };
+                for (idx, need) in needs.iter().enumerate().skip(scroll).take(list_h) {
+                    let is_sel = idx == selected;
+                    let bg = if is_sel {
+                        theme.selection_bg
+                    } else {
+                        theme.modal_bg
+                    };
+                    let (st_text, st_fg) = match need.allowed {
+                        None => ("pending", theme.warning),
+                        Some(true) => ("allowed", theme.success),
+                        Some(false) => ("denied ", theme.error),
+                    };
+                    let kind_col = pad_or_truncate(need.kind.label(), 11);
+                    let meta = format!(" x{} ({})", need.count, need.source);
+                    let target_max = w.saturating_sub(3 + 9 + 12 + meta.chars().count());
+                    let target_col = truncate_chars(&need.target, target_max);
+                    let used = 3
+                        + st_text.chars().count()
+                        + 2
+                        + kind_col.chars().count()
+                        + 1
+                        + target_col.chars().count()
+                        + meta.chars().count();
+                    let tail = " ".repeat(w.saturating_sub(used));
+                    body_lines.push(Line::from(vec![
+                        Span::styled(
+                            if is_sel { " ❯ " } else { "   " },
+                            Style::default().fg(theme.accent).bg(bg),
+                        ),
+                        Span::styled(
+                            st_text,
+                            Style::default()
+                                .fg(st_fg)
+                                .bg(bg)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled("  ", Style::default().bg(bg)),
+                        Span::styled(kind_col, Style::default().fg(theme.accent_secondary).bg(bg)),
+                        Span::styled(" ", Style::default().bg(bg)),
+                        Span::styled(
+                            target_col,
+                            Style::default()
+                                .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                                .bg(bg),
+                        ),
+                        Span::styled(meta, Style::default().fg(theme.fg_dim).bg(bg)),
+                        Span::styled(tail, Style::default().bg(bg)),
+                    ]));
+                }
+            }
+        }
+        SandboxModalTab::Overlay => {
+            body_lines.push(Line::from(Span::styled(
+                format!(
+                    "  Overlay CWD writes: {}",
+                    if policy.overlay_cwd { "on" } else { "off" }
+                ),
+                Style::default().fg(theme.fg_muted),
+            )));
+            if overlay_files.is_empty() {
+                body_lines.push(Line::from(""));
+                body_lines.push(Line::from(Span::styled(
+                    "  No modified overlay files recorded yet.",
+                    Style::default().fg(theme.fg_dim),
+                )));
+            } else {
+                let list_h = body_h.saturating_sub(1).max(1);
+                let scroll = if overlay_files.len() <= list_h {
+                    0
+                } else {
+                    selected
+                        .saturating_add(1)
+                        .saturating_sub(list_h)
+                        .min(overlay_files.len().saturating_sub(list_h))
+                };
+                for (idx, file) in overlay_files.iter().enumerate().skip(scroll).take(list_h) {
+                    let is_sel = idx == selected;
+                    let bg = if is_sel {
+                        theme.selection_bg
+                    } else {
+                        theme.modal_bg
+                    };
+                    let f_col = truncate_chars(file, w.saturating_sub(4));
+                    let used = 3 + f_col.chars().count();
+                    let tail = " ".repeat(w.saturating_sub(used));
+                    body_lines.push(Line::from(vec![
+                        Span::styled(
+                            if is_sel { " ❯ " } else { "   " },
+                            Style::default().fg(theme.accent).bg(bg),
+                        ),
+                        Span::styled(
+                            f_col,
+                            Style::default()
+                                .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                                .bg(bg),
+                        ),
+                        Span::styled(tail, Style::default().bg(bg)),
+                    ]));
+                }
+            }
+        }
+    }
+    frame.render_widget(Paragraph::new(body_lines), chunks[1]);
+
+    if let Some((row, buf)) = editing {
+        let label = fields.get(row).map(|(l, _, _)| *l).unwrap_or("value");
+        let prefix = format!(" Edit {label}: ");
+        let shown_w = (chunks[2].width as usize).saturating_sub(prefix.chars().count() + 1);
+        let tail_buf: String = if buf.chars().count() > shown_w && shown_w > 0 {
+            let skip = buf.chars().count() - shown_w;
+            buf.chars().skip(skip).collect()
+        } else {
+            buf.to_string()
+        };
+        let rule = Line::from(Span::styled(
+            "─".repeat(chunks[2].width as usize),
+            Style::default().fg(theme.rule),
+        ));
+        let edit_line = Line::from(vec![
+            Span::styled(
+                prefix.clone(),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(tail_buf.clone(), Style::default().fg(theme.fg)),
+        ]);
+        frame.render_widget(Paragraph::new(vec![rule, edit_line]), chunks[2]);
+        let cursor_x = chunks[2].x + (prefix.chars().count() + tail_buf.chars().count()) as u16;
+        let clamped_x = cursor_x.min(chunks[2].x + chunks[2].width.saturating_sub(1));
+        return Some((clamped_x, chunks[2].y + 1));
+    }
+
+    None
+}
+
+fn render_run_network_modal(
+    frame: &mut Frame,
+    area: Rect,
+    target: &str,
+    options: &[String],
+    selected: usize,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 68, 72, 48, 16);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Select azci Network",
+        "↑/↓ select · Enter run · Esc cancel",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 3 || inner.width < 12 {
+        return;
+    }
+
+    let w = inner.width as usize;
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("  Target: ", Style::default().fg(theme.fg_muted)),
+            Span::styled(
+                truncate_chars(target, w.saturating_sub(12)),
+                Style::default()
+                    .fg(theme.accent_secondary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+    ];
+
+    if options.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No azci networks available.",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        let list_h = (inner.height as usize).saturating_sub(2).max(1);
+        let scroll = if options.len() <= list_h {
+            0
+        } else {
+            selected
+                .saturating_add(1)
+                .saturating_sub(list_h)
+                .min(options.len().saturating_sub(list_h))
+        };
+        for (idx, opt) in options.iter().enumerate().skip(scroll).take(list_h) {
+            let is_sel = idx == selected;
+            let bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let o_col = truncate_chars(opt, w.saturating_sub(5));
+            let used = 3 + o_col.chars().count();
+            let tail = " ".repeat(w.saturating_sub(used));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default()
+                        .fg(theme.accent)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    o_col,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(bg)
+                        .add_modifier(if is_sel {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
+                ),
+                Span::styled(tail, Style::default().bg(bg)),
+            ]));
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

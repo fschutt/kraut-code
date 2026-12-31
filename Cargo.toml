@@ -21,12 +21,13 @@ homepage = "https://krautcode.app"
 [workspace.dependencies]
 anyhow = "1.0"
 arboard = { version = "3.7", default-features = false }
-azlin-appkit = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false }
-azlin-cloud-kit = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false }
-azlin-crypto = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false, features = ["os-rng"] }
-azlin-office-core = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false, features = ["docx", "odf"] }
-azlin-review-link = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false }
-azlin-storage = { git = "https://github.com/fschutt/azul.git", rev = "87d202ab540d446d41e9d35417fbef2ca5686bdb", default-features = false }
+azlin-appkit = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }
+azlin-azci = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false, features = ["mesh"] }
+azlin-cloud-kit = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }
+azlin-crypto = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false, features = ["os-rng"] }
+azlin-office-core = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false, features = ["docx", "odf"] }
+azlin-review-link = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }
+azlin-storage = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive", "env"] }

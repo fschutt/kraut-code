@@ -14,6 +14,7 @@
 pub mod agent;
 pub mod anthropic;
 pub mod auto_router;
+pub mod azci_bridge;
 pub mod azlin_backup;
 pub mod bg;
 pub mod cactus;
@@ -57,6 +58,13 @@ pub use auto_router::{
     AutoRouteDecision, MODEL_RANKINGS, ModelRanking, TaskComplexity, build_accessible_pool,
     classify_task, detect_ollama_installed_models, format_rankings_table, is_auto_all,
     is_local_spec, parse_auto_pool, rank_model, select_from_pool,
+};
+pub use azci_bridge::{
+    AzciNetworkChoice, DoorHandle, RunEngine, RunOutcome, RunTarget, classify_run_target,
+    detect_azci_network, detect_wasmer_bin, discover_ci_workflows,
+    dispatch_cli as azci_dispatch_cli, ensure_door_for_policy, flush_live_door_refused,
+    has_cached_wasmer_bash, open_door_proxy, open_door_proxy_if_needed,
+    run_azci_via_self_streaming, run_local_sandboxed_streaming,
 };
 pub use azlin_backup::{
     AzlinBackupStatus, KEYRING_AZLIN_SESSION, azlin_backup_status, load_azlin_session,
@@ -130,9 +138,17 @@ pub use remote_control::{
     tag as companion_tag, verify_proof as verify_pairing_proof,
 };
 pub use sandbox::{
-    SandboxBackend, SandboxMode, SandboxStatus, build_sandboxed_shell, build_seatbelt_profile,
-    current_sandbox_mode, detect_backend, secret_env_vars, secret_paths_to_hide, set_sandbox_mode,
-    status as sandbox_status,
+    AccessNeed, AccessNeedKind, NetworkAccess, OverlayPaths, SandboxBackend, SandboxMode,
+    SandboxPolicy, SandboxStatus, SandboxedCommandSpec, active_policy,
+    build_sandboxed_command_spec, build_sandboxed_shell, build_sandboxed_shell_with_policy,
+    build_sandboxed_shell_with_proxy_env, build_sandboxed_std_shell_with_policy,
+    build_seatbelt_profile, build_seatbelt_profile_with_policy, bwrap_supports_overlay,
+    clear_access_needs, clear_active_policy, current_sandbox_mode, detect_backend,
+    effective_policy, find_in_path, format_shell_limits_note, list_access_needs, overlay_apply,
+    overlay_discard, overlay_modified_files, pending_access_needs_count, prepare_overlay,
+    prescan_shell_command, record_access_need, resolve_access_need, scan_stderr_for_denials,
+    secret_env_vars, secret_paths_to_hide, set_active_policy, set_sandbox_mode,
+    status as sandbox_status, update_active_policy,
 };
 pub use session::{SessionEntry, SessionMeta, SessionStore, SessionSummary};
 pub use sessions_hub::{

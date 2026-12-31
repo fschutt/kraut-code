@@ -219,7 +219,7 @@ impl CompanionHostState {
                         out.push(CompanionHostEvent::ProtocolError { peer, error });
                     }
                 },
-                LinkEvent::Failed { text } => {
+                LinkEvent::Failed { text } | LinkEvent::DialFailed { text, .. } => {
                     out.push(CompanionHostEvent::LinkFailed { text });
                 }
                 LinkEvent::Ready { .. } => {}

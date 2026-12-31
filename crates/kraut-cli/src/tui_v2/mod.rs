@@ -21,9 +21,9 @@ pub use view_model::{
     ActiveModal, ApiErrorKind, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind,
     DiffLine, DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset,
     OutputStyle, PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
-    ProviderModelItem, ScreenPhase, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry,
-    TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState, UiConfig, UsageStats,
-    default_slash_commands,
+    ProviderModelItem, SandboxModalTab, ScreenPhase, SessionItem, SlashItem, ToolRunStatus,
+    TranscriptEntry, TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState,
+    UiConfig, UsageStats, default_slash_commands,
 };
 
 use crossterm::event::{
@@ -172,6 +172,19 @@ async fn event_loop(
 
 pub(crate) fn handle_paste_event(state: &mut TuiState, text: &str) {
     let single_line = text.replace(['\r', '\n'], "");
+    match &mut state.phase {
+        view_model::ScreenPhase::SandboxConfig {
+            editing: Some((_, buf)),
+            ..
+        } => {
+            buf.push_str(&single_line);
+            return;
+        }
+        view_model::ScreenPhase::SandboxConfig { .. } | view_model::ScreenPhase::TrustDialog => {
+            return;
+        }
+        view_model::ScreenPhase::Main => {}
+    }
     if let Some(modal) = &mut state.active_modal {
         match modal {
             view_model::ActiveModal::ApiErrorModal {
@@ -192,6 +205,12 @@ pub(crate) fn handle_paste_event(state: &mut TuiState, text: &str) {
                 ..
             } if !*submitted => {
                 question.push_str(&single_line);
+            }
+            view_model::ActiveModal::SandboxModal {
+                editing: Some((_, buf)),
+                ..
+            } => {
+                buf.push_str(&single_line);
             }
             _ => {}
         }

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Workspace &amp; Features — Kraut Code</title>
-  <meta name="description" content="Explore Kraut Code's AzWorkspace-mirrored desktop GUI, interactive Chat, Subagents, Archive Hub, 32 providers, OS sandboxing, and x402 Brave Search." />
+  <title>Features &amp; CLI Reference — Kraut Code</title>
+  <meta name="description" content="Complete reference for Kraut Code's CLI flags, 34 subcommands, WASIX/OS sandboxing, 32 providers, local inference engine, background agents, archive hub, and desktop GUI." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -28,12 +28,16 @@
     <section class="ui-hero">
       <div class="container">
         <div class="hero-content">
-          <h1>Kraut Code Workspace</h1>
+          <h1>Every command &amp; flag in one binary</h1>
           <p class="tagline">
-            One binary combining a fast <code>ratatui</code> terminal agent and an
-            AzWorkspace-mirrored desktop hub (<code>kraut gui</code>) built with Azul’s
-            <code>flora</code> theme and Calmet UI typography.
+            Full reference for <code>kraut [OPTIONS] [PROMPT]</code> and all 34 subcommands from
+            <code>kraut --help</code> — terminal TUI, Azul CPU desktop GUI (<code>kraut gui</code>),
+            WASIX/OS sandboxing, 32 providers, and local inference.
           </p>
+          <div class="install-box">
+            <code>kraut --safely-skip-permissions --model ant:opus</code>
+            <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+          </div>
           <div class="hero-links">
             <a href="/releases.html">Download v0.1.8 →</a>
             <a href="/docs/">Read the docs →</a>
@@ -46,98 +50,1153 @@
       </div>
     </section>
 
-    <section class="feature-section">
+    <section class="features-jump" aria-label="Feature groups">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>Interactive Chat &amp; dual sidebar</h2>
-            <p>Open directly into <strong>Chat</strong> with a searchable <code>ComboBox</code> model picker populated off the main thread from <code>ProviderRegistry</code>, live Markdown streaming, voice dictation, and every past conversation listed oldest-first in the dual sidebar.</p>
-            <pre class="snippet">kraut gui</pre>
+        <nav class="release-jump">
+          <strong class="docs-jump-label">Jump to group:</strong>
+          <ul>
+            <li><a href="#core-session">Core Session &amp; Modes</a></li>
+            <li><a href="#models-providers">Models &amp; Providers</a></li>
+            <li><a href="#sandboxing-permissions">Sandboxing &amp; Permissions</a></li>
+            <li><a href="#background-agents">Background Agents &amp; Worktrees</a></li>
+            <li><a href="#sessions-archive">Sessions, Archive &amp; Backup</a></li>
+            <li><a href="#local-engine-docs">Local Engine &amp; Office Docs</a></li>
+            <li><a href="#usage-updates-signing">Usage, Updates &amp; Signing</a></li>
+            <li><a href="#search-mcp-plugins-remote">Search, MCP, Plugins &amp; Remote</a></li>
+            <li><a href="#config-auth-diagnostics">Config, Auth &amp; Diagnostics</a></li>
+            <li><a href="#builtin-tools-publishing">Built-in Tools &amp; Publishing</a></li>
+            <li><a href="#providers">32 Providers Table</a></li>
+          </ul>
+        </nav>
+      </div>
+    </section>
+
+    <!-- 1. Core Session & Modes -->
+    <section id="core-session" class="cli-section">
+      <div class="container">
+        <div class="cli-intro-grid">
+          <div>
+            <h2>Core Session &amp; Modes</h2>
+            <p class="cli-lead">
+              Start an interactive <code>ratatui</code> TUI session, launch the pure-CPU Azul desktop hub,
+              continue or fork prior conversations, or run headless <code>--print</code> pipelines with structured JSON output.
+            </p>
           </div>
           <div>
-            <img class="shot-frame" src="/screenshots/native-kraut-tui.png" alt="Real macOS Terminal running the mascot-free Kraut Code TUI" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-tui.png" alt="Real macOS Terminal running the Kraut Code TUI" loading="lazy" />
           </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] [PROMPT] — Sessions &amp; Resume</code></h3>
+            </div>
+            <p>Start a fresh chat with an optional initial <code>[PROMPT]</code>, or resume, fork, name, and isolate sessions in git worktrees.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>-c, --continue</code></td><td>Continue the most recent conversation in the current directory.</td></tr>
+                  <tr><td><code>-r, --resume[=&lt;value&gt;]</code></td><td>Resume by session ID/name, or open an interactive picker (optional search term).</td></tr>
+                  <tr><td><code>--fork-session</code></td><td>Create a new session ID when resuming instead of reusing the original.</td></tr>
+                  <tr><td><code>--from-pr[=&lt;value&gt;]</code></td><td>Resume a session linked to a PR by number or URL, or pick from a list.</td></tr>
+                  <tr><td><code>--session-id &lt;uuid&gt;</code></td><td>Bind the conversation to a specific valid UUID.</td></tr>
+                  <tr><td><code>-n, --name &lt;name&gt;</code></td><td>Set a display name for the session (persisted in sidecar metadata).</td></tr>
+                  <tr><td><code>--no-session-persistence</code></td><td>Do not save the session to disk (requires <code>--print</code>).</td></tr>
+                  <tr><td><code>--allow-account-switch</code></td><td>Allow resuming a session started under a different sign-in or API key (<code>--print</code>).</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut "audit crates/kraut-core for unwrap calls"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut -c -n "auth-refactor"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --resume=auth-refactor --fork-session</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] [PROMPT] — Output, Prompts &amp; Headless</code></h3>
+            </div>
+            <p>Control system prompts, non-interactive <code>--print</code> SDK streaming, JSON Schema validation, and accessible output modes.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>-p, --print</code></td><td>Print the response and exit (non-interactive headless mode).</td></tr>
+                  <tr><td><code>--input-format &lt;format&gt;</code></td><td>Input format for <code>--print</code>: <code>text</code> (default) or <code>stream-json</code>.</td></tr>
+                  <tr><td><code>--output-format &lt;format&gt;</code></td><td>Output format for <code>--print</code>: <code>text</code> (default), <code>json</code>, or <code>stream-json</code>.</td></tr>
+                  <tr><td><code>--json-schema &lt;schema&gt;</code></td><td>Validate structured output against a JSON Schema (requires <code>--print</code>).</td></tr>
+                  <tr><td><code>--include-partial-messages</code></td><td>Stream partial message chunks (<code>--print --output-format=stream-json</code>).</td></tr>
+                  <tr><td><code>--include-hook-events</code></td><td>Emit all hook lifecycle events in <code>stream-json</code> output.</td></tr>
+                  <tr><td><code>--replay-user-messages</code></td><td>Re-emit stdin user messages to stdout in bidirectional <code>stream-json</code> mode.</td></tr>
+                  <tr><td><code>--forward-subagent-text</code></td><td>Forward subagent text and thinking blocks with <code>parent_tool_use_id</code> set.</td></tr>
+                  <tr><td><code>--prompt-suggestions[=&lt;val&gt;]</code></td><td>Toggle prompt suggestions (<code>true</code>/<code>false</code>/<code>on</code>/<code>off</code>).</td></tr>
+                  <tr><td><code>--system-prompt &lt;prompt&gt;</code></td><td>Replace the default system prompt for the session.</td></tr>
+                  <tr><td><code>--append-system-prompt &lt;prompt&gt;</code></td><td>Append text to the end of the default system prompt.</td></tr>
+                  <tr><td><code>--system-prompt-snapshot &lt;on|off&gt;</code></td><td>Snapshot the system prompt once per conversation and reuse verbatim.</td></tr>
+                  <tr><td><code>--exclude-dynamic-system-prompt-sections</code></td><td>Move per-machine sections into the first user message for cache stability.</td></tr>
+                  <tr><td><code>--brief</code></td><td>Enable brief / concise SendUserMessage-style output mode.</td></tr>
+                  <tr><td><code>--ax-screen-reader</code></td><td>Render flat screen-reader friendly output without decorative borders or animations.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut -p "explain this repo" --output-format stream-json --include-partial-messages</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut -p "list open TODOs" --output-format json --no-session-persistence</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut gui</code></h3>
+            </div>
+            <p>Launch the minimal CPU-only Azul desktop GUI with unified sessions, searchable model picker, live Markdown chat, and archive hub.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut gui</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut help [SUBCOMMAND]</code></h3>
+            </div>
+            <p>Print the top-level CLI summary or inspect detailed flags and examples for any specific subcommand.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut help</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut help providers</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="feature-section alt">
+    <!-- 2. Models & Providers -->
+    <section id="models-providers" class="cli-section alt">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>Subagents &amp; cancelable background threads</h2>
-            <p>Startup scans, session previews, Office document parsing, single-session zipping, chat streaming, and subagents all run on off-main Azul <code>Thread</code> workers with a 1 s <code>Timer</code> monitor. Hung LLM calls abort within 80 ms via <code>Arc&lt;AtomicBool&gt;</code> + <code>TerminateThread</code>.</p>
-            <pre class="snippet">kraut --model auto
-kraut docs</pre>
-          </div>
+        <div class="cli-intro-grid">
           <div>
-            <img class="shot-frame" src="/screenshots/kev-optin.svg" alt="Kraut Code Kev-0.6B opt-in modal" loading="lazy" />
+            <h2>Models &amp; Providers</h2>
+            <p class="cli-lead">
+              Select models with Claude aliases (<code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>),
+              OpenCode-style <code>provider:model</code> / <code>provider/model</code> prefixes, or <code>--model auto</code> complexity routing.
+            </p>
           </div>
+          <div class="shot-grid-2">
+            <img class="shot-frame" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/kev-optin.svg" alt="Kraut Code Kev-0.6B local complexity router opt-in modal" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] — Models &amp; Routing</code></h3>
+            </div>
+            <p>Override model selection, fallback chains, reasoning effort, Anthropic prompt cache TTL, auto-compact thresholds, and budget ceilings.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>--model &lt;model&gt;</code></td><td>Session model: Claude alias, full ID, <code>auto</code>, or <code>provider:model</code> / <code>provider/model</code>.</td></tr>
+                  <tr><td><code>--provider &lt;provider&gt;</code></td><td>Provider override (<code>ant</code>, <code>oai</code>, <code>or</code>, <code>gem</code>, <code>venice</code>, <code>hetzner</code>, <code>ollama</code>, <code>hf</code>, etc.).</td></tr>
+                  <tr><td><code>--auto-install</code></td><td>Auto-install the local inference runtime (<code>uv</code> + venv + MLX/PyTorch) for <code>hf:</code> models.</td></tr>
+                  <tr><td><code>--cache-ttl &lt;TTL&gt;</code></td><td>Extended Anthropic prompt cache TTL: <code>5m</code> (default) or <code>1h</code> for long idle sessions.</td></tr>
+                  <tr><td><code>--fallback-model &lt;model&gt;</code></td><td>Comma-separated fallback models tried in order when the primary model is busy or unavailable.</td></tr>
+                  <tr><td><code>--effort &lt;level&gt;</code></td><td>Reasoning effort level: <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, or <code>max</code>.</td></tr>
+                  <tr><td><code>--autocompact &lt;auto|tokens&gt;</code></td><td>Auto-compact context window: <code>auto</code> or an explicit token count (at least <code>100k</code>).</td></tr>
+                  <tr><td><code>--betas &lt;beta&gt;</code></td><td>Include Anthropic beta headers in API requests (API key users only; repeatable).</td></tr>
+                  <tr><td><code>--max-budget-usd &lt;amount&gt;</code></td><td>Maximum dollar amount to spend on API calls (works with <code>--print</code>).</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut --model venice:abliteration-abliterated-model-large-v2</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --model hetzner:glm-5.3 --fallback-model scaleway:qwen3-coder-30b-a3b-instruct</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --model auto --effort high --cache-ttl 1h</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut providers [info &lt;provider&gt;]</code></h3>
+            </div>
+            <p>List all built-in and custom providers grouped by category with privacy, ZDR/EU/TEE posture, and setup cards.</p>
+            <ul class="opt-list">
+              <li><code>--category &lt;CATEGORY&gt;</code> — Filter by <code>frontier</code>, <code>local</code>, <code>private</code>, or <code>cloud</code>.</li>
+              <li><code>info &lt;provider&gt;</code> — Show keyring commands, aliases, privacy notes, and example invocations.</li>
+              <li><code>--json</code> — Emit structured JSON output.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut providers --category private</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut providers info venice</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut models</code></h3>
+            </div>
+            <p>List available models across configured providers, inspect benchmark rankings for <code>auto:</code> pools, and refresh live pricing.</p>
+            <ul class="opt-list">
+              <li><code>--provider &lt;provider&gt;</code> — Filter models to a single provider.</li>
+              <li><code>--rankings</code> — Show benchmark strength rankings used by <code>auto:</code> pools.</li>
+              <li><code>--refresh-pricing</code> — Refresh live pricing cache from <code>models.dev</code>.</li>
+              <li><code>--json</code> — Output as JSON.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut models --rankings</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut models --provider tinfoil --refresh-pricing</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="native-shot" style="margin-top: 20px;">
+          <img class="shot-frame" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" />
+          <p class="shot-caption" style="color: var(--muted);"><code>kraut providers --category private</code> — EU, TEE, ZDR, and crypto no-KYC providers</p>
         </div>
       </div>
     </section>
 
-    <section class="feature-section">
+    <!-- 3. Sandboxing & Permissions -->
+    <section id="sandboxing-permissions" class="cli-section">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>Sessions &amp; safe archive hub</h2>
-            <p>Unifies Claude Code, Antigravity, Gemini CLI, Codex, OpenCode, and Kimi transcripts with color badges, oldest-first sorting, a <code>DateRangePicker</code>, inline base64 image deduplication, and explicit dry-run confirmation before anything is pushed or deleted.</p>
-            <pre class="snippet">kraut archive --list --min-size 10</pre>
+        <div class="cli-intro-grid">
+          <div>
+            <h2>Sandboxing &amp; Permissions</h2>
+            <p class="cli-lead">
+              Run tools inside a local WASIX / OS sandbox (macOS Seatbelt or Linux Bubblewrap) that hides secret files and scrubs
+              provider API keys from child environments. Use <code>--safely-skip-permissions</code> for sandboxed auto-approval,
+              or manage rules interactively with <code>/sandbox</code> and <code>/run</code>.
+            </p>
           </div>
           <div>
-            <img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-sandbox.png" alt="Kraut Code OS Sandbox inspector showing Seatbelt / Bubblewrap, scrubbed env vars, and hidden secrets" loading="lazy" />
           </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] — Permissions, Sandbox &amp; /run</code></h3>
+            </div>
+            <p>Confine tool execution, allow/deny specific tools, or combine sandbox isolation with automated permission handling.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag / Command</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>--safely-skip-permissions</code></td><td>Run with auto-approved tool calls inside the local WASIX/OS sandbox (paths, env vars, and network confined).</td></tr>
+                  <tr><td><code>--permission-mode &lt;mode&gt;</code></td><td>Set mode: <code>acceptEdits</code>, <code>auto</code>, <code>bypassPermissions</code>, <code>manual</code>, <code>dontAsk</code>, or <code>plan</code>.</td></tr>
+                  <tr><td><code>--permission-prompts &lt;target&gt;</code></td><td>Who answers prompts under <code>--print</code>: <code>host</code> (default) or <code>none</code>.</td></tr>
+                  <tr><td><code>--allowedTools &lt;tools&gt;</code></td><td>Comma- or space-separated tools to allow (alias <code>--allowed-tools</code>; repeatable).</td></tr>
+                  <tr><td><code>--disallowedTools &lt;tools&gt;</code></td><td>Comma- or space-separated tools to deny (alias <code>--disallowed-tools</code>; repeatable).</td></tr>
+                  <tr><td><code>--tools &lt;tools&gt;</code></td><td>Built-in tools to expose: <code>""</code> for none, <code>default</code>, or explicit list (<code>"Bash,Edit,Read"</code>).</td></tr>
+                  <tr><td><code>--dangerously-skip-permissions</code></td><td>Bypass all permission checks without sandboxing.</td></tr>
+                  <tr><td><code>--allow-dangerously-skip-permissions</code></td><td>Enable bypass mode as a selectable option without enabling it by default.</td></tr>
+                  <tr><td><code>--restricted</code></td><td>Remove code-running tools and confine file tools strictly to working directories.</td></tr>
+                  <tr><td><code>/sandbox [off|auto|strict]</code></td><td>Interactive slash command to inspect or configure sandbox paths, env scrubbing, network access, and backend mode.</td></tr>
+                  <tr><td><code>/run &lt;cmd&gt;</code> · <code>/run ci</code> · <code>/run &lt;yml&gt;</code></td><td>Execute overlaid sandboxed commands via <code>/run &lt;cmd&gt;</code> or dispatch <code>azci</code> workflows via <code>/run ci</code> / <code>/run &lt;yml&gt;</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut --safely-skip-permissions "run cargo test and fix warnings"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --permission-mode plan --allowedTools "Read,Grep,Glob"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --restricted --tools "Read,Edit,Write"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut auto-mode &lt;subcommand&gt;</code></h3>
+            </div>
+            <p>Inspect, critique, or reset the allow / soft-deny / hard-deny rules used when running in <code>auto</code> permission mode.</p>
+            <ul class="opt-list">
+              <li><code>config</code> — Print the active auto-mode config as JSON.</li>
+              <li><code>critique [--model &lt;m&gt;]</code> — Get AI feedback on your custom auto-mode rules.</li>
+              <li><code>defaults [--label &lt;prefix&gt;]</code> — Print default environment, <code>allow</code>, <code>soft_deny</code>, and <code>hard_deny</code> rules.</li>
+              <li><code>reset [-y|--yes]</code> — Remove the <code>autoMode</code> block from user settings.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut auto-mode config</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut auto-mode defaults --label git</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut accept-program [path]</code></h3>
+            </div>
+            <p>Allow Kraut Code to run a moved or newly installed executable. Omit <code>[path]</code> to list binaries whose location or hash changed.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut accept-program</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut accept-program /opt/homebrew/bin/rg</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="feature-section alt">
+    <!-- 4. Background Agents & Worktrees -->
+    <section id="background-agents" class="cli-section alt">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>Search &amp; agentic payments (<code>/search</code>)</h2>
-            <p>Brave Search API is the default (key in OS keyring). Without a key, Kraut supports <strong>Brave x402</strong> USDC micropayments guarded by a 6-decimal <code>Micros</code> spend ledger, local <strong>Chrome CDP</strong> browsing on <code>127.0.0.1:9222</code>, or DuckDuckGo HTML fallback.</p>
-            <pre class="snippet">kraut auth x402-budget --monthly-usd 5 --max-query-usd 0.05</pre>
-          </div>
-          <div>
-            <img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and agentic payments modal" loading="lazy" />
-          </div>
+        <h2>Background Agents &amp; Worktrees</h2>
+        <p class="cli-lead">
+          Launch detached sessions in isolated git worktrees (<code>--bg -w</code>), optionally inside <code>tmux</code>,
+          then inspect, attach, tail logs, respawn, stop, or remove worktrees cleanly.
+        </p>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] — Background, Worktree &amp; Agent Flags</code></h3>
+            </div>
+            <p>Spawn parallel agents on dedicated branches and define custom subagent JSON profiles directly from the CLI.</p>
+            <ul class="opt-list">
+              <li><code>--bg</code> (alias <code>--background</code>) — Start the session in the background and return immediately.</li>
+              <li><code>-w, --worktree[=&lt;name&gt;]</code> — Create a git worktree for the session (optionally named).</li>
+              <li><code>--tmux[=&lt;mode&gt;]</code> — Create a tmux session for the worktree (requires <code>--worktree</code>; use <code>--tmux=classic</code> for classic tmux).</li>
+              <li><code>--agent &lt;agent&gt;</code> — Select the active agent profile for the session.</li>
+              <li><code>--agents &lt;json-or-file&gt;</code> — Inline JSON object or file path defining custom subagents.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut --bg -w=feat-cache "add 1h prompt cache tests"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut -w=bugfix --tmux=classic</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut agents</code></h3>
+            </div>
+            <p>Manage and configure dispatched background sessions, filter by working directory, or export active/completed jobs as JSON.</p>
+            <ul class="opt-list">
+              <li><code>--cwd &lt;path&gt;</code>, <code>--all</code>, <code>--json</code> — Filter by start directory, include completed sessions, and print a JSON array.</li>
+              <li>Dispatch defaults: <code>--model</code>, <code>--effort</code>, <code>--agent</code>, <code>--permission-mode</code>, <code>--restricted</code>, <code>--dangerously-skip-permissions</code>, <code>--allow-dangerously-skip-permissions</code>.</li>
+              <li>Environment overrides: <code>--add-dir</code>, <code>--mcp-config</code>, <code>--strict-mcp-config</code>, <code>--plugin-dir</code>, <code>--settings</code>, <code>--setting-sources</code>.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut agents --all --json</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut agents --cwd . --model ant:sonnet</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut attach &lt;id&gt;</code></h3>
+            </div>
+            <p>Attach a running background session directly into your current terminal by session ID or partial name.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut attach feat-cache</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut logs &lt;id&gt;</code></h3>
+            </div>
+            <p>Print a background session's recent terminal output without attaching to it.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut logs feat-cache</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut respawn [id]</code></h3>
+            </div>
+            <p>Restart a single background session by ID, or pass <code>--all</code> to restart every background session.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut respawn feat-cache</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut respawn --all</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut stop &lt;id&gt;</code></h3>
+              <span class="cmd-alias">alias: kill</span>
+            </div>
+            <p>Stop a running background session while keeping its conversation history intact on disk.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut stop feat-cache</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut rm &lt;id&gt;</code></h3>
+            </div>
+            <p>Remove a background session from the list and delete its git worktree cleanly.</p>
+            <ul class="opt-list">
+              <li><code>--discard-unpushed &lt;commit@worktree-id&gt;</code> — Confirm discarding unpushed commits.</li>
+              <li><code>--force-remove-worktree &lt;worktree-id&gt;</code> — Force removal of a dirty worktree directory.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut rm feat-cache</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="feature-section">
+    <!-- 5. Sessions, Archive & Backup -->
+    <section id="sessions-archive" class="cli-section">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>OS sandboxing &amp; smart key vault</h2>
-            <p>Shell commands run under macOS Seatbelt or Linux Bubblewrap (<code>--cap-drop ALL</code>), hiding secret paths and scrubbing all 32 provider env vars. Keys live in the OS keyring and route automatically by prefix.</p>
-            <pre class="snippet">kraut doctor
-kraut auth scan</pre>
+        <div class="cli-intro-grid">
+          <div>
+            <h2>Sessions, Archive &amp; Backup</h2>
+            <p class="cli-lead">
+              Unify transcripts across Claude Code, Antigravity, Gemini CLI, Codex, OpenCode, and Kimi,
+              deduplicate inline base64 images into <code>media/</code>, export to <code>.zip</code> or Azlin Drive S3,
+              and back up unpacked folders to private GitHub/GitLab repositories.
+            </p>
           </div>
           <div>
-            <img class="shot-frame" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list across 204 sessions" loading="lazy" />
           </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut sessions</code></h3>
+            </div>
+            <p>List local sessions compatible with Claude Code and <code>mini-cc</code> in the current workspace or globally.</p>
+            <ul class="opt-list">
+              <li><code>--json</code> — Emit session metadata as JSON.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut sessions</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut sessions --json</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut archive</code></h3>
+            </div>
+            <p>Scan and archive local agent chats to <code>.zip</code> with deduplicated base64 image extraction and optional Azlin Drive S3 upload.</p>
+            <ul class="opt-list">
+              <li><code>--list</code>, <code>--limit &lt;N&gt;</code>, <code>--pick</code> — Inspect disk usage or pick sessions interactively.</li>
+              <li><code>--source &lt;src&gt;</code>, <code>--id &lt;prefix&gt;</code>, <code>--min-size &lt;MB&gt;</code> — Filter by agent or size.</li>
+              <li><code>--out &lt;path&gt;</code>, <code>--no-extract-images</code>, <code>--json</code> — Control archive destination and format.</li>
+              <li><code>--azlin</code>, <code>--azlin-bucket &lt;b&gt;</code>, <code>--azlin-region &lt;r&gt;</code> — Upload archive via SigV4 to Azlin Drive.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut archive --list --min-size 10</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut archive --pick --azlin</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut backup</code></h3>
+            </div>
+            <p>Back up unpacked sessions (one folder per session + deduplicated <code>media/</code>) to a private GitHub/GitLab repo and verify remote push HEAD.</p>
+            <ul class="opt-list">
+              <li><code>--repo &lt;name&gt;</code> (default <code>kraut-session-archive</code>), <code>--host &lt;auto|github|gitlab&gt;</code>.</li>
+              <li><code>--source</code>, <code>--id</code>, <code>--min-size &lt;MB&gt;</code>, <code>--pick</code>, <code>--json</code>.</li>
+              <li><code>--dry-run</code> — Preview space freed and push plan without touching remotes or disk.</li>
+              <li><code>--delete-local</code> — Remove local copies only after remote push HEAD is verified.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut backup --dry-run --min-size 20</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut backup --host github --repo my-chats --delete-local</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut purge [path]</code></h3>
+            </div>
+            <p>Delete a project's stored local session data from this computer only (defaults to current working directory).</p>
+            <ul class="opt-list">
+              <li><code>--all</code> — Delete stored data for every project (mutually exclusive with <code>[path]</code>).</li>
+              <li><code>--dry-run</code> — List targets without deleting anything.</li>
+              <li><code>-i, --interactive</code> / <code>-y, --yes</code> — Confirm per item or skip prompt.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut purge --dry-run</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut purge . -i</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="feature-section alt">
+    <!-- 6. Local Engine & Office Docs -->
+    <section id="local-engine-docs" class="cli-section alt">
       <div class="container">
-        <div class="ui-example-grid">
+        <div class="cli-intro-grid">
           <div>
-            <img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" />
+            <h2>Local Engine &amp; Office Docs</h2>
+            <p class="cli-lead">
+              Run open-weight HuggingFace models locally with an Unsloth-style <code>uv</code>/MLX/PyTorch runtime,
+              convert Office spreadsheets and documents to Markdown (and back to <code>.docx</code>), and browse built-in offline guides.
+            </p>
           </div>
-          <div class="feature-intro">
-            <h2>Local spend, retro routing &amp; side questions</h2>
-            <p>Color-coded local spend tracking in <code>~/.kraut/usage.jsonl</code>, deterministic <code>kraut usage --retro</code> cheaper-model recommendations, and <code>/btw</code> side questions that never touch your prompt cache.</p>
-            <pre class="snippet">kraut usage --retro</pre>
+          <div>
+            <img class="shot-frame" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs showing built-in offline Markdown user documentation" loading="lazy" />
           </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut engine &lt;subcommand&gt;</code></h3>
+            </div>
+            <p>Manage the built-in OpenAI-compatible local inference server and <code>~/.kraut/runtime/venv</code> for <code>hf:</code> models.</p>
+            <ul class="opt-list">
+              <li><code>status</code> — Show hardware diagnostics and whether the managed server is running.</li>
+              <li><code>diag</code> — Print Apple Silicon / CUDA / <code>llama-server</code> / <code>vllm</code> / MLX diagnostics.</li>
+              <li><code>install</code> — Install or update <code>~/.kraut/runtime/venv</code>.</li>
+              <li><code>start &lt;model&gt; [--auto-install]</code> — Start the server for an alias or HF repo (e.g. <code>gemma</code>, <code>qwen3-8b</code>).</li>
+              <li><code>stop</code> — Stop the managed local inference server.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut engine diag</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut engine start gemma --auto-install</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut doc &lt;input&gt;</code></h3>
+            </div>
+            <p>Native Office document reader and exporter powered by <code>azlin-office-core</code> — no Python or LibreOffice required.</p>
+            <ul class="opt-list">
+              <li>Pass a <code>.docx</code>, <code>.odt</code>, or <code>.xlsx</code> file to extract clean Markdown to stdout.</li>
+              <li><code>--to-docx &lt;out.docx&gt;</code> — Export an input Markdown file to a formatted Word <code>.docx</code>.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut doc Q4-report.xlsx</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut doc design.md --to-docx design.docx</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut docs [topic]</code></h3>
+            </div>
+            <p>Browse the built-in offline Markdown user guides directly in the terminal (omit <code>[topic]</code> to list all guides).</p>
+            <ul class="opt-list">
+              <li><code>[topic]</code> — Topic slug, 1-based guide number, or search term.</li>
+              <li><code>--raw</code> — Print raw Markdown without terminal ANSI styling.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut docs</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut docs sandbox --raw</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
+    <!-- 7. Usage, Updates & Signing -->
+    <section id="usage-updates-signing" class="cli-section">
+      <div class="container">
+        <div class="cli-intro-grid">
+          <div>
+            <h2>Usage, Updates &amp; Signing</h2>
+            <p class="cli-lead">
+              Track spend across providers in <code>~/.kraut/usage.jsonl</code>, simulate cheaper-model retro routing,
+              install or roll back signed binaries, and verify post-quantum release manifests with <code>azlin-crypto</code>.
+            </p>
+          </div>
+          <div class="shot-grid-2">
+            <img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage" loading="lazy" />
+            <img class="shot-frame" src="/screenshots/native-kraut-usage-retro.png" alt="Real macOS Terminal running kraut usage --retro" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut usage</code></h3>
+            </div>
+            <p>Show persisted local usage &amp; cost breakdowns by provider and model from <code>~/.kraut/usage.jsonl</code>.</p>
+            <ul class="opt-list">
+              <li><code>--retro</code> — Run deterministic retro cost analysis over local JSONL sessions.</li>
+              <li><code>--max-sessions &lt;N&gt;</code> — Max sessions to scan for <code>--retro</code> (default <code>40</code>).</li>
+              <li><code>--json</code> — Output structured JSON.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut usage</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut usage --retro --max-sessions 100</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut install [target]</code></h3>
+            </div>
+            <p>Install the native Kraut Code binary for a target channel (<code>stable</code>, <code>latest</code>, or a specific version).</p>
+            <ul class="opt-list">
+              <li><code>--force</code> — Reinstall even if that version is already present.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut install stable</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut install latest --force</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut update</code></h3>
+              <span class="cmd-alias">alias: upgrade</span>
+            </div>
+            <p>Check for signed releases, install updates, roll back to <code>&lt;exe&gt;.prev</code>, or verify PQC release manifests.</p>
+            <ul class="opt-list">
+              <li><code>--check</code>, <code>--rollback</code>, <code>--version &lt;tag&gt;</code>, <code>--no-gui</code>, <code>--allow-unsigned</code>.</li>
+              <li><code>--verify-manifest &lt;MANIFEST&gt; &lt;ARTIFACT&gt; &lt;ROOT_PUB&gt;</code> with <code>--app</code> &amp; <code>--platform</code>.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut update --check</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut update --rollback</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut sign &lt;subcommand&gt;</code></h3>
+            </div>
+            <p>Post-quantum release signing and verification via Azul <code>azlin-crypto</code> (Suite 4 root in OS Keychain + Suite 3 signing key).</p>
+            <ul class="opt-list">
+              <li><code>setup [--keys &lt;dir&gt;] [--generation 1] [--expires-days 365] [--force]</code> — One-shot PQC key setup.</li>
+              <li><code>statement --generation &lt;N&gt;</code> — Sign a Suite 3 key appointment statement.</li>
+              <li><code>release --artifact &lt;path&gt; --version &lt;v&gt; --url &lt;u&gt; --platform &lt;p&gt;</code> — Sign a release archive.</li>
+              <li><code>verify --manifest &lt;m&gt; --artifact &lt;a&gt; --root-pub &lt;hex-or-file&gt;</code> — Verify manifest &amp; artifact.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut sign setup --generation 1 --expires-days 365</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut sign verify --manifest kraut.pqc-manifest.json --artifact kraut.tar.gz --root-pub root.pub.hex</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Search, MCP, Plugins & Remote -->
+    <section id="search-mcp-plugins-remote" class="cli-section alt">
+      <div class="container">
+        <div class="cli-intro-grid">
+          <div>
+            <h2>Search, MCP, Plugins &amp; Remote</h2>
+            <p class="cli-lead">
+              Web search via Brave API, Brave <strong>x402</strong> USDC micropayments, local Chrome CDP (<code>127.0.0.1:9222</code>),
+              or DuckDuckGo fallback — alongside full MCP server management, plugin marketplaces/evals, and Remote Control / Cloud sessions.
+            </p>
+          </div>
+          <div>
+            <img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and x402 agentic payments configuration modal" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] — Remote, Cloud, Desktop &amp; IDE</code></h3>
+            </div>
+            <p>Attach to cloud or teleport sessions, expose Remote Control over P2P/relay, or connect to desktop, IDE, and Chrome.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>--cloud[=&lt;desc|id|url&gt;]</code></td><td>Create a new cloud session or attach to an existing one by ID or URL.</td></tr>
+                  <tr><td><code>--environment &lt;env_id&gt;</code></td><td>Target a specific self-hosted environment for a new cloud session.</td></tr>
+                  <tr><td><code>--teleport[=&lt;session&gt;]</code></td><td>Resume a teleport session by ID or link.</td></tr>
+                  <tr><td><code>--remote-control[=&lt;name&gt;]</code></td><td>Start an interactive session with Remote Control enabled (optionally named).</td></tr>
+                  <tr><td><code>--remote-control-session-name-prefix &lt;p&gt;</code></td><td>Prefix for auto-generated Remote Control session names.</td></tr>
+                  <tr><td><code>--desktop</code></td><td>Open the session in the desktop app instead of the terminal.</td></tr>
+                  <tr><td><code>--ide</code></td><td>Automatically connect to a running IDE on startup if one is available.</td></tr>
+                  <tr><td><code>--chrome</code> / <code>--no-chrome</code></td><td>Enable or disable Claude in Chrome integration.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut --remote-control="pair-session"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --ide --chrome</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut mcp &lt;subcommand&gt;</code></h3>
+            </div>
+            <p>Configure stdio, SSE, HTTP, or WebSocket MCP servers across <code>local</code>, <code>user</code>, and <code>project</code> scopes, manage OAuth, or serve Kraut as an MCP server.</p>
+            <ul class="opt-list">
+              <li><code>add &lt;name&gt; &lt;cmd-or-url&gt; [args...]</code> — Options: <code>-s/--scope</code>, <code>-t/--transport</code> (<code>stdio</code>, <code>sse</code>, <code>http</code>), <code>-e/--env</code>, <code>-H/--header</code>, <code>--client-id</code>, <code>--client-secret</code>, <code>--callback-port</code>, <code>--web</code>.</li>
+              <li><code>add-json &lt;name&gt; &lt;json|-&gt;</code> — Add a server definition from inline JSON or stdin.</li>
+              <li><code>add-from-claude-desktop [-s &lt;scope&gt;]</code> — Import servers from Claude Desktop (macOS &amp; WSL).</li>
+              <li><code>list</code> · <code>get &lt;name&gt;</code> · <code>remove &lt;name&gt; [-s &lt;scope&gt;]</code> · <code>reset-project-choices</code>.</li>
+              <li><code>login &lt;name&gt; [--no-browser]</code> · <code>logout &lt;name&gt;</code> — Manage MCP OAuth credentials.</li>
+              <li><code>serve [-d|--debug] [--verbose]</code> — Start Kraut Code as an MCP server.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut mcp add -s project github npx -y @modelcontextprotocol/server-github</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut mcp list</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut mcp serve</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut plugin &lt;subcommand&gt;</code></h3>
+              <span class="cmd-alias">alias: plugins</span>
+            </div>
+            <p>Scaffold, install, configure, validate, test, evaluate, and publish plugins and marketplaces (or load ad-hoc via <code>--plugin-dir</code> / <code>--plugin-url</code>).</p>
+            <ul class="opt-list">
+              <li>Lifecycle: <code>install</code> (alias <code>i</code>, <code>--marketplace</code>, <code>--config k=v</code>, <code>-s/--scope</code>, <code>--accept-command</code>, <code>-y</code>), <code>uninstall</code> (alias <code>remove</code>, <code>--keep-data</code>, <code>--prune</code>), <code>update</code>, <code>enable</code>, <code>disable [--all]</code>, <code>list [--available --data-size --json]</code>, <code>prune</code> (alias <code>autoremove</code>).</li>
+              <li>Authoring &amp; QA: <code>init</code> (alias <code>new</code>, <code>--with skills agents hooks mcp lsp output-style channel</code>), <code>details &lt;name&gt;</code>, <code>configure &lt;plugin&gt; [--values-stdin]</code>, <code>restore-set-aside [--discard]</code>, <code>validate &lt;path&gt; [--profile &lt;p&gt; --strict]</code>, <code>test [dir]</code>, <code>tag [path] [--push]</code>.</li>
+              <li>Evaluation: <code>eval [target]</code> (<code>--ablation</code>, <code>--case</code>, <code>-j/--concurrency</code>, <code>--judge-model</code>, <code>--max-cost-usd</code>, <code>--mocks</code>, <code>--report</code>, <code>--threshold</code>) and <code>eval init [name] [--bare]</code>.</li>
+              <li>Marketplaces: <code>marketplace add &lt;src&gt; [--sparse ...] [--claudeai]</code>, <code>list</code>, <code>remove</code> (alias <code>rm</code>), <code>update [name]</code>.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut plugin init my-plugin --with skills hooks mcp</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut plugin validate . --strict</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut plugin marketplace list</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. Config, Auth & Diagnostics -->
+    <section id="config-auth-diagnostics" class="cli-section">
+      <div class="container">
+        <h2>Config, Auth &amp; Diagnostics</h2>
+        <p class="cli-lead">
+          Store API keys in the OS keyring, mint Venice Web3 keys, cap x402 search spend,
+          import settings from Codex/Gemini/Cursor/OpenCode, inspect merged config, and diagnose installations.
+        </p>
+
+        <div class="cmd-grid">
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut [OPTIONS] — Config, Extensions &amp; Debug</code></h3>
+            </div>
+            <p>Control settings precedence, extra directories, ad-hoc MCP/plugin loading, minimal troubleshooting modes, and verbose logging.</p>
+            <div class="opt-table-wrap">
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Flag</th><th>Description</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>--settings &lt;file-or-json&gt;</code></td><td>Load additional settings from a file path or inline JSON string.</td></tr>
+                  <tr><td><code>--setting-sources &lt;sources&gt;</code></td><td>Comma-separated setting scopes to load: <code>user</code>, <code>project</code>, <code>local</code>.</td></tr>
+                  <tr><td><code>--add-dir &lt;directory&gt;</code></td><td>Grant Kraut access to additional directories (repeatable).</td></tr>
+                  <tr><td><code>--mcp-config &lt;config&gt;</code></td><td>Load MCP servers from JSON files or strings (repeatable).</td></tr>
+                  <tr><td><code>--strict-mcp-config</code></td><td>Ignore project/user MCP files; only use built-in servers and <code>--mcp-config</code>.</td></tr>
+                  <tr><td><code>--plugin-dir &lt;path&gt;</code> / <code>--plugin-url &lt;url&gt;</code></td><td>Load a local directory/<code>.zip</code> or remote <code>.zip</code> plugin for this session only (repeatable).</td></tr>
+                  <tr><td><code>--file &lt;file_id:relative_path&gt;</code></td><td>Download files at startup into relative workspace paths (repeatable).</td></tr>
+                  <tr><td><code>--disable-slash-commands</code></td><td>Disable all skills and slash commands.</td></tr>
+                  <tr><td><code>--bare</code></td><td>Minimal mode: skip hooks, LSP, plugin sync, auto-memory, and <code>CLAUDE.md</code>/<code>KRAUT.md</code> discovery.</td></tr>
+                  <tr><td><code>--safe-mode</code></td><td>Start with all customizations disabled for troubleshooting.</td></tr>
+                  <tr><td><code>-d, --debug[=&lt;filter&gt;]</code></td><td>Enable debug logging with optional category filter (e.g. <code>--debug=hooks,mcp</code>).</td></tr>
+                  <tr><td><code>--debug-file &lt;path&gt;</code></td><td>Write debug logs to a file (implicitly enables debug mode).</td></tr>
+                  <tr><td><code>--verbose</code></td><td>Override the verbose logging setting.</td></tr>
+                  <tr><td><code>-v, --version</code> · <code>-h, --help</code></td><td>Print version number or CLI help summary.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut --bare --add-dir ../shared-types</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut --debug=hooks,mcp --debug-file /tmp/kraut.log</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card wide">
+            <div class="cmd-card-head">
+              <h3><code>kraut auth &lt;subcommand&gt;</code></h3>
+            </div>
+            <p>Manage OS keyring credentials, scan and import loose plaintext keys, mint Venice Web3 API keys, and set x402 USDC spend limits.</p>
+            <ul class="opt-list">
+              <li><code>login [--provider &lt;p&gt;] [--key &lt;k&gt;] [--label &lt;l&gt;] [--claudeai|--console|--sso] [--email &lt;e&gt;]</code> — Store a key (auto-detects provider from prefix) or sign in.</li>
+              <li><code>logout [--provider &lt;p&gt;]</code> — Remove stored key for a provider (default <code>anthropic</code>).</li>
+              <li><code>scan [--json]</code> — Audit keyring entries, detect loose plaintext keys, and flag stale or mismatched keys.</li>
+              <li><code>import [--source env:VAR|file:PATH] [--provider &lt;p&gt;] [--remove-file]</code> — Move plaintext keys into the OS keyring.</li>
+              <li><code>prune [--dry-run]</code> — Remove stale or invalid keys from the OS keyring.</li>
+              <li><code>status [--json|--text]</code> — Show current authentication state.</li>
+              <li><code>web3-login --address 0x... [--provider venice] [--signature ... --token ...] [--description "..."]</code> — Mint a Venice AI key with an EVM wallet (VVV/DIEM on Base).</li>
+              <li><code>x402-budget [--monthly-usd 5] [--max-query-usd 0.05]</code> — View or cap 6-decimal <code>Micros</code> USDC search spend.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut auth scan</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut auth login --provider venice --key "$VENICE_API_KEY"</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut auth x402-budget --monthly-usd 5 --max-query-usd 0.05</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut setup-token</code></h3>
+            </div>
+            <p>Set up a long-lived authentication token for headless CI runners or unattended environments.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut setup-token</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut config</code></h3>
+            </div>
+            <p>Print the merged settings JSON resolved across <code>~/.claude</code>, <code>.claude</code>, <code>~/.kraut</code>, and <code>.kraut</code>.</p>
+            <ul class="opt-list">
+              <li><code>--path</code> — Print only the loaded settings file paths in precedence order.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut config</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut config --path</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut import [source]</code></h3>
+            </div>
+            <p>Import configuration, MCP definitions, and settings from <code>codex</code>, <code>gemini</code>, <code>cursor</code>, or <code>opencode</code>.</p>
+            <ul class="opt-list">
+              <li><code>--dry-run</code> — Preview imported entries without writing files.</li>
+              <li><code>--yes[=&lt;digest&gt;]</code> — Skip interactive confirmation.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut import opencode --dry-run</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut import cursor --yes</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut doctor</code></h3>
+            </div>
+            <p>Check the health of your Kraut Code / Claude Code installation, sandbox backend, keyring access, and config paths.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut doctor</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut gateway</code></h3>
+            </div>
+            <p>Run the enterprise auth and telemetry gateway from a YAML configuration file.</p>
+            <ul class="opt-list">
+              <li><code>--config &lt;path&gt;</code> — Path to gateway YAML config.</li>
+              <li><code>--check config</code> — Validate config and exit without starting the server.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut gateway --config gateway.yml --check config</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. Built-in Tools & Publishing -->
+    <section id="builtin-tools-publishing" class="cli-section alt">
+      <div class="container">
+        <h2>Built-in Tools &amp; Publishing</h2>
+        <p class="cli-lead">
+          Deploy static sites and folders to <code>azproxy</code> networks, run cloud-hosted multi-agent PR reviews,
+          replay deterministic UI test scripts into TXT/SVG screenshots, and use cache-safe TUI slash commands like <code>/btw</code> and <code>/ship</code>.
+        </p>
+
+        <div class="cmd-grid">
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut ship [folder]</code></h3>
+            </div>
+            <p>Package and deploy a folder or site (default <code>.</code>) to an <code>azproxy</code> network (delegates to <code>azproxy deploy</code>; also available via <code>/ship</code>).</p>
+            <ul class="opt-list">
+              <li><code>--site &lt;host&gt;</code> — Target site hostname (e.g. <code>app.example.org</code>).</li>
+              <li><code>--network &lt;name&gt;</code> (or <code>KRAUT_AZPROXY_NETWORK</code>) / <code>--proxy &lt;server&gt;</code>.</li>
+              <li><code>--percent &lt;0..=100&gt;</code>, <code>--acme</code>, <code>--dry-run</code> — Canary rollout, Let's Encrypt TLS, and preview mode.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut ship site/ --site krautcode.app --network prod --acme</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut ship dist/ --site staging.example.org --percent 0 --dry-run</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut ultrareview [target]</code></h3>
+            </div>
+            <p>Run a cloud-hosted multi-agent code review of the current branch or a target PR number / base branch.</p>
+            <ul class="opt-list">
+              <li><code>--no-post</code> (default) / <code>--post</code> — Control whether findings are posted to the PR.</li>
+              <li><code>--json</code>, <code>--timeout &lt;mins&gt;</code>, <code>--trust-workspace</code> — Raw JSON output, wait cap, and one-off folder trust.</li>
+            </ul>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut ultrareview main</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+              <div class="cmd-copy">
+                <code>kraut ultrareview 142 --post --timeout 10</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="cmd-card">
+            <div class="cmd-card-head">
+              <h3><code>kraut ui-render --script &lt;path&gt;</code></h3>
+            </div>
+            <p>Replay a JSON UI script (<code>{"op":"mount",...}</code>) to render deterministic TXT and SVG screenshots for docs and regression tests.</p>
+            <div class="cmd-stack">
+              <div class="cmd-copy">
+                <code>kraut ui-render --script scripts/captures/kev-optin.json</code>
+                <button class="copy-btn" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 32 Built-In Providers -->
     <section id="providers" class="table-section">
       <div class="container">
         <h2>32 Built-In Providers</h2>
@@ -181,15 +1240,15 @@ kraut auth scan</pre>
         <h2>FAQ</h2>
         <div class="faq-list">
           <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Does dragging and dropping files work in the terminal?</button></h3>
+            <h3><button class="faq-question" type="button" onclick="this.parentElement.parentElement.classList.toggle('active')">Does dragging and dropping files work in the terminal?</button></h3>
             <div class="faq-answer">Yes. Terminal bracketed paste normalizes <code>file://</code> URIs, quoted paths, and backslash-escaped spaces into clean <code>@/path/to/file </code> references in your prompt.</div>
           </div>
           <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">How are screenshots and docs generated?</button></h3>
+            <h3><button class="faq-question" type="button" onclick="this.parentElement.parentElement.classList.toggle('active')">How are screenshots and docs generated?</button></h3>
             <div class="faq-answer">Mirrored from <code>azul-doc</code>: <code>scripts/build-docs.py --strict</code> builds every doc page with a grouped sidebar, TOC scroll-spy, copy buttons, framed figures, and orphan/missing image checks.</div>
           </div>
           <div class="faq-item active">
-            <h3><button class="faq-question" onclick="this.parentElement.parentElement.classList.toggle('active')">Does it keep my Claude Code settings and sessions?</button></h3>
+            <h3><button class="faq-question" type="button" onclick="this.parentElement.parentElement.classList.toggle('active')">Does it keep my Claude Code settings and sessions?</button></h3>
             <div class="faq-answer">Yes. <code>~/.claude/settings.json</code>, <code>.mcp.json</code>, <code>~/.omp/agent/mcp.json</code>, hooks, and JSONL sessions load directly. Titles from <code>/rename</code> live in sidecar <code>.meta.json</code> files.</div>
           </div>
         </div>
@@ -204,7 +1263,8 @@ kraut auth scan</pre>
         <a href="/">Overview</a> ·
         <a href="/docs/">Docs</a> ·
         <a href="/releases.html">Releases</a> ·
-        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a> ·
+        <a href="/fonts/CalmetUI-SourceSerif4-OFL.txt">Font License</a>
       </span>
     </div>
   </footer>

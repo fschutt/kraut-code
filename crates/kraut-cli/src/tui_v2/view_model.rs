@@ -1,7 +1,9 @@
 #![allow(dead_code)]
 
 use crate::tui_v2::theme::{Theme, ThemeId};
+use kraut_core::{AccessNeed, NetworkAccess, SandboxPolicy};
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 /// Self-contained effort level view enum (zero coupling to unmerged crates).
@@ -547,7 +549,396 @@ impl HelpTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScreenPhase {
     TrustDialog,
+    SandboxConfig {
+        policy: SandboxPolicy,
+        selected: usize,
+        editing: Option<(usize, String)>,
+    },
     Main,
+}
+
+/// Tabs inside the live `/sandbox` modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxModalTab {
+    Policy,
+    Needs,
+    Overlay,
+}
+
+impl SandboxModalTab {
+    pub const ALL: &'static [SandboxModalTab] = &[
+        SandboxModalTab::Policy,
+        SandboxModalTab::Needs,
+        SandboxModalTab::Overlay,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Policy => "Policy",
+            Self::Needs => "Detected Needs",
+            Self::Overlay => "Overlay",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Policy => Self::Needs,
+            Self::Needs => Self::Overlay,
+            Self::Overlay => Self::Policy,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Policy => Self::Overlay,
+            Self::Needs => Self::Policy,
+            Self::Overlay => Self::Needs,
+        }
+    }
+}
+
+pub(crate) const SANDBOX_FIELD_COUNT: usize = 10;
+pub(crate) const SANDBOX_CONFIG_ROW_COUNT: usize = 11;
+
+pub(crate) fn format_network_access(access: &NetworkAccess) -> String {
+    match access {
+        NetworkAccess::Off => "Off".to_string(),
+        NetworkAccess::AnyPublic => "AnyPublic".to_string(),
+        NetworkAccess::Allowlist(list) if list.is_empty() => "Off".to_string(),
+        NetworkAccess::Allowlist(list) => format!("Allowlist({})", list.join(", ")),
+    }
+}
+
+pub(crate) fn sandbox_field_rows(policy: &SandboxPolicy) -> Vec<(&'static str, String, bool)> {
+    let ports = if policy.open_ports.is_empty() {
+        "none".to_string()
+    } else {
+        policy
+            .open_ports
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let read_paths = if policy.read_paths.is_empty() {
+        "cwd only".to_string()
+    } else {
+        policy
+            .read_paths
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let write_paths = if policy.write_paths.is_empty() {
+        "overlay only".to_string()
+    } else {
+        policy
+            .write_paths
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let env_vars = if policy.allowed_env.is_empty() {
+        "none".to_string()
+    } else {
+        policy.allowed_env.join(", ")
+    };
+    let cpu = policy
+        .cpu_limit_pct
+        .map_or_else(|| "unlimited".to_string(), |v| format!("{v}%"));
+    let mem = policy
+        .memory_limit_mb
+        .map_or_else(|| "unlimited".to_string(), |v| format!("{v} MB"));
+    let timeout = policy
+        .timeout_secs
+        .map_or_else(|| "unlimited".to_string(), |v| format!("{v}s"));
+    let azci_net = policy
+        .azci_network
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("auto")
+        .to_string();
+
+    vec![
+        (
+            "Overlay CWD writes",
+            if policy.overlay_cwd { "on" } else { "off" }.to_string(),
+            true,
+        ),
+        (
+            "Network Read",
+            format_network_access(&policy.network_read),
+            true,
+        ),
+        (
+            "Network Write",
+            format_network_access(&policy.network_write),
+            true,
+        ),
+        ("Open Ports", ports, false),
+        ("Extra Read Paths", read_paths, false),
+        ("Extra Write Paths", write_paths, false),
+        ("Allowed Env Vars", env_vars, false),
+        (
+            "CPU / Memory / Timeout",
+            format!("{cpu} · {mem} · {timeout}"),
+            false,
+        ),
+        (
+            "Prefer WASIX runtime",
+            if policy.prefer_wasix { "on" } else { "off" }.to_string(),
+            true,
+        ),
+        ("Default azci network", azci_net, false),
+    ]
+}
+
+pub(crate) fn sandbox_field_edit_seed(policy: &SandboxPolicy, row: usize) -> Option<String> {
+    let net_seed = |access: &NetworkAccess| match access {
+        NetworkAccess::Off => String::new(),
+        NetworkAccess::AnyPublic => "anyPublic".to_string(),
+        NetworkAccess::Allowlist(list) => list.join(", "),
+    };
+    match row {
+        1 => Some(net_seed(&policy.network_read)),
+        2 => Some(net_seed(&policy.network_write)),
+        3 => Some(
+            policy
+                .open_ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        4 => Some(
+            policy
+                .read_paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        5 => Some(
+            policy
+                .write_paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        6 => Some(policy.allowed_env.join(", ")),
+        7 => Some(format!(
+            "{}, {}, {}",
+            policy
+                .cpu_limit_pct
+                .map_or_else(|| "none".to_string(), |v| v.to_string()),
+            policy
+                .memory_limit_mb
+                .map_or_else(|| "none".to_string(), |v| v.to_string()),
+            policy
+                .timeout_secs
+                .map_or_else(|| "none".to_string(), |v| v.to_string()),
+        )),
+        9 => Some(policy.azci_network.clone().unwrap_or_default()),
+        _ => None,
+    }
+}
+
+pub(crate) fn toggle_sandbox_field(policy: &mut SandboxPolicy, row: usize) -> bool {
+    let cycle_net = |access: &mut NetworkAccess| {
+        *access = match access {
+            NetworkAccess::Off => NetworkAccess::AnyPublic,
+            NetworkAccess::AnyPublic => NetworkAccess::Off,
+            NetworkAccess::Allowlist(_) => NetworkAccess::AnyPublic,
+        };
+    };
+    match row {
+        0 => {
+            policy.overlay_cwd = !policy.overlay_cwd;
+            true
+        }
+        1 => {
+            cycle_net(&mut policy.network_read);
+            true
+        }
+        2 => {
+            cycle_net(&mut policy.network_write);
+            true
+        }
+        8 => {
+            policy.prefer_wasix = !policy.prefer_wasix;
+            true
+        }
+        _ => false,
+    }
+}
+
+fn parse_network_access_input(raw: &str) -> NetworkAccess {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("off")
+        || trimmed.eq_ignore_ascii_case("none")
+    {
+        return NetworkAccess::Off;
+    }
+    if trimmed.eq_ignore_ascii_case("any")
+        || trimmed.eq_ignore_ascii_case("anypublic")
+        || trimmed.eq_ignore_ascii_case("any-public")
+        || trimmed == "*"
+    {
+        return NetworkAccess::AnyPublic;
+    }
+    let mut hosts = Vec::new();
+    for part in trimmed.split(',') {
+        let host = part.trim().to_ascii_lowercase();
+        if !host.is_empty() && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    if hosts.is_empty() {
+        NetworkAccess::Off
+    } else {
+        NetworkAccess::Allowlist(hosts)
+    }
+}
+
+fn parse_optional_u64(raw: &str) -> Result<Option<u64>, ()> {
+    let t = raw.trim();
+    if t.is_empty()
+        || t.eq_ignore_ascii_case("none")
+        || t.eq_ignore_ascii_case("unlimited")
+        || t == "-"
+    {
+        return Ok(None);
+    }
+    let stripped = t
+        .trim_end_matches("MB")
+        .trim_end_matches("mb")
+        .trim_end_matches('s')
+        .trim_end_matches('%')
+        .trim();
+    stripped.parse::<u64>().map(Some).map_err(|_| ())
+}
+
+pub(crate) fn apply_sandbox_edit(
+    policy: &mut SandboxPolicy,
+    row: usize,
+    raw: &str,
+) -> Option<String> {
+    match row {
+        1 => {
+            policy.network_read = parse_network_access_input(raw);
+            None
+        }
+        2 => {
+            policy.network_write = parse_network_access_input(raw);
+            None
+        }
+        3 => {
+            let mut ports = Vec::new();
+            let mut skipped = Vec::new();
+            for part in raw.split(',') {
+                let t = part.trim();
+                if t.is_empty() || t.eq_ignore_ascii_case("none") {
+                    continue;
+                }
+                match t.parse::<u16>() {
+                    Ok(port) if port > 0 => {
+                        if !ports.contains(&port) {
+                            ports.push(port);
+                        }
+                    }
+                    _ => skipped.push(t.to_string()),
+                }
+            }
+            ports.sort_unstable();
+            policy.open_ports = ports;
+            (!skipped.is_empty())
+                .then(|| format!("Skipped invalid port(s): {}", skipped.join(", ")))
+        }
+        4 => {
+            let mut paths = Vec::new();
+            for part in raw.split(',') {
+                let t = part.trim();
+                if !t.is_empty() && !t.eq_ignore_ascii_case("cwd only") {
+                    let p = PathBuf::from(t);
+                    if !paths.contains(&p) {
+                        paths.push(p);
+                    }
+                }
+            }
+            policy.read_paths = paths;
+            None
+        }
+        5 => {
+            let mut paths = Vec::new();
+            for part in raw.split(',') {
+                let t = part.trim();
+                if !t.is_empty() && !t.eq_ignore_ascii_case("overlay only") {
+                    let p = PathBuf::from(t);
+                    if !paths.contains(&p) {
+                        paths.push(p);
+                    }
+                }
+            }
+            policy.write_paths = paths;
+            None
+        }
+        6 => {
+            let mut vars = Vec::new();
+            for part in raw.split(',') {
+                let t = part.trim().trim_start_matches('$');
+                if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
+                    let s = t.to_string();
+                    if !vars.contains(&s) {
+                        vars.push(s);
+                    }
+                }
+            }
+            policy.allowed_env = vars;
+            None
+        }
+        7 => {
+            let parts: Vec<&str> = raw.split(',').collect();
+            let mut skipped = Vec::new();
+            if let Some(cpu_raw) = parts.first() {
+                match parse_optional_u64(cpu_raw) {
+                    Ok(Some(v)) => match u32::try_from(v) {
+                        Ok(pct) => policy.cpu_limit_pct = Some(pct),
+                        Err(_) => skipped.push(cpu_raw.trim().to_string()),
+                    },
+                    Ok(None) => policy.cpu_limit_pct = None,
+                    Err(()) => skipped.push(cpu_raw.trim().to_string()),
+                }
+            }
+            if let Some(mem_raw) = parts.get(1) {
+                match parse_optional_u64(mem_raw) {
+                    Ok(v) => policy.memory_limit_mb = v,
+                    Err(()) => skipped.push(mem_raw.trim().to_string()),
+                }
+            }
+            if let Some(timeout_raw) = parts.get(2) {
+                match parse_optional_u64(timeout_raw) {
+                    Ok(v) => policy.timeout_secs = v,
+                    Err(()) => skipped.push(timeout_raw.trim().to_string()),
+                }
+            }
+            (!skipped.is_empty())
+                .then(|| format!("Skipped invalid limit(s): {}", skipped.join(", ")))
+        }
+        9 => {
+            let t = raw.trim();
+            if t.is_empty() || t.eq_ignore_ascii_case("auto") || t.eq_ignore_ascii_case("none") {
+                policy.azci_network = None;
+            } else {
+                policy.azci_network = Some(t.to_string());
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 /// State for the initial folder trust dialog.
@@ -759,6 +1150,19 @@ pub enum ActiveModal {
         streaming: bool,
         submitted: bool,
     },
+    SandboxModal {
+        tab: SandboxModalTab,
+        selected: usize,
+        policy: SandboxPolicy,
+        editing: Option<(usize, String)>,
+        needs: Vec<AccessNeed>,
+        overlay_files: Vec<String>,
+    },
+    RunNetworkModal {
+        target: String,
+        options: Vec<String>,
+        selected: usize,
+    },
 }
 
 /// Commands emitted by the TUI to the host application.
@@ -797,6 +1201,20 @@ pub enum TuiCommand {
         remember: bool,
     },
     ConfigChanged(UiConfig),
+    ConfirmSandboxPolicy(SandboxPolicy),
+    UpdateSandboxPolicy {
+        policy: SandboxPolicy,
+        persist: bool,
+    },
+    ResolveAccessNeed {
+        id: u64,
+        allow: bool,
+        persist: bool,
+    },
+    ConfirmRunNetwork {
+        target: String,
+        network: String,
+    },
     Quit,
 }
 
@@ -857,6 +1275,16 @@ pub enum TuiEvent {
         message: String,
     },
     SetSessionId(String),
+    OpenSandboxModal {
+        policy: SandboxPolicy,
+        needs: Vec<AccessNeed>,
+        overlay_files: Vec<String>,
+    },
+    OpenRunNetworkModal {
+        target: String,
+        options: Vec<String>,
+    },
+    SetPendingAccessNeeds(usize),
     ClearTranscript,
     Quit,
 }
@@ -935,6 +1363,7 @@ pub struct TuiState {
     pub active_modal: Option<ActiveModal>,
     pub busy: bool,
     pub status_message: Option<String>,
+    pub pending_access_needs: usize,
     pub tick: usize,
     pub quit_exit: Option<TuiExit>,
     pub should_quit: bool,
@@ -1006,6 +1435,7 @@ impl TuiState {
             active_modal: None,
             busy: false,
             status_message: None,
+            pending_access_needs: 0,
             tick: 0,
             quit_exit: None,
             should_quit: false,
@@ -1312,6 +1742,31 @@ impl TuiState {
             }
             TuiEvent::SetSessionId(id) => {
                 self.session_id = id;
+            }
+            TuiEvent::OpenSandboxModal {
+                policy,
+                needs,
+                overlay_files,
+            } => {
+                self.pending_access_needs = needs.iter().filter(|n| n.allowed.is_none()).count();
+                self.active_modal = Some(ActiveModal::SandboxModal {
+                    tab: SandboxModalTab::Policy,
+                    selected: 0,
+                    policy,
+                    editing: None,
+                    needs,
+                    overlay_files,
+                });
+            }
+            TuiEvent::OpenRunNetworkModal { target, options } => {
+                self.active_modal = Some(ActiveModal::RunNetworkModal {
+                    target,
+                    options,
+                    selected: 0,
+                });
+            }
+            TuiEvent::SetPendingAccessNeeds(count) => {
+                self.pending_access_needs = count;
             }
             TuiEvent::ClearTranscript => {
                 self.entries.clear();
