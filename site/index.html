@@ -163,71 +163,170 @@
 
     <section class="features-section">
       <div class="container">
-        <h2>We don't let your agent escape.</h2>
-        <div class="features-grid">
-          <article class="feature-card">
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>/sandbox permissions &amp; overlay view</span>
+        <div class="section-header-center">
+          <h2>We don't let your agent escape.</h2>
+        </div>
+        <div class="alt-rows">
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Automatic WASM sandbox</h3>
+              <p>Agentic tools run inside a virtual sandbox with strict controls on environment variables, open ports and CPU / memory limits.</p>
+              <a class="alt-row-link" href="/docs/sandboxing">Sandboxing docs →</a>
             </div>
-            <h3>Automatic WASM sandbox</h3>
-            <p>Agentic tools run inside a virtual sandbox with strict controls on environment variables, open ports and CPU / memory limits</p>
-          </article>
-          <article class="feature-card">
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>Provider picker &amp; decision-model routing</span>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>/sandbox permissions &amp; overlay view</span>
+              </div>
             </div>
-            <h3>Bring your own key - or directly download a model</h3>
-            <p>Kraut gives you the familiarity of Claude Code, with none of the vendor lock-in: Pick from 32 providers and fine-tune a decision model to automatically route requests based on estimated complexity.</p>
-          </article>
-          <article class="feature-card">
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>Crypto balance &amp; x402 payment dialog</span>
+          </div>
+
+          <div class="alt-row reverse">
+            <div class="alt-row-text">
+              <h3>Bring your own key - or directly download a model</h3>
+              <p>Kraut gives you the familiarity of Claude Code, with none of the vendor lock-in: Pick from 32 providers and fine-tune a decision model to automatically route requests based on estimated complexity.</p>
+              <a class="alt-row-link" href="/docs/providers">Providers &amp; routing docs →</a>
             </div>
-            <h3>Stay private with crypto payments</h3>
-            <p>Top up your credit balance across country borders without having to reveal your identity or an account: Kraut includes safe credit card handling that only runs locally on your computer</p>
-          </article>
-          <article class="feature-card">
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>Native Azul GUI workspace</span>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>Provider picker &amp; decision-model routing</span>
+              </div>
             </div>
-            <h3>TUI or GUI? One program includes both.</h3>
-            <p>Built on the Azlin UI toolkit, the GUI gives you a fast native desktop app, with remote-control included via p2p networking, in just 20 MB of code</p>
-          </article>
+          </div>
+
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Stay private with crypto payments</h3>
+              <p>Top up your credit balance across country borders without having to reveal your identity or an account: Kraut includes safe credit card handling that only runs locally on your computer.</p>
+              <a class="alt-row-link" href="/docs/costs">Costs &amp; payments docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>Crypto balance &amp; x402 payment dialog</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alt-row reverse">
+            <div class="alt-row-text">
+              <h3>TUI or GUI? One program includes both.</h3>
+              <p>Built on the Azlin UI toolkit, the GUI gives you a fast native desktop app, with remote-control included via p2p networking, in just 20 MB of code.</p>
+              <a class="alt-row-link" href="/docs/remote-control">GUI &amp; remote control docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>Native Azul GUI workspace</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <section class="feature-section alt">
       <div class="container">
-        <div class="ui-example-grid">
-          <div class="feature-intro">
-            <h2>Embrace Claude, extend Claude, extinguish Claude.</h2>
-            <ul class="extend-list">
-              <li><strong>Full Claude CLI compatibility</strong> — including publishing artifacts, docs, and <code>/ship</code>.</li>
-              <li>Local WASIX sandbox &amp; CI dispatch — use <code>/run &lt;cmd&gt;</code> to quickly spin up an overlay filesystem, offload <code>/ci</code> to your own CI network (replacing GitHub Actions), and configure your agent permissions with <code>/sandbox</code> (<code>ctrl+p</code>).</li>
-              <li>Pi and OMP plugin registry supported — bring in your MCP tools from Pi or other coding harnesses (automatically detected).</li>
-              <li>Session archive and cost control — back up old chat sessions instead of deleting them, then fine-tune a decision model later to your specific workflow to save token costs. Use <code>/overview</code> to inspect sessions, spend, and archive health.</li>
-              <li>Branch freely and freeze subagents — use <code>/btw</code> with full quick-branching instead of just chat history and run <code>/freeze</code> to pause-and-suspend subagents immediately, then resume them with <code>/resume</code>.</li>
-              <li>Integrated Brave search — or bring your own RAG store — Kraut can use a local Chrome session, Brave search with x402 USDC micropayments pay-per-search, or custom RAG adapters attached to your agent sandbox.</li>
-              <li>Render docx, xlsx, html, and pdf directly — when working with local models, Kraut handles document I/O, renders HTML to PDF natively, and lets you <code>/import &lt;path&gt;</code> and <code>/export</code> files to and from the sandbox. Stop thinking in worktrees, start thinking in sandboxes.</li>
-            </ul>
+        <div class="section-header-center">
+          <h2>Embrace Claude, extend Claude, extinguish Claude.</h2>
+        </div>
+        <div class="alt-rows">
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Full Claude CLI compatibility</h3>
+              <p>Drop-in workflow for your existing flags, hooks, settings, and skills — including publishing artifacts, docs, and <code>/ship</code>.</p>
+              <a class="alt-row-link" href="/docs/cli-reference">CLI reference →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>CLI workflow &amp; /ship</span>
+              </div>
+            </div>
           </div>
-          <div class="placeholder-stack">
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>/run overlay sandbox &amp; /ci dispatch</span>
+
+          <div class="alt-row reverse">
+            <div class="alt-row-text">
+              <h3>Local WASIX sandbox &amp; CI dispatch</h3>
+              <p>Use <code>/run &lt;cmd&gt;</code> to quickly spin up an overlay filesystem, offload <code>/ci</code> to your own CI network (replacing GitHub Actions), and configure your agent permissions with <code>/sandbox</code> (<code>ctrl+p</code>).</p>
+              <a class="alt-row-link" href="/docs/sandboxing">Sandboxing &amp; /ci docs →</a>
             </div>
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>/btw branching &amp; /freeze subagent tree</span>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>/run overlay sandbox &amp; /ci dispatch</span>
+              </div>
             </div>
-            <div class="shot-placeholder" aria-label="Screenshot placeholder">
-              <strong>Screenshot placeholder</strong>
-              <span>docx / xlsx / html → pdf preview</span>
+          </div>
+
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Pi and OMP plugin registry supported</h3>
+              <p>Bring in your MCP tools from Pi or other coding harnesses — automatically detected without extra configuration.</p>
+              <a class="alt-row-link" href="/docs/plugins">Plugins &amp; MCP docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>Auto-detected Pi &amp; OMP plugins</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alt-row reverse">
+            <div class="alt-row-text">
+              <h3>Session archive and cost control</h3>
+              <p>Back up old chat sessions instead of deleting them, then fine-tune a decision model later to your specific workflow to save token costs. Use <code>/overview</code> to inspect sessions, spend, and archive health.</p>
+              <a class="alt-row-link" href="/docs/sessions-and-archive">Sessions &amp; archive docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>/archive &amp; /overview cost breakdown</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Branch freely and freeze subagents</h3>
+              <p>Use <code>/btw</code> with full quick-branching instead of just chat history and run <code>/freeze</code> to pause-and-suspend subagents immediately, then resume them with <code>/resume</code>.</p>
+              <a class="alt-row-link" href="/docs/interactive-mode">Interactive mode docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>/btw branching &amp; /freeze subagent tree</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alt-row reverse">
+            <div class="alt-row-text">
+              <h3>Integrated Brave search — or bring your own RAG store</h3>
+              <p>Kraut can use a local Chrome session, Brave search with x402 USDC micropayments pay-per-search, or custom RAG adapters attached to your agent sandbox.</p>
+              <a class="alt-row-link" href="/docs/sandboxing">Search &amp; RAG docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>Layered search &amp; RAG adapters</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="alt-row">
+            <div class="alt-row-text">
+              <h3>Render docx, xlsx, html, and pdf directly</h3>
+              <p>When working with local models, Kraut handles document I/O, renders HTML to PDF natively, and lets you <code>/import &lt;path&gt;</code> and <code>/export</code> files to and from the sandbox. Stop thinking in worktrees, start thinking in sandboxes.</p>
+              <a class="alt-row-link" href="/docs/commands">Commands &amp; document I/O docs →</a>
+            </div>
+            <div class="alt-row-media">
+              <div class="shot-placeholder" aria-label="Screenshot placeholder">
+                <strong>Screenshot placeholder</strong>
+                <span>docx / xlsx / html → pdf preview</span>
+              </div>
             </div>
           </div>
         </div>
