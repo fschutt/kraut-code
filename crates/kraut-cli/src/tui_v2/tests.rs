@@ -914,3 +914,199 @@ fn usage_modal_renders_provider_colors_bar_and_model_breakdown() {
     assert!(text.contains("75.0%"));
     assert!(text.contains("25.0%"));
 }
+
+#[test]
+fn markdown_hanging_indent_and_tight_list_spacing() {
+    let mut s = sample_state(false);
+    s.config.focus_mode = true;
+    s.entries.push(TranscriptEntry::Assistant(
+        "- **Core dependencies**: Tokio, Ratatui, Clap, Reqwest, and multiple Azul packages for desktop and cloud features\n\n- **Release profile**: thin LTO and stripping\n\n1. First item that wraps cleanly across narrow terminal width columns"
+            .into(),
+    ));
+    let screen = render_to_string(&mut s, 60, 20);
+    let lines: Vec<&str> = screen.lines().collect();
+
+    let bullet_idx = lines
+        .iter()
+        .position(|l| l.contains("• Core dependencies:"))
+        .expect("missing bullet line");
+    let cont_line = lines[bullet_idx + 1];
+    assert!(
+        cont_line.starts_with("    "),
+        "expected hanging indent of 4 spaces on bullet continuation, got: {cont_line:?}"
+    );
+
+    // Consecutive bullets separated by blank line in markdown should render tightly.
+    let second_bullet_idx = lines
+        .iter()
+        .position(|l| l.contains("• Release profile:"))
+        .expect("missing second bullet line");
+    assert!(
+        !lines[second_bullet_idx - 1].trim().is_empty(),
+        "expected tight spacing between consecutive bullets"
+    );
+
+    let num_idx = lines
+        .iter()
+        .position(|l| l.contains("1. First item"))
+        .expect("missing numbered list item");
+    assert!(
+        lines[num_idx + 1].starts_with("     "),
+        "expected hanging indent of 5 spaces on numbered list continuation, got: {:?}",
+        lines[num_idx + 1]
+    );
+}
+
+#[test]
+fn markdown_inline_italic_nested_bold_code_links_quote_and_table() {
+    let mut s = sample_state(false);
+    s.config.focus_mode = true;
+    s.entries.push(TranscriptEntry::Assistant(
+        "**Bold with `code`** and *italic* plus snake_case_name and [docs](https://krautcode.app)\n> quoted note\n| Key | Val |\n| --- | --- |\n| a | 1 |"
+            .into(),
+    ));
+    let backend = TestBackend::new(88, 18);
+    let mut term = Terminal::new(backend).unwrap();
+    term.draw(|f| render_app(f, &mut s)).unwrap();
+    let screen = buffer_to_string(&term);
+
+    assert!(screen.contains("Bold with code"));
+    assert!(screen.contains("italic"));
+    assert!(screen.contains("snake_case_name"));
+    assert!(screen.contains("docs"));
+    assert!(screen.contains("│ quoted note"));
+    assert!(screen.contains("├─────┼─────┤"));
+    assert!(!screen.contains("**Bold"));
+    assert!(!screen.contains("*italic*"));
+    assert!(!screen.contains("https://krautcode.app"));
+
+    // Confirm snake_case_name is NOT italicized while *italic* IS italicized.
+    let buf = term.backend().buffer();
+    let mut saw_italic = false;
+    let mut snake_italic = false;
+    for y in 0..buf.area.height {
+        let mut row = String::new();
+        for x in 0..buf.area.width {
+            if let Some(cell) = buf.cell((x, y)) {
+                row.push_str(cell.symbol());
+            }
+        }
+        if let Some(idx) = row.find("italic")
+            && let Some(cell) = buf.cell((idx as u16, y))
+            && cell.modifier.contains(ratatui::style::Modifier::ITALIC)
+        {
+            saw_italic = true;
+        }
+        if let Some(idx) = row.find("snake_case_name")
+            && let Some(cell) = buf.cell((idx as u16, y))
+            && cell.modifier.contains(ratatui::style::Modifier::ITALIC)
+        {
+            snake_italic = true;
+        }
+    }
+    assert!(saw_italic, "expected *italic* to carry ITALIC modifier");
+    assert!(!snake_italic, "snake_case_name must not be italicized");
+}
+
+#[test]
+fn ctrl_t_and_click_toggle_tool_expansion() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut s = sample_state(false);
+    s.config.focus_mode = true;
+    let ten_lines = (1..=10)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    s.entries.push(TranscriptEntry::Tool {
+        name: "Read".into(),
+        summary: "Cargo.toml".into(),
+        output: Some(ten_lines),
+        status: ToolRunStatus::Done,
+        diff: Vec::new(),
+    });
+
+    // Collapsed by default: shows 4 lines + hint.
+    let collapsed = render_to_string(&mut s, 80, 20);
+    assert!(collapsed.contains("line 4"));
+    assert!(!collapsed.contains("line 8"));
+    assert!(collapsed.contains("ctrl+t to expand"));
+    assert!(
+        !s.tool_hitboxes.is_empty(),
+        "expected tool hitbox to be recorded"
+    );
+
+    // Clicking the recorded tool header row expands that tool.
+    let (y_start, _, _) = s.tool_hitboxes[0];
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 4,
+            row: y_start,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    let click_expanded = render_to_string(&mut s, 80, 24);
+    assert!(click_expanded.contains("line 10"));
+    assert!(click_expanded.contains("ctrl+t to collapse"));
+
+    // Ctrl+T toggles global state and clears per-tool overrides.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+    );
+    assert!(s.tools_expanded);
+    assert!(s.expanded_tools.is_empty());
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+    );
+    assert!(!s.tools_expanded);
+    let recollapsed = render_to_string(&mut s, 80, 20);
+    assert!(!recollapsed.contains("line 10"));
+}
+
+#[test]
+fn prompt_box_stays_visible_on_short_terminal() {
+    let mut s = sample_state(false);
+    s.config.focus_mode = true;
+    s.set_input("a\nb\nc\nd\ne\nf\ng".into());
+    s.entries
+        .push(TranscriptEntry::Assistant("hello world".into()));
+
+    let screen = render_to_string(&mut s, 60, 8);
+    assert!(screen.contains('❯'), "prompt marker missing at 60x8");
+    assert!(
+        screen.contains("bypass permissions on"),
+        "footer mode line missing at 60x8"
+    );
+    assert!(
+        screen.contains("────────"),
+        "horizontal rules missing at 60x8"
+    );
+}
+
+#[test]
+fn exact_scroll_line_count_matches_wrapped_paragraphs() {
+    let mut s = sample_state(false);
+    s.config.focus_mode = true;
+    for i in 0..12 {
+        s.entries.push(TranscriptEntry::Assistant(format!(
+            "Paragraph {i}: supercalifragilisticexpialidocious word wrapping test with enough words to force multiple lines inside a narrow viewport."
+        )));
+    }
+    s.entries
+        .push(TranscriptEntry::Assistant("FINAL_SENTINEL_LINE".into()));
+
+    let screen = render_to_string(&mut s, 44, 16);
+    assert!(
+        screen.contains("FINAL_SENTINEL_LINE"),
+        "auto_scroll clipped the bottom sentinel line:\n{screen}"
+    );
+    assert_eq!(
+        s.scroll,
+        s.total_rendered_lines
+            .saturating_sub(s.last_viewport_height)
+    );
+}

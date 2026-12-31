@@ -1000,6 +1000,11 @@ fn render_config_modal(
             cfg.keybindings_preset.as_str().to_string(),
             "Navigation key preset",
         ),
+        (
+            "Mouse capture",
+            on_off(cfg.mouse_capture),
+            "Click tools to expand (off = drag-select)",
+        ),
     ];
 
     let w = inner.width as usize;
@@ -1190,6 +1195,7 @@ fn render_help_modal(
                 ("PgUp / PgDn", "Scroll transcript"),
                 ("End / Home", "Jump to bottom / top"),
                 ("Ctrl+O", "Toggle focus mode"),
+                ("Ctrl+T", "Expand / collapse tool outputs"),
                 ("Ctrl+L", "Clear transcript screen"),
                 ("Ctrl+W", "Delete previous word"),
                 ("Ctrl+A / Ctrl+E", "Start / end of input"),
@@ -1245,7 +1251,12 @@ fn render_help_modal(
             )));
             if let Some(doc) = docs.get(active_idx) {
                 let mut md_lines: Vec<Line<'static>> = Vec::new();
-                crate::tui_v2::render::render_markdown_light(doc.markdown, theme, &mut md_lines);
+                crate::tui_v2::render::render_markdown_wrapped(
+                    doc.markdown,
+                    theme,
+                    w.saturating_sub(2),
+                    &mut md_lines,
+                );
                 lines.extend(md_lines);
             }
         }
@@ -2101,13 +2112,18 @@ fn render_btw_overlay(
             Style::default().fg(theme.rule),
         )));
         let mut md_lines = Vec::new();
-        crate::tui_v2::render::render_markdown_light(answer, theme, &mut md_lines);
-        for l in md_lines.into_iter().take(6) {
+        crate::tui_v2::render::render_markdown_wrapped(
+            answer,
+            theme,
+            inner.width.saturating_sub(2) as usize,
+            &mut md_lines,
+        );
+        for l in md_lines.into_iter().take(8) {
             lines.push(l);
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
 
     if !submitted {
         let cx = inner.x + 2 + (question.chars().count() as u16).min(inner.width.saturating_sub(3));

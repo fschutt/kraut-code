@@ -26,7 +26,10 @@ pub use view_model::{
     default_slash_commands,
 };
 
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste, Event, EventStream};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+    EventStream,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -61,7 +64,8 @@ pub async fn run_tui_v2(
     let _ = execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
-        DisableBracketedPaste
+        DisableBracketedPaste,
+        DisableMouseCapture
     );
     let _ = terminal.show_cursor();
 
@@ -77,6 +81,10 @@ async fn event_loop(
     let mut events = EventStream::new();
     let mut ticker = tokio::time::interval(Duration::from_millis(80));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut active_mouse_capture = state.config.mouse_capture;
+    if active_mouse_capture {
+        let _ = execute!(terminal.backend_mut(), EnableMouseCapture);
+    }
 
     terminal.draw(|f| render_app(f, state))?;
 
@@ -99,6 +107,14 @@ async fn event_loop(
                         if state.should_quit {
                             return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
                         }
+                        if state.config.mouse_capture != active_mouse_capture {
+                            active_mouse_capture = state.config.mouse_capture;
+                            if active_mouse_capture {
+                                let _ = execute!(terminal.backend_mut(), EnableMouseCapture);
+                            } else {
+                                let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
+                            }
+                        }
                         terminal.draw(|f| render_app(f, state))?;
                     }
                     None => {
@@ -115,6 +131,14 @@ async fn event_loop(
                         }
                         if state.should_quit {
                             return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
+                        }
+                        if state.config.mouse_capture != active_mouse_capture {
+                            active_mouse_capture = state.config.mouse_capture;
+                            if active_mouse_capture {
+                                let _ = execute!(terminal.backend_mut(), EnableMouseCapture);
+                            } else {
+                                let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
+                            }
                         }
                         terminal.draw(|f| render_app(f, state))?;
                     }

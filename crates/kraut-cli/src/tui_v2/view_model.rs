@@ -413,6 +413,7 @@ pub struct UiConfig {
     pub show_thinking: bool,
     pub output_style: OutputStyle,
     pub keybindings_preset: KeybindingsPreset,
+    pub mouse_capture: bool,
 }
 
 impl Default for UiConfig {
@@ -425,6 +426,7 @@ impl Default for UiConfig {
             show_thinking: true,
             output_style: OutputStyle::Default,
             keybindings_preset: KeybindingsPreset::Default,
+            mouse_capture: false,
         }
     }
 }
@@ -885,6 +887,10 @@ pub struct TuiState {
     pub auto_scroll: bool,
     pub total_rendered_lines: usize,
     pub last_viewport_height: usize,
+    pub tools_expanded: bool,
+    pub expanded_tools: std::collections::HashSet<usize>,
+    /// Viewport row hitboxes `(y_start, y_end, entry_idx)` for click-to-expand tool headers.
+    pub tool_hitboxes: Vec<(u16, u16, usize)>,
 
     // Prompt input & history
     pub input: String,
@@ -954,6 +960,9 @@ impl TuiState {
             auto_scroll: true,
             total_rendered_lines: 0,
             last_viewport_height: 16,
+            tools_expanded: false,
+            expanded_tools: std::collections::HashSet::new(),
+            tool_hitboxes: Vec::new(),
             input: String::new(),
             cursor_pos: 0,
             history: Vec::new(),
@@ -987,6 +996,10 @@ impl TuiState {
 
     pub fn theme(&self) -> Theme {
         self.config.theme.palette()
+    }
+
+    pub fn is_tool_expanded(&self, entry_idx: usize) -> bool {
+        self.tools_expanded ^ self.expanded_tools.contains(&entry_idx)
     }
 
     /// Returns slash commands matching the current prompt input when it starts with `/`.
@@ -1272,6 +1285,8 @@ impl TuiState {
                 self.entries.clear();
                 self.scroll = 0;
                 self.auto_scroll = true;
+                self.expanded_tools.clear();
+                self.tool_hitboxes.clear();
             }
             TuiEvent::Quit => {
                 self.quit_exit = Some(TuiExit::Quit);
@@ -1344,6 +1359,12 @@ pub fn default_slash_commands() -> Vec<SlashItem> {
         SlashItem::new("/rewind", "", "Restore files to a checkpoint", "Code"),
         SlashItem::new("/resume", "", "Resume a previous session", "Session"),
         SlashItem::new("/clear", "", "Clear conversation transcript", "Session"),
+        SlashItem::new(
+            "/expand",
+            "",
+            "Expand or collapse tool outputs (ctrl+t)",
+            "Session",
+        ),
         SlashItem::new(
             "/compact",
             "[instructions]",

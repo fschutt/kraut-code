@@ -3,7 +3,9 @@ use crate::tui_v2::view_model::{
     ActiveModal, EffortLevelView, HelpTab, PermissionChoice, PermissionModeView, ScreenPhase,
     TuiCommand, TuiExit, TuiState,
 };
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 /// Handle a single keyboard event, mutating `state` and returning zero or more `TuiCommand`s.
 pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
@@ -24,9 +26,32 @@ pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> 
     }
 }
 
-/// Handle mouse scroll wheel events for the transcript and scrollable modals.
+/// Handle mouse scroll wheel and click-to-expand events for the transcript and scrollable modals.
 pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCommand> {
     if state.phase != ScreenPhase::Main {
+        return Vec::new();
+    }
+
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) && state.active_modal.is_none()
+    {
+        if let Some(&(_, _, entry_idx)) = state
+            .tool_hitboxes
+            .iter()
+            .find(|&&(y_start, y_end, _)| mouse.row >= y_start && mouse.row < y_end)
+        {
+            if !state.expanded_tools.remove(&entry_idx) {
+                state.expanded_tools.insert(entry_idx);
+            }
+            let expanded = state.is_tool_expanded(entry_idx);
+            state.status_message = Some(
+                if expanded {
+                    "Tool output expanded (click or ctrl+t to collapse)"
+                } else {
+                    "Tool output collapsed (click or ctrl+t to expand)"
+                }
+                .to_string(),
+            );
+        }
         return Vec::new();
     }
 
@@ -120,10 +145,25 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             state.config.focus_mode = !state.config.focus_mode;
             return vec![TuiCommand::ConfigChanged(state.config.clone())];
         }
+        KeyCode::Char('t') if ctrl => {
+            state.tools_expanded = !state.tools_expanded;
+            state.expanded_tools.clear();
+            state.status_message = Some(
+                if state.tools_expanded {
+                    "Expanded tool outputs (ctrl+t to collapse)"
+                } else {
+                    "Collapsed tool outputs (ctrl+t to expand)"
+                }
+                .to_string(),
+            );
+            return Vec::new();
+        }
         KeyCode::Char('l') if ctrl => {
             state.entries.clear();
             state.scroll = 0;
             state.auto_scroll = true;
+            state.expanded_tools.clear();
+            state.tool_hitboxes.clear();
             return Vec::new();
         }
         KeyCode::Char('c') if ctrl => {
@@ -384,6 +424,21 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
             state.entries.clear();
             state.scroll = 0;
             state.auto_scroll = true;
+            state.expanded_tools.clear();
+            state.tool_hitboxes.clear();
+        }
+        "/expand" => {
+            state.tools_expanded = !state.tools_expanded;
+            state.expanded_tools.clear();
+            state.status_message = Some(
+                if state.tools_expanded {
+                    "Expanded tool outputs (ctrl+t to collapse)"
+                } else {
+                    "Collapsed tool outputs (ctrl+t to expand)"
+                }
+                .to_string(),
+            );
+            return cmds;
         }
         "/model" if args.is_empty() => {
             state.active_modal = Some(ActiveModal::ModelPicker {
@@ -942,7 +997,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
         }
         ActiveModal::ConfigModal { selected } => {
-            let count = 7usize;
+            let count = 8usize;
             match key.code {
                 KeyCode::Esc | KeyCode::Char('q') => close = true,
                 KeyCode::Up | KeyCode::Char('k') => {
@@ -1238,6 +1293,7 @@ fn adjust_config(state: &mut TuiState, row: usize, forward: bool) {
                 state.config.keybindings_preset.prev()
             };
         }
+        7 => state.config.mouse_capture = !state.config.mouse_capture,
         _ => {}
     }
 }
