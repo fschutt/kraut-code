@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,20 +165,26 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code is built to keep your machine and credentials protected by default:</p>
+        <p>Kraut Code is built to keep your machine and credentials protected by default.</p>
+<h2 id="key-protections">Key Protections</h2>
 <ul>
 <li>Written in safe Rust with strict compiler checks against memory errors and accidental crashes.
 </li>
-<li>API keys live in your OS keyring (Keychain / Credential Manager / Secret Service) — never printed or saved to logs.
+<li>API keys live in your OS keyring (Keychain / Credential Manager / Secret Service) — never printed or saved to logs. See <a href="/docs/api-keys">API Key Management</a>.
 </li>
-<li>Shell commands can be isolated with macOS Seatbelt or Linux Bubblewrap, with API keys and tokens scrubbed from child shells (see <code>/docs/sandboxing</code>).
+<li>Shell commands can be isolated with macOS Seatbelt or Linux Bubblewrap, with API keys and tokens scrubbed from child shells. See <a href="/docs/sandboxing">Sandboxing &amp; Search</a>.
 </li>
-<li>Downloads are verified with SHA-384 checksums and optional post-quantum signatures before replacing your binary (see <code>/docs/updates-and-signing</code>).
+<li>Downloads are verified with SHA-384 checksums and optional post-quantum signatures before replacing your binary. See <a href="/docs/updates-and-signing">Updates &amp; Verification</a>.
 </li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/sandboxing"><span>Previous</span><strong>← Sandboxing &amp; Search</strong></a><a class="next" href="/docs/data-usage"><span>Next</span><strong>Data Usage &amp; Privacy →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#key-protections">Key Protections</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

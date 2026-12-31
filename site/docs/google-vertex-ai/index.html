@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Google Vertex AI — Kraut Code Docs</title>
-  <meta name="description" content="Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code." />
+  <meta name="description" content="Use Google Vertex AI models through an OpenAI-compatible gateway in Kraut Code." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai" aria-current="page">Google Vertex AI</a>
@@ -165,16 +165,25 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code recognizes the <code>vertex:</code> (<code>google-vertex</code>) provider prefix and <code>VERTEX_API_KEY</code> / <code>GOOGLE_CLOUD_PROJECT</code> metadata.</p>
-<h2 id="current-support">Current Support</h2>
-<p>Today, <code>vertex:</code> routes through <code>OpenAiCompatProvider</code> when a custom <code>base_url</code> is set in <code>~/.kraut/providers.json</code> (native Google OAuth / ADC signing is not yet compiled in).</p>
-<p>Use <code>/setup-vertex</code> in the TUI to inspect configuration hints.</p>
+        <p>Kraut Code recognizes the <code>vertex:</code> prefix (alias: <code>google-vertex:</code>) along with <code>VERTEX_API_KEY</code> and <code>GOOGLE_CLOUD_PROJECT</code>.</p>
+<h2 id="configuring-a-gateway">Configuring a Gateway</h2>
+<p>Vertex AI currently routes through any OpenAI-compatible endpoint you set in <code>~/.kraut/providers.json</code>:</p>
+<div class="docs-pre"><pre class="snippet"><code>{
+  &quot;vertex&quot;: {
+    &quot;baseUrl&quot;: &quot;https://your-vertex-proxy.example/v1&quot;,
+    &quot;apiKeyEnv&quot;: &quot;VERTEX_API_KEY&quot;
+  }
+}</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="usage">Usage</h2>
+<div class="docs-pre"><pre class="snippet"><code>kraut --model vertex:claude-sonnet-4@20250514
+kraut --model vertex:gemini-2.5-pro</code></pre><button class="code-copy" type="button">Copy</button></div>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/amazon-bedrock"><span>Previous</span><strong>← Amazon Bedrock</strong></a><a class="next" href="/docs/microsoft-foundry"><span>Next</span><strong>Azure OpenAI / Foundry →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#current-support">Current Support</a></li>
+          <li><a href="#configuring-a-gateway">Configuring a Gateway</a></li>
+          <li><a href="#usage">Usage</a></li>
         </ol>
       </aside>
     </div>

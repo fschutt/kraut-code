@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Amazon Bedrock — Kraut Code Docs</title>
-  <meta name="description" content="Using Bedrock models via an OpenAI-compatible gateway/proxy in Kraut Code." />
+  <meta name="description" content="Use Amazon Bedrock natively with bearer tokens, AWS SigV4, or a custom proxy." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock" aria-current="page">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,30 +165,33 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code recognizes the <code>bedrock:</code> (<code>amazon-bedrock</code>, <code>aws-bedrock</code>) provider prefix and <code>AWS_BEARER_TOKEN_BEDROCK</code> / <code>AWS_ACCESS_KEY_ID</code> metadata.</p>
-<h2 id="current-support">Current Support</h2>
-<p>Kraut Code ships a <strong>native Amazon Bedrock Runtime Converse provider</strong> (<code>crates/kraut-core/src/providers/bedrock.rs</code>) supporting:</p>
+        <p>Kraut Code supports Amazon Bedrock natively via the <code>bedrock:</code> prefix (aliases: <code>amazon-bedrock:</code>, <code>aws-bedrock:</code>).</p>
+<h2 id="authentication-options">Authentication Options</h2>
 <ol>
-<li><strong>Bearer token</strong>: <code>AWS_BEARER_TOKEN_BEDROCK</code>
+<li><strong>Bearer token</strong>: store <code>AWS_BEARER_TOKEN_BEDROCK</code> in your OS keyring or environment.
 </li>
-<li><strong>Native AWS SigV4</strong> (directly reusing <code>azlin-storage::sigv4::sign</code>, zero duplicated crypto): <code>AWS_ACCESS_KEY_ID</code> + <code>AWS_SECRET_ACCESS_KEY</code> (+ optional <code>AWS_SESSION_TOKEN</code>, region via <code>AWS_REGION</code> / <code>AWS_DEFAULT_REGION</code>, default <code>us-east-1</code>).
+<li><strong>Native AWS SigV4</strong>: set <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> (plus optional <code>AWS_SESSION_TOKEN</code> and <code>AWS_REGION</code> / <code>AWS_DEFAULT_REGION</code>, default <code>us-east-1</code>).
 </li>
-<li><strong>Custom OpenAI-compatible proxy</strong>: set <code>baseUrl</code> in <code>~/.kraut/providers.json</code> if routing through LiteLLM or an internal gateway.
+<li><strong>Custom OpenAI-compatible proxy</strong>: configure <code>baseUrl</code> in <code>~/.kraut/providers.json</code> if routing through LiteLLM or an internal gateway.
 </li>
 </ol>
+<h2 id="usage">Usage</h2>
+<div class="docs-pre"><pre class="snippet"><code>AWS_REGION=us-east-1 kraut --model bedrock:anthropic.claude-sonnet-4-20250514-v1:0</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="optional-proxy-config-kraut-providers-json">Optional Proxy Config (<code>~/.kraut/providers.json</code>)</h2>
 <div class="docs-pre"><pre class="snippet"><code>{
   &quot;bedrock&quot;: {
     &quot;baseUrl&quot;: &quot;https://your-bedrock-proxy.example/v1&quot;,
     &quot;apiKeyEnv&quot;: &quot;AWS_BEARER_TOKEN_BEDROCK&quot;
   }
 }</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>Use <code>/setup-bedrock</code> in the TUI to inspect configuration hints.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/errors"><span>Previous</span><strong>← API Errors &amp; Recovery</strong></a><a class="next" href="/docs/google-vertex-ai"><span>Next</span><strong>Google Vertex AI →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#current-support">Current Support</a></li>
+          <li><a href="#authentication-options">Authentication Options</a></li>
+          <li><a href="#usage">Usage</a></li>
+          <li><a href="#optional-proxy-config-kraut-providers-json">Optional Proxy Config (~/.kraut/providers.json)</a></li>
         </ol>
       </aside>
     </div>

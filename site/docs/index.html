@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,35 +165,35 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <div class="features-grid"><a class="feature-card doc-card" href="/docs/setup"><h3>Setup &amp; Install</h3><p>Install Kraut Code, verify SHA-384, and run your first session.</p></a>
-<a class="feature-card doc-card" href="/docs/interactive-mode"><h3>Interactive TUI Mode</h3><p>Prompt box, transcript navigation, mouse controls, and drag-and-drop.</p></a>
-<a class="feature-card doc-card" href="/docs/cli-reference"><h3>CLI Reference</h3><p>Flags, subcommands, aliases, and examples for kraut.</p></a>
-<a class="feature-card doc-card" href="/docs/commands"><h3>Slash Commands</h3><p>Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.</p></a>
-<a class="feature-card doc-card" href="/docs/keybindings"><h3>Keybindings</h3><p>Keyboard shortcuts for transcript scrolling, editing, dialogs, and mode switching.</p></a>
-<a class="feature-card doc-card" href="/docs/model-config"><h3>Model Configuration</h3><p>Model aliases, provider prefixes, effort levels, and prompt caching.</p></a>
-<a class="feature-card doc-card" href="/docs/output-styles"><h3>Output Styles</h3><p>Switch between default, concise, explanatory, and learning response styles.</p></a>
-<a class="feature-card doc-card" href="/docs/memory"><h3>Memory &amp; Context Files</h3><p>CLAUDE.md, AGENTS.md, and workspace instruction discovery.</p></a>
-<a class="feature-card doc-card" href="/docs/hooks"><h3>Hooks</h3><p>Automate shell checks around tool calls and session lifecycle events.</p></a>
-<a class="feature-card doc-card" href="/docs/mcp"><h3>MCP Servers</h3><p>Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p></a>
-<a class="feature-card doc-card" href="/docs/plugins"><h3>Plugins &amp; Skills</h3><p>Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.</p></a>
-<a class="feature-card doc-card" href="/docs/providers"><h3>Providers &amp; Keyring</h3><p>32 built-in providers, OS keyring storage, --model auto, and local models.</p></a>
-<a class="feature-card doc-card" href="/docs/costs"><h3>Costs &amp; Usage</h3><p>Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.</p></a>
-<a class="feature-card doc-card" href="/docs/errors"><h3>API Errors &amp; Recovery</h3><p>Interactive API error modal, automatic key detection, and rate-limit guidance.</p></a>
-<a class="feature-card doc-card" href="/docs/amazon-bedrock"><h3>Amazon Bedrock</h3><p>Using Bedrock models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/google-vertex-ai"><h3>Google Vertex AI</h3><p>Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/microsoft-foundry"><h3>Azure OpenAI / Foundry</h3><p>Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/permissions"><h3>Permissions &amp; Folder Trust</h3><p>How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust.</p></a>
-<a class="feature-card doc-card" href="/docs/permission-modes"><h3>Permission Modes</h3><p>Compare manual, acceptEdits, plan, auto, and bypassPermissions modes.</p></a>
-<a class="feature-card doc-card" href="/docs/sandboxing"><h3>Sandboxing &amp; Search</h3><p>macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.</p></a>
-<a class="feature-card doc-card" href="/docs/security"><h3>Security &amp; Safety</h3><p>How Kraut Code keeps your keys, files, and shell commands safe.</p></a>
-<a class="feature-card doc-card" href="/docs/data-usage"><h3>Data Usage &amp; Privacy</h3><p>Local-first by default: no telemetry, local session logs, and archives you control.</p></a>
-<a class="feature-card doc-card" href="/docs/sessions-and-archive"><h3>Sessions &amp; Archive</h3><p>Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p></a>
-<a class="feature-card doc-card" href="/docs/remote-control"><h3>Remote Control &amp; QR Pairing</h3><p>Pair your phone over your local network with a QR code — no cloud account needed.</p></a>
-<a class="feature-card doc-card" href="/docs/self-hosted-environments"><h3>Self-Hosted &amp; Azlin</h3><p>Run Kraut Code with local models, self-hosted relays, /ship deploys, and private backups.</p></a>
-<a class="feature-card doc-card" href="/docs/updates-and-signing"><h3>Updates &amp; Verification</h3><p>Auto-update, rollback, SHA-384 checksums, and signed releases.</p></a>
-<a class="feature-card doc-card" href="/docs/settings"><h3>Settings &amp; Configuration</h3><p>Compatible ~/.claude/settings.json layering, --settings, and /config.</p></a>
-<a class="feature-card doc-card" href="/docs/env-vars"><h3>Environment Variables</h3><p>Environment variables controlling auth, relays, search, updates, and debugging.</p></a>
-<a class="feature-card doc-card" href="/docs/changelog"><h3>Changelog &amp; Releases</h3><p>Release history, SHA-384 sidecars, and upgrade instructions.</p></a></div>
+        <div class="features-grid"><a class="feature-card doc-card" href="/docs/setup"><div class="shot-placeholder" aria-hidden="true"></div><h3>Setup &amp; Install</h3><p>Install Kraut Code, verify SHA-384, and run your first session.</p></a>
+<a class="feature-card doc-card" href="/docs/interactive-mode"><div class="shot-placeholder" aria-hidden="true"></div><h3>Interactive TUI Mode</h3><p>Prompt box, transcript navigation, mouse controls, and drag-and-drop.</p></a>
+<a class="feature-card doc-card" href="/docs/cli-reference"><div class="shot-placeholder" aria-hidden="true"></div><h3>CLI Reference</h3><p>Flags, subcommands, aliases, and examples for kraut.</p></a>
+<a class="feature-card doc-card" href="/docs/commands"><div class="shot-placeholder" aria-hidden="true"></div><h3>Slash Commands</h3><p>Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.</p></a>
+<a class="feature-card doc-card" href="/docs/keybindings"><div class="shot-placeholder" aria-hidden="true"></div><h3>Keybindings</h3><p>Keyboard shortcuts for transcript scrolling, editing, dialogs, and mode switching.</p></a>
+<a class="feature-card doc-card" href="/docs/model-config"><div class="shot-placeholder" aria-hidden="true"></div><h3>Model Configuration</h3><p>All 32 built-in providers, model prefixes, effort levels, caching, and auto-routing pools.</p></a>
+<a class="feature-card doc-card" href="/docs/output-styles"><div class="shot-placeholder" aria-hidden="true"></div><h3>Output Styles</h3><p>Switch between default, concise, explanatory, and learning response styles.</p></a>
+<a class="feature-card doc-card" href="/docs/memory"><div class="shot-placeholder" aria-hidden="true"></div><h3>Memory &amp; Context Files</h3><p>CLAUDE.md, KRAUT.md, AGENTS.md, and workspace instruction discovery.</p></a>
+<a class="feature-card doc-card" href="/docs/hooks"><div class="shot-placeholder" aria-hidden="true"></div><h3>Hooks</h3><p>Automate shell checks around tool calls and lifecycle events.</p></a>
+<a class="feature-card doc-card" href="/docs/mcp"><div class="shot-placeholder" aria-hidden="true"></div><h3>MCP Servers</h3><p>Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p></a>
+<a class="feature-card doc-card" href="/docs/plugins"><div class="shot-placeholder" aria-hidden="true"></div><h3>Plugins &amp; Skills</h3><p>Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.</p></a>
+<a class="feature-card doc-card" href="/docs/api-keys"><div class="shot-placeholder" aria-hidden="true"></div><h3>API Key Management</h3><p>Keep API keys in your OS keyring and let Kraut match each model to its key automatically.</p></a>
+<a class="feature-card doc-card" href="/docs/costs"><div class="shot-placeholder" aria-hidden="true"></div><h3>API Cost Optimization</h3><p>Cut token spend with prompt caching, read deduplication, auto-routing, effort tuning, and retro analysis.</p></a>
+<a class="feature-card doc-card" href="/docs/errors"><div class="shot-placeholder" aria-hidden="true"></div><h3>API Errors &amp; Recovery</h3><p>Interactive API error modal, automatic key detection, and rate-limit guidance.</p></a>
+<a class="feature-card doc-card" href="/docs/amazon-bedrock"><div class="shot-placeholder" aria-hidden="true"></div><h3>Amazon Bedrock</h3><p>Use Amazon Bedrock natively with bearer tokens, AWS SigV4, or a custom proxy.</p></a>
+<a class="feature-card doc-card" href="/docs/google-vertex-ai"><div class="shot-placeholder" aria-hidden="true"></div><h3>Google Vertex AI</h3><p>Use Google Vertex AI models through an OpenAI-compatible gateway in Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/microsoft-foundry"><div class="shot-placeholder" aria-hidden="true"></div><h3>Azure OpenAI / Foundry</h3><p>Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/permissions"><div class="shot-placeholder" aria-hidden="true"></div><h3>Permissions &amp; Folder Trust</h3><p>How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust.</p></a>
+<a class="feature-card doc-card" href="/docs/permission-modes"><div class="shot-placeholder" aria-hidden="true"></div><h3>Permission Modes</h3><p>Compare manual, acceptEdits, plan, auto, dontAsk, and bypassPermissions modes.</p></a>
+<a class="feature-card doc-card" href="/docs/sandboxing"><div class="shot-placeholder" aria-hidden="true"></div><h3>Sandboxing &amp; Search</h3><p>macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.</p></a>
+<a class="feature-card doc-card" href="/docs/security"><div class="shot-placeholder" aria-hidden="true"></div><h3>Security &amp; Safety</h3><p>How Kraut Code keeps your keys, files, and shell commands safe.</p></a>
+<a class="feature-card doc-card" href="/docs/data-usage"><div class="shot-placeholder" aria-hidden="true"></div><h3>Data Usage &amp; Privacy</h3><p>Local-first by default: no telemetry, local session logs, and archives you control.</p></a>
+<a class="feature-card doc-card" href="/docs/sessions-and-archive"><div class="shot-placeholder" aria-hidden="true"></div><h3>Sessions &amp; Archive</h3><p>Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p></a>
+<a class="feature-card doc-card" href="/docs/remote-control"><div class="shot-placeholder" aria-hidden="true"></div><h3>Remote Control &amp; QR Pairing</h3><p>Pair your phone over your local network with a QR code — no cloud account needed.</p></a>
+<a class="feature-card doc-card" href="/docs/self-hosted-environments"><div class="shot-placeholder" aria-hidden="true"></div><h3>Self-Hosted &amp; Azlin</h3><p>Run Kraut Code with local models, self-hosted relays, kraut ship deploys, and private backups.</p></a>
+<a class="feature-card doc-card" href="/docs/updates-and-signing"><div class="shot-placeholder" aria-hidden="true"></div><h3>Updates &amp; Verification</h3><p>Auto-update, rollback, SHA-384 checksums, and signed releases.</p></a>
+<a class="feature-card doc-card" href="/docs/settings"><div class="shot-placeholder" aria-hidden="true"></div><h3>Settings &amp; Configuration</h3><p>Settings layering across Kraut and Claude config files without storing plaintext keys.</p></a>
+<a class="feature-card doc-card" href="/docs/env-vars"><div class="shot-placeholder" aria-hidden="true"></div><h3>Environment Variables</h3><p>Environment variables controlling auth, relays, search, updates, and cloud storage.</p></a>
+<a class="feature-card doc-card" href="/docs/changelog"><div class="shot-placeholder" aria-hidden="true"></div><h3>Changelog &amp; Releases</h3><p>Recent highlights, release downloads, SHA-384 sidecars, and upgrade instructions.</p></a></div>
         
       </article>
 

@@ -14,7 +14,7 @@ Each tool gets a distinct color badge in the `kraut gui` sidebar and TUI `/archi
 ## Branching, Freezing & Session Commands
 
 - `/btw` — Ask a quick side question or branch off into a new thread without polluting your main history
-- `/fork` / `/branch` — Clone the current conversation to try another approach
+- `/fork` — Clone the current conversation to try another approach
 - `/freeze` — Immediately pause and suspend running subagents
 - `/resume` — Resume past sessions (with custom titles) or unfreeze suspended subagents
 - `/overview` — Inspect active sessions, spend, and archive health at a glance

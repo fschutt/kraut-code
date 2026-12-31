@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -185,7 +185,7 @@ kraut --resume &lt;session-id&gt;
 kraut gui</code></pre><button class="code-copy" type="button">Copy</button></div>
 <h2 id="what-makes-kraut-different">What Makes Kraut Different</h2>
 <ol>
-<li><strong>Full Claude CLI compatibility</strong> — use your existing flags, settings, hooks, and publish workflows including artifacts, docs, and <code>/ship</code>.
+<li><strong>Full Claude CLI compatibility</strong> — use your existing flags, settings, hooks, and publish workflows including artifacts, docs, and <code>kraut ship</code>.
 </li>
 <li><strong>Local sandbox &amp; CI dispatch</strong> — run commands inside an overlay with <code>/run &lt;cmd&gt;</code>, configure permissions with <code>/sandbox</code> (<code>Ctrl+P</code>), and dispatch <code>/ci</code> to your own runner.
 </li>

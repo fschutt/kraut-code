@@ -24,4 +24,4 @@ Releases can also be signed with a two-tier post-quantum key chain via `kraut si
 - A long-lived root key stored in your OS Keychain (`Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s`).
 - A rotatable CI signing key (`Ed25519 + ML-DSA-87`).
 
-See `DEPLOY.md` in the repository for setting up `kraut sign setup` in CI.
+See [DEPLOY.md on GitHub](https://github.com/fschutt/kraut-code/blob/main/DEPLOY.md) for setting up `kraut sign setup` in CI.

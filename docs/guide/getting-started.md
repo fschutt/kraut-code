@@ -31,7 +31,7 @@ kraut gui
 
 ## What Makes Kraut Different
 
-1. **Full Claude CLI compatibility** — use your existing flags, settings, hooks, and publish workflows including artifacts, docs, and `/ship`.
+1. **Full Claude CLI compatibility** — use your existing flags, settings, hooks, and publish workflows including artifacts, docs, and `kraut ship`.
 2. **Local sandbox & CI dispatch** — run commands inside an overlay with `/run <cmd>`, configure permissions with `/sandbox` (`Ctrl+P`), and dispatch `/ci` to your own runner.
 3. **Pi & OMP plugin support** — MCP servers and skills from Pi and OMP are auto-detected alongside your Claude configs.
 4. **Session archive & cost control** — zip old sessions instead of deleting them, inspect spend and archive health with `/overview`, and fine-tune routing with a local decision model.

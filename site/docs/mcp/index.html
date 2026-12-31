@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp" aria-current="page">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,31 +165,53 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code supports Model Context Protocol (MCP) servers so your agent can use external tools, databases, and APIs through one standard interface.</p>
-<h2 id="config-sources">Config Sources</h2>
-<p>MCP server definitions are discovered automatically from:</p>
+        <p>Model Context Protocol (MCP) lets Kraut Code connect to external tools, databases, and APIs over a standard interface. Kraut automatically picks up existing configs from Claude Code as well as OMP and Pi (two other open coding harnesses).</p>
+<h2 id="config-locations">Config Locations</h2>
+<p>Kraut Code discovers MCP server definitions from:</p>
 <ul>
-<li><code>.mcp.json</code> in your project root
+<li><code>~/.claude.json</code>
 </li>
-<li><code>.claude/settings.json</code> and <code>~/.claude/settings.json</code>
+<li><code>~/.omp/agent/mcp.json</code> and <code>~/.pi/agent/mcp.json</code>
 </li>
-<li><code>~/.omp/agent/mcp.json</code> (OMP/Pi configs)
+<li><code>&lt;cwd&gt;/.mcp.json</code> and <code>&lt;cwd&gt;/.claude/mcp.json</code>
+</li>
+<li><code>&lt;cwd&gt;/.omp/mcp.json</code> and <code>&lt;cwd&gt;/.omp/agent/mcp.json</code>
 </li>
 <li><code>--mcp-config &lt;file-or-json&gt;</code> passed on the command line
 </li>
 </ul>
-<p>Pass <code>--strict-mcp-config</code> if you want to ignore ambient config files and load only what you explicitly provide.</p>
-<h2 id="managing-servers">Managing Servers</h2>
+<p>Pass <code>--strict-mcp-config</code> to ignore ambient config files and load only what you explicitly provide.</p>
+<h2 id="example-mcp-json">Example <code>.mcp.json</code></h2>
+<div class="docs-pre"><pre class="snippet"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;filesystem&quot;: {
+      &quot;command&quot;: &quot;npx&quot;,
+      &quot;args&quot;: [&quot;-y&quot;, &quot;@modelcontextprotocol/server-filesystem&quot;, &quot;.&quot;]
+    },
+    &quot;internal-api&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://mcp.example.internal/sse&quot;,
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer ${MCP_TOKEN}&quot;
+      }
+    }
+  }
+}</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="managing-servers-from-the-cli">Managing Servers From the CLI</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut mcp list
-kraut mcp add my-server -- npx -y @modelcontextprotocol/server-filesystem .</code></pre><button class="code-copy" type="button">Copy</button></div>
+kraut mcp add fs -s project -- npx -y @modelcontextprotocol/server-filesystem .
+kraut mcp add docs -t http https://mcp.example.internal/mcp
+kraut mcp add-json custom &#x27;{&quot;command&quot;:&quot;node&quot;,&quot;args&quot;:[&quot;server.js&quot;]}&#x27;
+kraut mcp add-from-claude-desktop</code></pre><button class="code-copy" type="button">Copy</button></div>
 <p>Inside the TUI, run <code>/mcp</code> to inspect connected servers and available tools.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/hooks"><span>Previous</span><strong>← Hooks</strong></a><a class="next" href="/docs/plugins"><span>Next</span><strong>Plugins &amp; Skills →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#config-sources">Config Sources</a></li>
-          <li><a href="#managing-servers">Managing Servers</a></li>
+          <li><a href="#config-locations">Config Locations</a></li>
+          <li><a href="#example-mcp-json">Example .mcp.json</a></li>
+          <li><a href="#managing-servers-from-the-cli">Managing Servers From the CLI</a></li>
         </ol>
       </aside>
     </div>

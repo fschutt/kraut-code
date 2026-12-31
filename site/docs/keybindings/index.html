@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,9 +165,10 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <h2 id="session-mode-controls">Session &amp; Mode Controls</h2>
+        <p>These shortcuts work across Kraut Code&#x27;s interactive TUI. Most dialogs and pickers also support mouse clicks and hover highlighting.</p>
+<h2 id="session-mode-controls">Session &amp; Mode Controls</h2>
 <ul>
-<li><code>Shift+Tab</code> — cycle permission mode (<code>manual</code> → <code>acceptEdits</code> → <code>plan</code> → <code>bypassPermissions</code>)
+<li><code>Shift+Tab</code> — cycle permission mode (<code>manual</code> → <code>acceptEdits</code> → <code>plan</code> → <code>auto</code> → <code>dontAsk</code> → <code>bypassPermissions</code>)
 </li>
 <li><code>Ctrl+P</code> — open the <code>/sandbox</code> permissions dialog
 </li>
@@ -183,7 +184,7 @@
 </li>
 <li><code>Esc</code> — close the active modal or cancel a live preview
 </li>
-<li><code>/</code> — open the slash-command palette (when typing at the start of the prompt)
+<li><code>/</code> — open the slash-command palette (at the start of the prompt)
 </li>
 <li><code>Down</code> — open the background jobs / subagents manager when the prompt is empty and tasks are running
 </li>

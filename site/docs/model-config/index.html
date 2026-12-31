@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Model Configuration — Kraut Code Docs</title>
-  <meta name="description" content="Model aliases, provider prefixes, effort levels, and prompt caching." />
+  <meta name="description" content="All 32 built-in providers, model prefixes, effort levels, caching, and auto-routing pools." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,37 +165,254 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Pick a model when launching Kraut Code with <code>--model</code>, or switch mid-session with <code>/model</code>.</p>
+        <p>Pick any model at startup with <code>--model</code>, override the provider with <code>--provider</code>, or switch mid-session with <code>/model</code>. Kraut supports both <code>provider:model</code> and <code>provider/model</code> syntax, plus <code>--fallback-model</code> if your primary model fails.</p>
 <h2 id="selecting-a-model">Selecting a Model</h2>
-<ul>
-<li><strong>Short aliases</strong>: <code>haiku</code>, <code>sonnet</code>, <code>opus</code>
-</li>
-<li><strong>Provider-prefixed models</strong>: <code>anthropic:...</code>, <code>openrouter:...</code>, <code>hetzner:...</code>, <code>groq:...</code>, <code>venice:...</code>, <code>zai:...</code>, <code>ollama:...</code>, <code>hf:...</code>
-<ul>
-<li>Example: <code>kraut --safely-skip-permissions --model hetzner:glm-5.3</code>
-</li>
-</ul>
-</li>
-<li><strong>Local models</strong>: pass a local GGUF or Hugging Face model path directly
-</li>
-</ul>
+<div class="docs-pre"><pre class="snippet"><code>kraut --model sonnet
+kraut --model hetzner:glm-5.3
+kraut --model openrouter:deepseek/deepseek-r1
+kraut --model hf:gemma --auto-install</code></pre><button class="code-copy" type="button">Copy</button></div>
+<p>Short Claude aliases (<code>haiku</code>, <code>sonnet</code>, <code>opus</code>, <code>fable</code>) resolve directly to Anthropic.</p>
 <h2 id="thinking-effort">Thinking Effort</h2>
 <p>Adjust reasoning depth with <code>--effort</code> on the CLI or <code>/effort</code> in the TUI:</p>
 <ul>
-<li><code>low</code> — fastest, lowest token usage
+<li><code>low</code> — fastest, lowest token spend
 </li>
-<li><code>medium</code> — balanced default
+<li><code>medium</code> — balanced for quick tasks
 </li>
-<li><code>high</code> — deeper planning and code analysis
+<li><code>high</code> *(default)* — strong planning and multi-file edits
 </li>
-<li><code>xhigh</code> — maximum reasoning depth on supported models
+<li><code>xhigh</code> — deeper analysis on supported models
+</li>
+<li><code>max</code> — maximum thinking budget (<code>32,768</code> tokens)
 </li>
 </ul>
 <h2 id="prompt-caching">Prompt Caching</h2>
-<p>Use <code>--cache-ttl 1h</code> when working on long sessions with providers that support extended prompt caching.</p>
-<h2 id="optional-auto-routing">Optional Auto-Routing</h2>
-<p>You can opt into automatic routing with <code>--model auto</code> (or a pool like <code>--model ant:auto:opus-4-6,sonnet-4-6</code>). Configure the optional local Kev-0.6B router anytime with <code>/kev</code>.</p>
-<p>See <code>/docs/providers</code> for the full list of 32 supported providers.</p>
+<p>Pass <code>--cache-ttl 1h</code> when taking longer pauses between turns on Anthropic models that support extended prompt caching.</p>
+<h2 id="auto-routing-pools">Auto-Routing &amp; Pools</h2>
+<p>Instead of hard-coding one model for everything, you can pass <code>--model auto</code> or define an explicit pool:</p>
+<div class="docs-pre"><pre class="snippet"><code>kraut --model auto
+kraut --model ant:auto:opus-4-6,sonnet-4-6,haiku
+kraut --model auto:venice:z-ai-glm-5-3,venice:z-ai-glm-5-3-flash</code></pre><button class="code-copy" type="button">Copy</button></div>
+<p>Here is what happens behind the scenes:</p>
+<ul>
+<li><strong>Configured-key filtering</strong>: <code>--model auto</code> builds its candidate pool only from providers that already have a working API key in your OS keyring or environment, plus any actually installed local Ollama / Hugging Face models. See <a href="/docs/api-keys">API Key Management</a> for how keys are matched to each provider.
+</li>
+<li><strong>Complexity classification</strong>: Kraut classifies each prompt using the optional local <strong>Kev-0.6B</strong> decision model (configured with <code>/kev</code>), falling back to a deterministic rule-based classifier if Kev is not installed.
+</li>
+<li><strong>Safety escalation</strong>: code review, architecture, and security tasks always escalate to the strongest model in your pool instead of being downgraded to a cheaper one.
+</li>
+<li><strong>Retro profiles</strong>: run <code>kraut usage --retro</code> to tune routing weights from your own past sessions (see <a href="/docs/costs">API Cost Optimization</a>).
+</li>
+</ul>
+<h2 id="built-in-providers-prefixes-32">Built-In Providers &amp; Prefixes (32)</h2>
+<p>Each prefix below can be used as <code>prefix:model</code> (or <code>prefix/model</code>). Short aliases are shown in parentheses.</p>
+<h3 id="cloud-frontier">Cloud Frontier</h3>
+<ul>
+<li><code>anthropic:</code> (<code>ant:</code>, <code>claude:</code>) — Anthropic · env: <code>KRAUT_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>
+<ul>
+<li>Sample models: <code>claude-opus-4-6</code>, <code>claude-sonnet-4-6</code>, <code>claude-haiku-4-5-20251001</code>
+</li>
+</ul>
+</li>
+<li><code>openai:</code> (<code>oai:</code>) — OpenAI · env: <code>OPENAI_API_KEY</code>
+<ul>
+<li>Sample models: <code>gpt-5</code>, <code>gpt-5-mini</code>, <code>gpt-4.1</code>, <code>o3</code>, <code>o4-mini</code>
+</li>
+</ul>
+</li>
+<li><code>gemini:</code> (<code>gem:</code>, <code>google:</code>) — Google Gemini · env: <code>GEMINI_API_KEY</code>, <code>GOOGLE_API_KEY</code>
+<ul>
+<li>Sample models: <code>gemini-2.5-pro</code>, <code>gemini-2.5-flash</code>, <code>gemini-2.0-flash</code>
+</li>
+</ul>
+</li>
+<li><code>xai:</code> (<code>x-ai:</code>) — xAI · env: <code>XAI_API_KEY</code>
+<ul>
+<li>Sample models: <code>grok-3</code>, <code>grok-3-mini</code>, <code>grok-code-fast-1</code>
+</li>
+</ul>
+</li>
+<li><code>mistral:</code> — Mistral AI · env: <code>MISTRAL_API_KEY</code>
+<ul>
+<li>Sample models: <code>mistral-large-latest</code>, <code>codestral-latest</code>, <code>devstral-small-latest</code>
+</li>
+</ul>
+</li>
+<li><code>deepseek:</code> (<code>ds:</code>) — DeepSeek · env: <code>DEEPSEEK_API_KEY</code>
+<ul>
+<li>Sample models: <code>deepseek-chat</code>, <code>deepseek-reasoner</code>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="multi-model-fast-inference">Multi-Model &amp; Fast Inference</h3>
+<ul>
+<li><code>openrouter:</code> (<code>or:</code>) — OpenRouter · env: <code>OPENROUTER_API_KEY</code>
+<ul>
+<li>Sample models: <code>anthropic/claude-sonnet-4</code>, <code>openai/gpt-5</code>, <code>google/gemini-2.5-pro</code>, <code>deepseek/deepseek-r1</code>
+</li>
+</ul>
+</li>
+<li><code>groq:</code> — Groq · env: <code>GROQ_API_KEY</code>
+<ul>
+<li>Sample models: <code>llama-3.3-70b-versatile</code>, <code>qwen/qwen3-32b</code>, <code>deepseek-r1-distill-llama-70b</code>
+</li>
+</ul>
+</li>
+<li><code>together:</code> (<code>together-ai:</code>) — Together AI · env: <code>TOGETHER_API_KEY</code>
+<ul>
+<li>Sample models: <code>Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8</code>, <code>meta-llama/Llama-3.3-70B-Instruct-Turbo</code>
+</li>
+</ul>
+</li>
+<li><code>fireworks:</code> (<code>fw:</code>) — Fireworks AI · env: <code>FIREWORKS_API_KEY</code>
+<ul>
+<li>Sample models: <code>accounts/fireworks/models/qwen3-coder-480b-a35b-instruct</code>, <code>accounts/fireworks/models/deepseek-r1</code>
+</li>
+</ul>
+</li>
+<li><code>opencode:</code> (<code>oc:</code>, <code>zen:</code>) — OpenCode Zen · env: <code>OPENCODE_API_KEY</code>
+<ul>
+<li>Sample models: <code>deepseek-v4-flash-free</code>, <code>nemotron-3-ultra-free</code>, <code>mimo-v2.5-free</code>, <code>big-pickle</code>
+</li>
+</ul>
+</li>
+<li><code>github:</code> (<code>ghmodels:</code>) — GitHub Models · env: <code>GITHUB_TOKEN</code>
+<ul>
+<li>Sample models: <code>openai/gpt-4.1</code>, <code>meta/llama-3.3-70b-instruct</code>
+</li>
+</ul>
+</li>
+<li><code>nvidia:</code> (<code>nim:</code>, <code>nv:</code>) — NVIDIA NIM · env: <code>NVIDIA_API_KEY</code>
+<ul>
+<li>Sample models: <code>nvidia/llama-3.3-nemotron-super-49b-v1</code>
+</li>
+</ul>
+</li>
+<li><code>nebius:</code> — Nebius Token Factory · env: <code>NEBIUS_API_KEY</code>
+<ul>
+<li>Sample models: <code>deepseek-ai/DeepSeek-R1</code>, <code>Qwen/Qwen3-Coder-480B-A35B-Instruct</code>
+</li>
+</ul>
+</li>
+<li><code>featherless:</code> — Featherless AI · env: <code>FEATHERLESS_API_KEY</code>
+<ul>
+<li>Sample models: <code>Qwen/Qwen3-Coder-30B-A3B-Instruct</code>
+</li>
+</ul>
+</li>
+<li><code>arcee:</code> — Arcee AI · env: <code>ARCEE_API_KEY</code>, <code>ARCEE_TOKEN</code>
+<ul>
+<li>Sample models: <code>virtuoso-large</code>, <code>coder-large</code>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="private-european-zdr-crypto-funded">Private, European, ZDR &amp; Crypto-Funded</h3>
+<ul>
+<li><code>hetzner:</code> (<code>htz:</code>) — Hetzner AI (EU) · env: <code>HETZNER_INFERENCE_TOKEN</code>, <code>HETZNER_API_KEY</code>
+<ul>
+<li>Sample models: <code>glm-5.3</code>, <code>qwen3-coder</code>
+</li>
+</ul>
+</li>
+<li><code>scaleway:</code> (<code>scw:</code>) — Scaleway (EU/ZDR) · env: <code>SCW_SECRET_KEY</code>, <code>SCALEWAY_API_KEY</code>
+<ul>
+<li>Sample models: <code>qwen3-coder-30b-a3b-instruct</code>, <code>llama-3.3-70b-instruct</code>
+</li>
+</ul>
+</li>
+<li><code>venice:</code> (<code>veniceai:</code>) — Venice.ai (ZDR) · env: <code>VENICE_API_KEY</code>
+<ul>
+<li>Sample models: <code>abliteration-abliterated-model-large-v2</code>, <code>z-ai-glm-5-3</code>, <code>z-ai-glm-5-3-flash</code>, <code>glm-5-3-flash-uncensored</code>
+</li>
+</ul>
+</li>
+<li><code>zai:</code> (<code>z.ai:</code>, <code>zhipu:</code>, <code>glm:</code>) — Z.ai (GLM) · env: <code>ZAI_API_KEY</code>, <code>ZHIPU_API_KEY</code>
+<ul>
+<li>Sample models: <code>glm-5.3</code>, <code>glm-5</code>, <code>glm-4.7</code>
+</li>
+</ul>
+</li>
+<li><code>chutes:</code> — Chutes (ZDR/TEE) · env: <code>CHUTES_API_KEY</code>
+<ul>
+<li>Sample models: <code>zai-org/GLM-5</code>, <code>deepseek-ai/DeepSeek-R1</code>
+</li>
+</ul>
+</li>
+<li><code>nanogpt:</code> (<code>nano-gpt:</code>) — NanoGPT (ZDR) · env: <code>NANOGPT_API_KEY</code>
+<ul>
+<li>Sample models: <code>zai-org/glm-5</code>, <code>deepseek/deepseek-r1</code>
+</li>
+</ul>
+</li>
+<li><code>tinfoil:</code> — Tinfoil (TEE) · env: <code>TINFOIL_API_KEY</code>
+<ul>
+<li>Sample models: <code>llama3-3-70b</code>, <code>deepseek-r1-0528</code>
+</li>
+</ul>
+</li>
+<li><code>phala:</code> (<code>redpill:</code>) — Phala / RedPill (TEE) · env: <code>PHALA_API_KEY</code>, <code>REDPILL_API_KEY</code>
+<ul>
+<li>Sample models: <code>deepseek/deepseek-r1</code>, <code>phala/gpt-oss-120b</code>
+</li>
+</ul>
+</li>
+<li><code>ppq:</code> (<code>payperq:</code>) — PayPerQ (Lightning/Crypto) · env: <code>PPQ_API_KEY</code>
+<ul>
+<li>Sample models: <code>claude-sonnet-4-5</code>, <code>gpt-5</code>, <code>deepseek-r1</code>
+</li>
+</ul>
+</li>
+<li><code>routstr:</code> — Routstr (Cashu eCash) · env: <code>ROUTSTR_API_KEY</code>
+<ul>
+<li>Sample models: <code>deepseek/deepseek-r1</code>, <code>anthropic/claude-sonnet-4</code>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="local-models">Local Models</h3>
+<ul>
+<li><code>ollama:</code> — Ollama local daemon · env: <code>OLLAMA_API_KEY</code> (optional)
+<ul>
+<li>Sample models: <code>qwen3-coder</code>, <code>llama3.3</code>, <code>deepseek-r1</code>, <code>gemma3</code>
+</li>
+</ul>
+</li>
+<li><code>lmstudio:</code> (<code>lms:</code>) — LM Studio local server · env: <code>LMSTUDIO_API_KEY</code> (optional)
+<ul>
+<li>Sample models: <code>local-model</code>
+</li>
+</ul>
+</li>
+<li><code>huggingface:</code> (<code>hf:</code>, <code>local:</code>) — Local GGUF / Hugging Face weights · env: <code>HF_TOKEN</code>
+<ul>
+<li>Sample models: <code>gemma</code>, <code>qwen3-8b</code>, <code>llama3.2</code>, <code>deepseek-r1</code>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="enterprise-cloud">Enterprise Cloud</h3>
+<ul>
+<li><code>bedrock:</code> (<code>amazon-bedrock:</code>, <code>aws-bedrock:</code>) — Amazon Bedrock · env: <code>AWS_BEARER_TOKEN_BEDROCK</code>, <code>AWS_ACCESS_KEY_ID</code>
+<ul>
+<li>Sample models: <code>anthropic.claude-sonnet-4-20250514-v1:0</code>
+</li>
+</ul>
+</li>
+<li><code>vertex:</code> (<code>google-vertex:</code>) — Google Vertex AI · env: <code>VERTEX_API_KEY</code>, <code>GOOGLE_CLOUD_PROJECT</code>
+<ul>
+<li>Sample models: <code>claude-sonnet-4@20250514</code>, <code>gemini-2.5-pro</code>
+</li>
+</ul>
+</li>
+<li><code>azure:</code> (<code>azure-openai:</code>, <code>foundry:</code>) — Azure OpenAI / Foundry · env: <code>AZURE_OPENAI_API_KEY</code>, <code>AZURE_API_KEY</code>
+<ul>
+<li>Sample models: <code>gpt-4.1</code>, <code>gpt-5</code>, <code>o4-mini</code>
+</li>
+</ul>
+</li>
+</ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/keybindings"><span>Previous</span><strong>← Keybindings</strong></a><a class="next" href="/docs/output-styles"><span>Next</span><strong>Output Styles →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
@@ -204,7 +421,8 @@
           <li><a href="#selecting-a-model">Selecting a Model</a></li>
           <li><a href="#thinking-effort">Thinking Effort</a></li>
           <li><a href="#prompt-caching">Prompt Caching</a></li>
-          <li><a href="#optional-auto-routing">Optional Auto-Routing</a></li>
+          <li><a href="#auto-routing-pools">Auto-Routing &amp; Pools</a></li>
+          <li><a href="#built-in-providers-prefixes-32">Built-In Providers &amp; Prefixes (32)</a></li>
         </ol>
       </aside>
     </div>

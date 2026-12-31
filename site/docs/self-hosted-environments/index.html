@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Self-Hosted &amp; Azlin — Kraut Code Docs</title>
-  <meta name="description" content="Run Kraut Code with local models, self-hosted relays, /ship deploys, and private backups." />
+  <meta name="description" content="Run Kraut Code with local models, self-hosted relays, kraut ship deploys, and private backups." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,24 +165,32 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code works nicely with self-hosted infrastructure and Azlin services:</p>
+        <p>Kraut Code runs cleanly with your own infrastructure and optional Azlin services (self-hosted reverse proxy, encrypted cloud drives, and mobile relay).</p>
+<h2 id="what-you-can-self-host">What You Can Self-Host</h2>
 <ul>
-<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a folder via <code>azproxy deploy</code> with secret scanning and signed bundles.
+<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a folder through your <code>azproxy</code> mesh with secret scanning and signed bundles.
 </li>
-<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to S3-compatible Azlin Drives (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).
+<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to S3-compatible storage (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).
 </li>
-<li><strong>Local or self-hosted mobile relay</strong>: set <code>KRAUT_IROH_RELAY=off</code> (default LAN-only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL.
+<li><strong>Mobile relay</strong>: set <code>KRAUT_IROH_RELAY=off</code> (default LAN-only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL.
 </li>
 <li><strong>Document I/O (<code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>)</strong>: read Office files directly in sessions, convert HTML to PDF natively, and move files with <code>/import &lt;path&gt;</code> and <code>/export</code>.
 </li>
 </ul>
+<h2 id="examples">Examples</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut ship ./dist --site app.example.org --network prod
 kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run
 kraut archive --azlin --azlin-bucket my-drive-bucket</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>If you are hosting your own models, point Kraut at Ollama (<code>ollama:...</code>), Hetzner (<code>hetzner:...</code>), or any OpenAI-compatible URL in <code>~/.kraut/providers.json</code>.</p>
+<p>If you host your own inference server, point Kraut at Ollama (<code>ollama:...</code>), Hetzner (<code>hetzner:...</code>), or any OpenAI-compatible URL in <code>~/.kraut/providers.json</code>.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/remote-control"><span>Previous</span><strong>← Remote Control &amp; QR Pairing</strong></a><a class="next" href="/docs/updates-and-signing"><span>Next</span><strong>Updates &amp; Verification →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#what-you-can-self-host">What You Can Self-Host</a></li>
+          <li><a href="#examples">Examples</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

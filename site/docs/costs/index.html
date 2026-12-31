@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Costs &amp; Usage — Kraut Code Docs</title>
-  <meta name="description" content="Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis." />
+  <title>API Cost Optimization — Kraut Code Docs</title>
+  <meta name="description" content="Cut token spend with prompt caching, read deduplication, auto-routing, effort tuning, and retro analysis." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -121,7 +121,7 @@
 
   <section class="docs-hero">
     <div class="container">
-      <h1>Costs &amp; Usage</h1>
+      <h1>API Cost Optimization</h1>
     </div>
   </section>
 
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs" aria-current="page">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs" aria-current="page">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,50 +165,60 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Every completed turn is recorded locally in <code>~/.kraut/usage.jsonl</code> with token counts, cache hits, provider, model, and estimated USD cost. Nothing is uploaded anywhere.</p>
-<h2 id="inspecting-spend">Inspecting Spend</h2>
-<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage</code> with per-provider color coding and monthly spend totals.</figcaption></figure>
+        <p>Kraut Code tracks every completed turn locally in <code>~/.kraut/usage.jsonl</code> — token counts, cache reads/writes, provider, model, and estimated USD cost — with nothing uploaded anywhere. Use that data to cut API spend without slowing down real engineering work.</p>
+<h2 id="1-pick-the-right-effort-level">1. Pick the Right Effort Level</h2>
+<p>Reasoning depth directly drives output tokens. Tune it with <code>--effort</code> or <code>/effort</code>:</p>
 <ul>
-<li><strong><code>/overview</code></strong>: combined snapshot of your active sessions, spend, and archive health.
+<li>Use <code>low</code> or <code>medium</code> for straightforward edits, renames, and lookups.
 </li>
-<li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>): scrollable modal showing:
-<ul>
-<li>Current session tokens, cache read/write, cost, and context usage
+<li>Keep <code>high</code> (default) for multi-file refactors and debugging.
 </li>
-<li>Totals for <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>This month</strong>, and <strong>All-time</strong>
-</li>
-<li>A proportional cost-share bar colored by provider
-</li>
-<li><strong>By Provider</strong> and <strong>By Model</strong> breakdowns
+<li>Reserve <code>xhigh</code> or <code>max</code> for architecture design and tricky security reviews.
 </li>
 </ul>
-</li>
-<li><strong><code>kraut usage</code></strong>: prints the same summary in your terminal (honors <code>NO_COLOR=1</code>).
-</li>
-<li><strong><code>kraut usage --json</code></strong>: machine-readable JSON for scripts.
-</li>
-</ul>
-<h2 id="retro-cost-analysis">Retro Cost Analysis</h2>
-<figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage-retro.png" alt="Real macOS Terminal running kraut usage --retro" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage --retro</code> showing deterministic cheaper-model recommendations.</figcaption></figure>
+<h2 id="2-route-routine-work-automatically">2. Route Routine Work Automatically</h2>
+<p>Use <code>--model auto</code> (or a pool like <code>--model ant:auto:opus-4-6,sonnet-4-6,haiku</code>) so simpler prompts go to faster, cheaper, or local models while code reviews and security-sensitive tasks stay on your strongest model. See <a href="/docs/model-config#auto-routing-and-pools">Model Configuration</a>.</p>
+<h2 id="3-analyze-past-sessions-with-retro">3. Analyze Past Sessions With <code>--retro</code></h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut usage --retro</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>Scans your local session history, groups tasks by complexity (never downgrading code review or security tasks), suggests cheaper models that match each tier, and writes <code>~/.kraut/routing-profile.json</code> for <code>--model auto</code>.</p>
-<h2 id="caching-token-savings">Caching &amp; Token Savings</h2>
+<p>Scans your local session history, groups past prompts by complexity (never downgrading code review or security work), estimates how much cheaper models would have saved, and writes <code>~/.kraut/routing-profile.json</code> for <code>--model auto</code>.</p>
+<h2 id="4-take-advantage-of-caching-deduplication">4. Take Advantage of Caching &amp; Deduplication</h2>
 <ul>
-<li><strong>Read deduplication</strong> skips re-sending unchanged files that were already read in the session.
+<li><strong>Read deduplication</strong>: unchanged files already loaded in the session are not re-sent.
 </li>
-<li><strong>Extended prompt caching</strong> supports <code>ttl: &quot;1h&quot;</code> on Anthropic models for long pauses between turns.
+<li><strong>Extended prompt caching</strong>: pass <code>--cache-ttl 1h</code> on supported Anthropic models when taking longer pauses between turns.
 </li>
-<li><strong>Live pricing cache</strong> refreshes model rates from <code>models.dev</code> into <code>~/.kraut/pricing-cache.json</code>.
+<li><strong>Live pricing cache</strong>: Kraut refreshes model pricing locally into <code>~/.kraut/pricing-cache.json</code> so spend estimates stay current.
 </li>
 </ul>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/providers"><span>Previous</span><strong>← Providers &amp; Keyring</strong></a><a class="next" href="/docs/errors"><span>Next</span><strong>API Errors &amp; Recovery →</strong></a></nav>
+<h2 id="5-compact-archive-long-sessions">5. Compact &amp; Archive Long Sessions</h2>
+<ul>
+<li>Run <code>/compact</code> when a thread grows long to summarize older turns and cut per-turn input tokens.
+</li>
+<li>Run <code>/context</code> to see which system prompts, tools, or files are eating your context window.
+</li>
+<li>Set safety caps with <code>--max-turns &lt;n&gt;</code> and <code>--max-budget-usd &lt;usd&gt;</code> on automated runs.
+</li>
+</ul>
+<h2 id="inspecting-spend">Inspecting Spend</h2>
+<ul>
+<li><strong><code>/overview</code></strong> — combined snapshot of sessions, spend, and archive health.
+</li>
+<li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>) — current session tokens and cache hits, Today / 7d / Month / All-time totals, provider cost-share bar, and <strong>By Provider</strong> / <strong>By Model</strong> breakdowns.
+</li>
+<li><strong><code>kraut usage</code></strong> — terminal summary (honors <code>NO_COLOR=1</code>); add <code>--json</code> for scripts.
+</li>
+</ul>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/api-keys"><span>Previous</span><strong>← API Key Management</strong></a><a class="next" href="/docs/errors"><span>Next</span><strong>API Errors &amp; Recovery →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
+          <li><a href="#1-pick-the-right-effort-level">1. Pick the Right Effort Level</a></li>
+          <li><a href="#2-route-routine-work-automatically">2. Route Routine Work Automatically</a></li>
+          <li><a href="#3-analyze-past-sessions-with-retro">3. Analyze Past Sessions With --retro</a></li>
+          <li><a href="#4-take-advantage-of-caching-deduplication">4. Take Advantage of Caching &amp; Deduplication</a></li>
+          <li><a href="#5-compact-archive-long-sessions">5. Compact &amp; Archive Long Sessions</a></li>
           <li><a href="#inspecting-spend">Inspecting Spend</a></li>
-          <li><a href="#retro-cost-analysis">Retro Cost Analysis</a></li>
-          <li><a href="#caching-token-savings">Caching &amp; Token Savings</a></li>
         </ol>
       </aside>
     </div>

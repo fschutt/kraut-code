@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins" aria-current="page">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,34 +165,53 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Extend Kraut Code with reusable workflows, MCP tools, and <code>SKILL.md</code> instruction packs from Claude Code, OMP, or Pi ecosystems.</p>
-<h2 id="where-plugins-skills-are-loaded-from">Where Plugins &amp; Skills Are Loaded From</h2>
+        <p>Extend Kraut Code with reusable workflows, MCP servers, hooks, and <code>SKILL.md</code> instruction packs from Claude Code, OMP, or Pi (two other open coding harnesses).</p>
+<h2 id="discovery-paths">Discovery Paths</h2>
 <ul>
 <li><code>.claude/plugins/</code> in your repository
 </li>
 <li><code>--plugin-dir &lt;path&gt;</code> or <code>--plugin-url &lt;url&gt;</code> passed at startup
 </li>
-<li>External <code>SKILL.md</code> directories from OMP and Pi setups (auto-detected)
+<li>External <code>SKILL.md</code> directories (auto-detected): <code>~/.omp/skills/</code>, <code>~/.omp/plugins/*/skills/</code>, <code>~/.pi/skills/</code>, <code>.omp/skills/</code>, and <code>.pi/skills/</code>
 </li>
 </ul>
+<h2 id="plugin-directory-layout">Plugin Directory Layout</h2>
+<div class="docs-pre"><pre class="snippet"><code>my-plugin/
+  .claude-plugin/plugin.json   # or plugin.json
+  commands/*.md                # custom slash commands
+  skills/my-skill/SKILL.md     # reusable instructions
+  .mcp.json                    # bundled MCP servers
+  hooks/hooks.json             # bundled hooks</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="minimal-skill-md">Minimal <code>SKILL.md</code></h2>
+<div class="docs-pre"><pre class="snippet"><code>---
+name: release-check
+description: Verify tests, changelog, and release checksums before tagging.
+---
+
+1. Check `git status` is clean.
+2. Run the project test suite.
+3. Verify checksums match the built artifacts.</code></pre><button class="code-copy" type="button">Copy</button></div>
 <h2 id="managing-plugins">Managing Plugins</h2>
+<p><code>kraut plugins</code> is an alias for <code>kraut plugin</code>:</p>
 <div class="docs-pre"><pre class="snippet"><code>kraut plugin list
 kraut plugins marketplace list</code></pre><button class="code-copy" type="button">Copy</button></div>
-<p>Inside a running session:</p>
+<p>Inside a session:</p>
 <ul>
 <li><code>/plugin</code> — browse and manage installed plugins
 </li>
-<li><code>/skills</code> — list loaded skills
+<li><code>/skills</code> — list detected skills
 </li>
 <li><code>/reload-plugins</code> / <code>/reload-skills</code> — pick up changes without restarting
 </li>
 </ul>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/mcp"><span>Previous</span><strong>← MCP Servers</strong></a><a class="next" href="/docs/providers"><span>Next</span><strong>Providers &amp; Keyring →</strong></a></nav>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/mcp"><span>Previous</span><strong>← MCP Servers</strong></a><a class="next" href="/docs/api-keys"><span>Next</span><strong>API Key Management →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#where-plugins-skills-are-loaded-from">Where Plugins &amp; Skills Are Loaded From</a></li>
+          <li><a href="#discovery-paths">Discovery Paths</a></li>
+          <li><a href="#plugin-directory-layout">Plugin Directory Layout</a></li>
+          <li><a href="#minimal-skill-md">Minimal SKILL.md</a></li>
           <li><a href="#managing-plugins">Managing Plugins</a></li>
         </ol>
       </aside>

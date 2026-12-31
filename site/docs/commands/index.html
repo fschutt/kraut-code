@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -217,7 +217,7 @@
 </li>
 </ul>
 </li>
-<li><code>/ship</code> — publish built sites or release artifacts to your configured deployment target
+<li><code>kraut ship</code> *(CLI subcommand)* — publish built sites or release artifacts to your configured deployment target
 </li>
 </ul>
 <h2 id="documents-files">Documents &amp; Files</h2>
@@ -285,7 +285,7 @@
 <ul>
 <li><code>/desktop</code> — launch the native static Azul CPU GUI (<code>kraut gui</code>)
 </li>
-<li><code>/voice</code> — toggle push-to-talk dictation in GUI mode
+<li><code>/voice</code> — in the TUI, shows how to launch dictation; in <code>kraut gui</code>, use the <strong>Dictate (Voice)</strong> button
 </li>
 <li><code>/remote-control</code> — generate a local <code>azrv2</code> pairing offer and QR code for companion devices
 </li>

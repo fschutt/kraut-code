@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,20 +165,32 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Control how verbose and structured the assistant&#x27;s responses are. Run <code>/output-style</code> to cycle, or pass an explicit style name:</p>
+        <p>Control how verbose and structured Kraut Code&#x27;s responses are. Running <code>/output-style</code> with no arguments opens an interactive picker modal; passing a name switches immediately and saves <code>&quot;outputStyle&quot;</code> in <code>~/.kraut/settings.json</code>.</p>
+<h2 id="available-styles">Available Styles</h2>
 <ul>
-<li><code>/output-style default</code> — balanced explanations and code changes
+<li><code>/output-style default</code> — balanced explanations and code changes for everyday work
 </li>
 <li><code>/output-style concise</code> — short, direct answers with minimal commentary
 </li>
-<li><code>/output-style explanatory</code> — extra context explaining why changes were made
+<li><code>/output-style explanatory</code> — extra context explaining tradeoffs and why changes were made
 </li>
-<li><code>/output-style learning</code> — step-by-step walkthrough style for exploring unfamiliar codebases
+<li><code>/output-style learning</code> — step-by-step walkthroughs designed for exploring unfamiliar codebases
 </li>
 </ul>
+<h2 id="persisting-a-default">Persisting a Default</h2>
+<p>You can also set the style directly in <code>~/.kraut/settings.json</code> or <code>.kraut/settings.json</code>:</p>
+<div class="docs-pre"><pre class="snippet"><code>{
+  &quot;outputStyle&quot;: &quot;concise&quot;
+}</code></pre><button class="code-copy" type="button">Copy</button></div>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/model-config"><span>Previous</span><strong>← Model Configuration</strong></a><a class="next" href="/docs/memory"><span>Next</span><strong>Memory &amp; Context Files →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#available-styles">Available Styles</a></li>
+          <li><a href="#persisting-a-default">Persisting a Default</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

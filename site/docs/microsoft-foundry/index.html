@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,16 +165,25 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code supports <code>azure:</code> (<code>azure-openai</code>, <code>foundry</code>) directly through <code>OpenAiCompatProvider</code>.</p>
+        <p>Kraut Code supports Azure OpenAI and Microsoft Foundry with the <code>azure:</code> prefix (aliases: <code>azure-openai:</code>, <code>foundry:</code>).</p>
+<h2 id="configuration">Configuration</h2>
 <p>Set your deployment <code>baseUrl</code> in <code>~/.kraut/providers.json</code> and store your key in the OS keyring (or <code>AZURE_OPENAI_API_KEY</code> / <code>AZURE_API_KEY</code>):</p>
 <div class="docs-pre"><pre class="snippet"><code>{
   &quot;azure&quot;: {
     &quot;baseUrl&quot;: &quot;https://your-resource.openai.azure.com/openai/deployments/your-deployment&quot;
   }
 }</code></pre><button class="code-copy" type="button">Copy</button></div>
+<h2 id="usage">Usage</h2>
+<div class="docs-pre"><pre class="snippet"><code>kraut --model azure:gpt-5</code></pre><button class="code-copy" type="button">Copy</button></div>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/google-vertex-ai"><span>Previous</span><strong>← Google Vertex AI</strong></a><a class="next" href="/docs/permissions"><span>Next</span><strong>Permissions &amp; Folder Trust →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#configuration">Configuration</a></li>
+          <li><a href="#usage">Usage</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

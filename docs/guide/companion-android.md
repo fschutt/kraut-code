@@ -22,4 +22,4 @@ Set `KRAUT_IROH_RELAY` if you want to connect across networks instead of LAN-onl
 
 ## Android Companion
 
-The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. If you are building your own Android APK, follow the `azlin-companion` layout in the repository and wait until the window is ready before binding the network listener.
+The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. Your phone pairs directly with your machine over the local network by default — no cloud account required.

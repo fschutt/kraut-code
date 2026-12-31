@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -167,29 +167,31 @@
       <article class="docs-content pd-content">
         <p>Kraut Code asks before executing shell commands, editing files outside safe bounds, or calling mutating tools.</p>
 <h2 id="folder-trust-dialog">Folder Trust Dialog</h2>
-<p>When you open a folder for the first time, Kraut Code shows a trust prompt (<code>Yes, I trust this folder</code> / <code>No, exit</code>) linking here. Trust decisions are stored locally and can be reset at any time.</p>
+<p>When you open a folder for the first time, Kraut Code shows a trust prompt (<code>Yes, I trust this folder</code> / <code>No, exit</code>). Trust decisions are stored locally and can be reset at any time.</p>
 <h2 id="permission-modes-shift-tab-or-permissions">Permission Modes (<code>Shift+Tab</code> or <code>/permissions</code>)</h2>
 <ul>
 <li><code>manual</code> (default): prompts before risky tool calls.
 </li>
 <li><code>acceptEdits</code>: auto-accepts file edits inside the workspace while still confirming shell commands.
 </li>
-<li><code>plan</code>: read-only planning mode.
+<li><code>plan</code>: read-only planning mode for exploring and designing before edits.
+</li>
+<li><code>auto</code>: automatically approves routine workspace actions while still gating risky calls.
+</li>
+<li><code>dontAsk</code>: denies anything not explicitly allow-listed instead of prompting.
 </li>
 <li><code>bypassPermissions</code> (<code>--dangerously-skip-permissions</code>): skips confirmation prompts — use only in trusted folders or sandboxes.
 </li>
 </ul>
 <h2 id="allow-deny-rules">Allow / Deny Rules</h2>
-<p>Kraut Code reads Claude-compatible rules from <code>.claude/settings.local.json</code>, <code>.claude/settings.json</code>, and <code>~/.claude/settings.json</code>:</p>
+<p>Kraut Code reads Claude-compatible rules from <code>.kraut/settings.local.json</code>, <code>.kraut/settings.json</code>, <code>.claude/settings.local.json</code>, <code>.claude/settings.json</code>, and <code>~/.claude/settings.json</code>:</p>
 <ul>
 <li><code>--allowedTools &quot;Read,Grep,Bash(git status)&quot;</code>
 </li>
 <li><code>--disallowedTools &quot;Bash(rm -rf *)&quot;</code>
 </li>
-<li><code>--permission-prompt-tool &lt;mcp-tool&gt;</code> for headless approval hooks.
-</li>
 </ul>
-<p>Use <code>/permissions</code> in the TUI to inspect active rules and modes, or <code>/fewer-permission-prompts</code> to suggest scoped allow-list rules from your session history.</p>
+<p>Use <code>/permissions</code> in the TUI to inspect active rules and modes, or <code>/fewer-permission-prompts</code> to suggest scoped allow-list rules from your session history. See <a href="/docs/permission-modes">Permission Modes</a> for a side-by-side comparison and <a href="/docs/sandboxing">Sandboxing &amp; Search</a> for OS-level isolation.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/microsoft-foundry"><span>Previous</span><strong>← Azure OpenAI / Foundry</strong></a><a class="next" href="/docs/permission-modes"><span>Next</span><strong>Permission Modes →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">

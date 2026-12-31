@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Settings &amp; Configuration — Kraut Code Docs</title>
-  <meta name="description" content="Compatible ~/.claude/settings.json layering, --settings, and /config." />
+  <meta name="description" content="Settings layering across Kraut and Claude config files without storing plaintext keys." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,22 +165,38 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code reads the same layered settings files as Claude Code:</p>
+        <p>Kraut Code reads compatible JSON settings in layered order from lowest to highest precedence.</p>
+<h2 id="precedence-order">Precedence Order</h2>
 <ol>
-<li><code>~/.claude/settings.json</code> (user defaults)
+<li><code>~/.claude/settings.json</code> (user Claude defaults)
 </li>
-<li><code>.claude/settings.json</code> (shared project config)
+<li><code>~/.kraut/settings.json</code> (user Kraut defaults)
 </li>
-<li><code>.claude/settings.local.json</code> (local machine overrides)
+<li><code>.claude/settings.json</code> (project shared Claude config)
 </li>
-<li><code>--settings &lt;file-or-json&gt;</code> (CLI override)
+<li><code>.kraut/settings.json</code> (project shared Kraut config)
+</li>
+<li><code>.claude/settings.local.json</code> and <code>.kraut/settings.local.json</code> (git-ignored local overrides)
+</li>
+<li><code>--settings &lt;file-or-json&gt;</code> (CLI override for one run)
 </li>
 </ol>
 <p>Control which layers load with <code>--setting-sources user,project,local</code>, or inspect and toggle UI preferences interactively with <code>/config</code>.</p>
-<p>API keys are never written into settings files — Kraut Code stores them in the OS keyring (<code>kraut auth</code> or <code>/keys</code>).</p>
+<h2 id="example-settings-json">Example <code>settings.json</code></h2>
+<div class="docs-pre"><pre class="snippet"><code>{
+  &quot;outputStyle&quot;: &quot;concise&quot;,
+  &quot;effort&quot;: &quot;high&quot;
+}</code></pre><button class="code-copy" type="button">Copy</button></div>
+<p>API keys are never written into settings files — see <a href="/docs/api-keys">API Key Management</a>.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/updates-and-signing"><span>Previous</span><strong>← Updates &amp; Verification</strong></a><a class="next" href="/docs/env-vars"><span>Next</span><strong>Environment Variables →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#precedence-order">Precedence Order</a></li>
+          <li><a href="#example-settings-json">Example settings.json</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

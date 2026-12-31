@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Permission Modes — Kraut Code Docs</title>
-  <meta name="description" content="Compare manual, acceptEdits, plan, auto, and bypassPermissions modes." />
+  <meta name="description" content="Compare manual, acceptEdits, plan, auto, dontAsk, and bypassPermissions modes." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -166,21 +166,29 @@
       </aside>
       <article class="docs-content pd-content">
         <p>Cycle modes interactively with <code>Shift+Tab</code>, open <code>/permissions</code>, or pass <code>--permission-mode &lt;mode&gt;</code>.</p>
+<h2 id="mode-comparison">Mode Comparison</h2>
 <div class="doc-table-wrap"><table class="doc-table"><thead><tr>
 <th>Mode</th>
 <th>File Edits</th>
 <th>Shell Commands</th>
-<th>Use Case</th>
+<th>Best For</th>
 </tr></thead><tbody>
 <tr><td><code>manual</code></td><td>Ask</td><td>Ask</td><td>Default safe interactive coding</td></tr>
 <tr><td><code>acceptEdits</code></td><td>Allow in workspace</td><td>Ask</td><td>Rapid refactors</td></tr>
 <tr><td><code>plan</code></td><td>Read-only</td><td>Read-only</td><td>Exploring and designing before edits</td></tr>
-<tr><td><code>bypassPermissions</code></td><td>Allow</td><td>Allow</td><td>Trusted CI / sandboxed containers</td></tr>
+<tr><td><code>auto</code></td><td>Auto for routine edits</td><td>Auto for safe checks</td><td>Flowing with fewer prompts</td></tr>
+<tr><td><code>dontAsk</code></td><td>Allow-listed only</td><td>Allow-listed only</td><td>Strict non-interactive policies</td></tr>
+<tr><td><code>bypassPermissions</code></td><td>Allow</td><td>Allow</td><td>Trusted containers or sandboxes</td></tr>
 </tbody></table></div>
-<p>See <code>/docs/permissions</code> for allow/deny rules and <code>/docs/sandboxing</code> for OS-level containment.</p>
+<p>See <a href="/docs/permissions">Permissions &amp; Folder Trust</a> for allow/deny rules and <a href="/docs/sandboxing">Sandboxing &amp; Search</a> for OS-level containment.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/permissions"><span>Previous</span><strong>← Permissions &amp; Folder Trust</strong></a><a class="next" href="/docs/sandboxing"><span>Next</span><strong>Sandboxing &amp; Search →</strong></a></nav>
       </article>
-
+      <aside class="pd-toc" aria-label="On this page">
+        <p class="pd-toc-title">On this page</p>
+        <ol>
+          <li><a href="#mode-comparison">Mode Comparison</a></li>
+        </ol>
+      </aside>
     </div>
   </main>
 

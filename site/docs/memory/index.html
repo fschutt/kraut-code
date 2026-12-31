@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Memory &amp; Context Files — Kraut Code Docs</title>
-  <meta name="description" content="CLAUDE.md, AGENTS.md, and workspace instruction discovery." />
+  <meta name="description" content="CLAUDE.md, KRAUT.md, AGENTS.md, and workspace instruction discovery." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -97,7 +97,7 @@
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
           <li><a href="/docs/setup">Setup &amp; Install</a></li>
-          <li><a href="/docs/providers">Providers &amp; Keyring</a></li>
+          <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
         </ul>
@@ -143,8 +143,8 @@
         <a href="/docs/mcp">MCP Servers</a>
         <a href="/docs/plugins">Plugins &amp; Skills</a>
         <span class="docs-nav-group">Models &amp; Spend</span>
-        <a href="/docs/providers">Providers &amp; Keyring</a>
-        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/api-keys">API Key Management</a>
+        <a href="/docs/costs">API Cost Optimization</a>
         <a href="/docs/errors">API Errors &amp; Recovery</a>
         <a href="/docs/amazon-bedrock">Amazon Bedrock</a>
         <a href="/docs/google-vertex-ai">Google Vertex AI</a>
@@ -165,21 +165,37 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Kraut Code automatically reads project and user instruction files so you do not have to repeat conventions, build commands, or coding style in every prompt.</p>
+        <p>Kraut Code automatically reads project and user instruction files so you do not have to repeat build commands, conventions, or repo constraints in every prompt.</p>
 <h2 id="discovered-files">Discovered Files</h2>
+<p>Kraut walks up from your current working directory to the repository root looking for:</p>
 <ul>
-<li><code>CLAUDE.md</code> in your repository root and nested directories
+<li><code>CLAUDE.md</code> and <code>.claude/CLAUDE.md</code>
 </li>
-<li><code>AGENTS.md</code> if your repo uses agent instructions
+<li><code>CLAUDE.local.md</code> (git-ignored personal overrides)
 </li>
-<li>User-level instructions under <code>~/.claude/</code>
+<li><code>KRAUT.md</code>
+</li>
+<li><code>AGENTS.md</code>
 </li>
 </ul>
+<p>Plus user-level defaults:</p>
+<ul>
+<li><code>~/.claude/CLAUDE.md</code>
+</li>
+<li><code>~/.kraut/KRAUT.md</code>
+</li>
+</ul>
+<p>Pass <code>--bare</code> to skip automatic instruction discovery when running isolated one-off commands.</p>
+<h2 id="example-claude-md">Example <code>CLAUDE.md</code></h2>
+<div class="docs-pre"><pre class="snippet"><code># Project Notes
+- Run checks with `cargo test --workspace`
+- Keep edits minimal and avoid introducing `unsafe`
+- Generated docs live under `site/docs/` — rebuild with `python3 scripts/build-docs.py`</code></pre><button class="code-copy" type="button">Copy</button></div>
 <h2 id="commands">Commands</h2>
 <ul>
-<li><code>/memory</code> — inspect which context files are currently loaded into the session
+<li><code>/memory</code> — inspect and edit the loaded <code>CLAUDE.md</code> / <code>KRAUT.md</code> memory files.
 </li>
-<li><code>/init</code> — scan the repository and generate a concise starter <code>CLAUDE.md</code>
+<li><code>/init</code> — scan the repository and generate a starter <code>CLAUDE.md</code>.
 </li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/output-styles"><span>Previous</span><strong>← Output Styles</strong></a><a class="next" href="/docs/hooks"><span>Next</span><strong>Hooks →</strong></a></nav>
@@ -188,6 +204,7 @@
         <p class="pd-toc-title">On this page</p>
         <ol>
           <li><a href="#discovered-files">Discovered Files</a></li>
+          <li><a href="#example-claude-md">Example CLAUDE.md</a></li>
           <li><a href="#commands">Commands</a></li>
         </ol>
       </aside>
