@@ -2506,7 +2506,7 @@ async fn handle_tui_slash(
                     "Backend",
                     "azul::unified::speech::{Speech, SpeechSession, SpeechPreference::NativeFirst}",
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "Platform recognizers",
                     "Apple Speech on macOS/iOS, Builtin Whisper fallback on Linux/Windows/Android",
@@ -2685,10 +2685,10 @@ async fn handle_tui_slash(
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Effort", c.effort.to_string()).with_status(ItemStatus::Ok),
                 KeyValueItem::new("Output Style", c.output_style.to_string())
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                 KeyValueItem::new("Fast Mode", c.fast_mode.to_string())
-                    .with_status(ItemStatus::Info),
-                KeyValueItem::new("Brief Mode", c.brief.to_string()).with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
+                KeyValueItem::new("Brief Mode", c.brief.to_string()).with_status(ItemStatus::None),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Status Line".into(),
@@ -2714,25 +2714,25 @@ async fn handle_tui_slash(
             let items = if is_bedrock {
                 vec![
                     KeyValueItem::new("Provider prefix", "bedrock:<model-id>")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                     KeyValueItem::new("Region env", "AWS_REGION / AWS_DEFAULT_REGION")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                     KeyValueItem::new("Auth env", "AWS_ACCESS_KEY_ID / AWS_PROFILE")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                     KeyValueItem::new("Inspect", "Run `kraut providers show bedrock`")
                         .with_status(ItemStatus::Ok),
                 ]
             } else {
                 vec![
                     KeyValueItem::new("Provider prefix", "vertex:<model-id>")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                     KeyValueItem::new(
                         "Project env",
                         "CLOUD_ML_REGION / ANTHROPIC_VERTEX_PROJECT_ID",
                     )
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                     KeyValueItem::new("Auth", "Application Default Credentials (gcloud auth)")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                     KeyValueItem::new("Inspect", "Run `kraut providers show vertex`")
                         .with_status(ItemStatus::Ok),
                 ]
@@ -2752,15 +2752,13 @@ async fn handle_tui_slash(
             let cur = session.lock().await.clone();
             let total = usage_total.lock().await.clone();
             let cost = total.estimated_cost_usd(&c.model);
-            let sha = kraut_core::program_sha384()
-                .map(|s| s.chars().take(16).collect::<String>())
-                .unwrap_or_else(|| "unavailable".into());
+            let sha: String = kraut_core::program_sha384().chars().take(16).collect();
             let items = vec![
                 KeyValueItem::new("Version", format!("v{}", env!("CARGO_PKG_VERSION")))
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Binary SHA-384", format!("{sha}…")).with_status(ItemStatus::Ok),
                 KeyValueItem::new("Session ID", cur.session_id.clone())
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                 KeyValueItem::new("Model", format!("{}/{}", c.provider_id, c.model))
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Effort", c.effort.to_string()).with_status(ItemStatus::Ok),
@@ -2770,7 +2768,7 @@ async fn handle_tui_slash(
                 )
                 .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Working Dir", c.cwd.display().to_string())
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "Session Cost",
                     format!(
@@ -2792,7 +2790,7 @@ async fn handle_tui_slash(
                         provs.join(", ")
                     }
                 })
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Session Status".into(),
@@ -2846,14 +2844,14 @@ async fn handle_tui_slash(
             for s in kraut_core::discover_external_skills(&cwd) {
                 items.push(
                     KeyValueItem::new(format!("/{} (ext)", s.name), s.description)
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                 );
             }
             for p in loaded_plugins {
                 for s in &p.skills {
                     items.push(
                         KeyValueItem::new(format!("/{}:{}", p.name, s.name), s.description.clone())
-                            .with_status(ItemStatus::Info),
+                            .with_status(ItemStatus::None),
                     );
                 }
             }
@@ -2895,7 +2893,7 @@ async fn handle_tui_slash(
                         "No background agents",
                         "Start one with `kraut --bg <prompt>`",
                     )
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                 ]
             } else {
                 records
@@ -2905,7 +2903,7 @@ async fn handle_tui_slash(
                         let status = match r.status {
                             kraut_core::bg::BgStatus::Running => ItemStatus::Ok,
                             kraut_core::bg::BgStatus::Stopped => ItemStatus::Warning,
-                            kraut_core::bg::BgStatus::Exited => ItemStatus::Info,
+                            kraut_core::bg::BgStatus::Exited => ItemStatus::None,
                         };
                         KeyValueItem::new(
                             label,
@@ -2945,7 +2943,7 @@ async fn handle_tui_slash(
             if items.is_empty() {
                 items.push(
                     KeyValueItem::new("No workflows found", "Looked in .github/workflows/")
-                        .with_status(ItemStatus::Info),
+                        .with_status(ItemStatus::None),
                 );
             }
             let _ = ev_tx.send(TuiEvent::OpenInspector {
@@ -2965,9 +2963,9 @@ async fn handle_tui_slash(
                     "Releases",
                     "https://github.com/fschutt/kraut-code/releases",
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
                 KeyValueItem::new("Check updates", "Run `/upgrade` or `kraut update --check`")
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Changelog".into(),
@@ -2991,7 +2989,7 @@ async fn handle_tui_slash(
                 KeyValueItem::new("Total turns", summary.total_turns.to_string())
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Sessions tracked", summary.unique_sessions.to_string())
-                    .with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
                 KeyValueItem::new("Today spend", format!("${:.4}", summary.today_cost_usd))
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("7d spend", format!("${:.4}", summary.last_7d_cost_usd))
@@ -3001,13 +2999,13 @@ async fn handle_tui_slash(
                     format!("${:.4}", summary.this_month_cost_usd),
                 )
                 .with_status(ItemStatus::Ok),
-                KeyValueItem::new("Top provider", top_provider).with_status(ItemStatus::Info),
-                KeyValueItem::new("Top model", top_model).with_status(ItemStatus::Info),
+                KeyValueItem::new("Top provider", top_provider).with_status(ItemStatus::None),
+                KeyValueItem::new("Top model", top_model).with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "Retro analysis",
                     "Run `kraut usage --retro` for downgrade savings",
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Insights".into(),
@@ -3023,13 +3021,13 @@ async fn handle_tui_slash(
                 KeyValueItem::new("Key storage", "OS keyring / Keychain (never logged)")
                     .with_status(ItemStatus::Ok),
                 KeyValueItem::new("Sandbox backend", sb.backend.label())
-                    .with_status(ItemStatus::Info),
-                KeyValueItem::new("Sandbox mode", sb.mode.as_str()).with_status(ItemStatus::Info),
+                    .with_status(ItemStatus::None),
+                KeyValueItem::new("Sandbox mode", sb.mode.as_str()).with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "Session storage",
                     "Local JSONL (~/.kraut/sessions & ~/.claude/projects)",
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Privacy Settings".into(),
@@ -3052,7 +3050,7 @@ async fn handle_tui_slash(
                     "Truecolor",
                     std::env::var("COLORTERM").unwrap_or_else(|_| "not set".into()),
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "Drag & drop",
                     "Supported (paths are automatically unescaped)",
@@ -3082,7 +3080,7 @@ async fn handle_tui_slash(
                     "TERM_PROGRAM",
                     std::env::var("TERM_PROGRAM").unwrap_or_else(|_| "unset".into()),
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
                 KeyValueItem::new(
                     "VSCODE_IPC_HOOK",
                     if std::env::var_os("VSCODE_IPC_HOOK_CLI").is_some() {
@@ -3091,7 +3089,7 @@ async fn handle_tui_slash(
                         "not detected"
                     },
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::None),
                 KeyValueItem::new("Desktop GUI", "Run `/desktop` (`kraut gui`) anytime")
                     .with_status(ItemStatus::Ok),
             ];
