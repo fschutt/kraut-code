@@ -139,7 +139,6 @@
   <section class="docs-hero">
     <div class="container">
       <h1>Azure OpenAI / Foundry</h1>
-      <p class="docs-hero-lead">Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.</p>
     </div>
   </section>
 
@@ -154,7 +153,6 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
         <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
@@ -184,8 +182,7 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut providers</code> listing all 32 built-in providers and auth status.</figcaption></figure>
-<p>Kraut Code supports <code>azure:</code> (<code>azure-openai</code>, <code>foundry</code>) directly through <code>OpenAiCompatProvider</code>.</p>
+        <p>Kraut Code supports <code>azure:</code> (<code>azure-openai</code>, <code>foundry</code>) directly through <code>OpenAiCompatProvider</code>.</p>
 <p>Set your deployment <code>baseUrl</code> in <code>~/.kraut/providers.json</code> and store your key in the OS keyring (or <code>AZURE_OPENAI_API_KEY</code> / <code>AZURE_API_KEY</code>):</p>
 <div class="docs-pre"><pre class="snippet"><code>{
   &quot;azure&quot;: {

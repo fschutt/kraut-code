@@ -139,7 +139,6 @@
   <section class="docs-hero">
     <div class="container">
       <h1>Updates &amp; Verification</h1>
-      <p class="docs-hero-lead">Auto-update, rollback, SHA-384 checksums, and signed releases.</p>
     </div>
   </section>
 
@@ -154,7 +153,6 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
         <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
@@ -184,8 +182,7 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut docs</code> — offline Markdown documentation built straight into the binary.</figcaption></figure>
-<p>Kraut Code ships a built-in auto-updater and verifies every downloaded binary before swapping it in — no GPG or <code>minisign</code> needed.</p>
+        <p>Kraut Code ships a built-in auto-updater and verifies every downloaded binary before swapping it in — no GPG or <code>minisign</code> needed.</p>
 <h2 id="updating-kraut-code">Updating Kraut Code</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut update --check           # check for a newer release without installing
 kraut update                   # download, verify checksum &amp; signature, swap atomically

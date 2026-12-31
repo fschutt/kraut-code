@@ -131,25 +131,6 @@ Press `/` in the TUI to open the fuzzy command palette. Kraut Code includes Clau
 """,
     ),
     (
-        "headless",
-        "Headless & SDK Print Mode",
-        "Using kraut -p, --output-format json/stream-json, and --json-schema in CI.",
-        """# Headless & SDK Print Mode
-
-```sh
-kraut -p --model haiku "Summarize the latest commit"
-kraut -p --output-format json --no-session-persistence "Reply OK"
-kraut -p --output-format stream-json --verbose "Inspect Cargo.toml"
-```
-
-## JSON Envelope Parity
-`--output-format json` emits the Claude Code SDK envelope (`type`, `subtype`, `is_error`, `duration_ms`, `duration_api_ms`, `num_turns`, `result`, `structured_output`, `stop_reason`, `terminal_reason`, `session_id`, `total_cost_usd`, `usage`, `modelUsage`, `permission_denials`, `uuid`, plus `provider` and `model`).
-
-## Streaming NDJSON
-`--output-format stream-json` emits `system` (`init`), `assistant` (`text` / `thinking` / `tool_use`), `user` (`tool_result`), and `result` (`success` / `error`) lines.
-""",
-    ),
-    (
         "hooks",
         "Hooks",
         "Automate shell checks around tool calls and session lifecycle events.",
@@ -410,7 +391,7 @@ def read_workspace_version() -> str:
 # Grouped left-sidebar navigation (mirrors azul-doc site_map / docs_pages).
 NAV_GROUPS: list[tuple[str, list[str]]] = [
     ("Start", ["setup", "interactive-mode", "cli-reference", "commands", "keybindings"]),
-    ("Daily Coding", ["headless", "model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
+    ("Daily Coding", ["model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
     ("Models & Spend", ["providers", "costs", "errors", "amazon-bedrock", "google-vertex-ai", "microsoft-foundry"]),
     ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "data-usage", "sessions-and-archive"]),
     ("Desktop & Self-Hosted", ["remote-control", "self-hosted-environments", "updates-and-signing", "settings", "env-vars", "changelog"]),
@@ -515,7 +496,6 @@ PAGE_DEFAULT_SHOT: dict[str, str] = {
     "settings": "help",
     "cli-reference": "help",
     "commands": "docs",
-    "headless": "usage",
     "hooks": "sandbox",
     "mcp": "providers",
     "memory": "docs",
@@ -891,7 +871,6 @@ def page_shell(
   <section class="docs-hero">
     <div class="container">
       <h1>{html.escape(title)}</h1>
-      <p class="docs-hero-lead">{html.escape(description)}</p>
     </div>
   </section>
 
@@ -1005,10 +984,7 @@ def main() -> None:
             md = (GUIDE_DIR / content.removeprefix("guide:")).read_text(encoding="utf-8")
         else:
             md = content
-        body, toc, saw_shot = render_markdown(md, version=version)
-        shot_key = PAGE_DEFAULT_SHOT.get(slug, "archive")
-        if not saw_shot and shot_key in SHOTS:
-            body = render_figure(shot_key) + "\n" + body
+        body, toc, _saw_shot = render_markdown(md, version=version)
         pager_parts = []
         if idx > 0:
             ps = ordered_slugs[idx - 1]
@@ -1042,25 +1018,12 @@ def main() -> None:
             ),
             encoding="utf-8",
         )
-        thumb_src, _, thumb_alt = SHOTS.get(shot_key, SHOTS["archive"])
-        if not (ROOT / "site" / thumb_src.lstrip("/")).is_file():
-            thumb_src, _, thumb_alt = SHOTS["archive"]
         cards.append(
             f'<a class="feature-card doc-card" href="/docs/{slug}">'
-            f'<img class="doc-card-thumb" src="{thumb_src}" alt="{html.escape(thumb_alt)}" loading="lazy" />'
             f"<h3>{html.escape(title)}</h3><p>{html.escape(summary)}</p></a>"
         )
 
-    index_body = (
-        "<p>Guides and references for Kraut Code — full Claude CLI compatibility "
-        "(including <code>/ship</code>), local sandboxing &amp; <code>/ci</code> dispatch, "
-        "auto-detected Pi &amp; OMP plugins, session archiving &amp; cost control, "
-        "quick branching &amp; subagent freezing (<code>/btw</code>, <code>/freeze</code>), "
-        "layered Brave / x402 / RAG search, and native <code>docx</code>/<code>xlsx</code>/"
-        "<code>html</code>/<code>pdf</code> document I/O. Read offline anytime with "
-        "<code>kraut docs</code> or <code>/help</code> → <strong>Docs</strong>.</p>"
-        '<div class="features-grid">' + "\n".join(cards) + "</div>"
-    )
+    index_body = '<div class="features-grid">' + "\n".join(cards) + "</div>"
     (SITE_DOCS / "index.html").write_text(
         page_shell(
             slug=None,

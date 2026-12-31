@@ -139,7 +139,6 @@
   <section class="docs-hero">
     <div class="container">
       <h1>Kraut Code Documentation</h1>
-      <p class="docs-hero-lead">Plain-language guides for CLI flags, slash commands, providers, sandboxing, search, archiving, and document I/O.</p>
     </div>
   </section>
 
@@ -154,7 +153,6 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
         <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
@@ -184,36 +182,35 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Guides and references for Kraut Code — full Claude CLI compatibility (including <code>/ship</code>), local sandboxing &amp; <code>/ci</code> dispatch, auto-detected Pi &amp; OMP plugins, session archiving &amp; cost control, quick branching &amp; subagent freezing (<code>/btw</code>, <code>/freeze</code>), layered Brave / x402 / RAG search, and native <code>docx</code>/<code>xlsx</code>/<code>html</code>/<code>pdf</code> document I/O. Read offline anytime with <code>kraut docs</code> or <code>/help</code> → <strong>Docs</strong>.</p><div class="features-grid"><a class="feature-card doc-card" href="/docs/setup"><img class="doc-card-thumb" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><h3>Setup &amp; Install</h3><p>Install Kraut Code, verify SHA-384, and run your first session.</p></a>
-<a class="feature-card doc-card" href="/docs/interactive-mode"><img class="doc-card-thumb" src="/screenshots/native-kraut-tui.png" alt="Real macOS Terminal running Kraut Code TUI" loading="lazy" /><h3>Interactive TUI Mode</h3><p>Scrolling welcome header, markdown rendering, drag-and-drop, and focus mode.</p></a>
-<a class="feature-card doc-card" href="/docs/cli-reference"><img class="doc-card-thumb" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><h3>CLI Reference</h3><p>Flags, subcommands, aliases, and examples for kraut.</p></a>
-<a class="feature-card doc-card" href="/docs/commands"><img class="doc-card-thumb" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs" loading="lazy" /><h3>Slash Commands</h3><p>Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.</p></a>
-<a class="feature-card doc-card" href="/docs/keybindings"><img class="doc-card-thumb" src="/screenshots/btw-overlay.svg" alt="Kraut Code /btw side-question overlay" loading="lazy" /><h3>Keybindings</h3><p>Keyboard shortcuts for transcript scrolling, modals, and mode switching.</p></a>
-<a class="feature-card doc-card" href="/docs/headless"><img class="doc-card-thumb" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" /><h3>Headless &amp; SDK Print Mode</h3><p>Using kraut -p, --output-format json/stream-json, and --json-schema in CI.</p></a>
-<a class="feature-card doc-card" href="/docs/model-config"><img class="doc-card-thumb" src="/screenshots/kev-optin.svg" alt="Kraut Code Kev-0.6B opt-in modal" loading="lazy" /><h3>Model Configuration &amp; Auto Routing</h3><p>Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing.</p></a>
-<a class="feature-card doc-card" href="/docs/output-styles"><img class="doc-card-thumb" src="/screenshots/haiku-code-review.svg" alt="Kraut Code deterministic Haiku code review render" loading="lazy" /><h3>Output Styles</h3><p>Switch between default, concise, explanatory, and learning response styles.</p></a>
-<a class="feature-card doc-card" href="/docs/memory"><img class="doc-card-thumb" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs" loading="lazy" /><h3>Memory &amp; Context Files</h3><p>CLAUDE.md, AGENTS.md, and workspace instruction discovery.</p></a>
-<a class="feature-card doc-card" href="/docs/hooks"><img class="doc-card-thumb" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><h3>Hooks</h3><p>Automate shell checks around tool calls and session lifecycle events.</p></a>
-<a class="feature-card doc-card" href="/docs/mcp"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>MCP Servers</h3><p>Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p></a>
-<a class="feature-card doc-card" href="/docs/plugins"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>Plugins &amp; Skills</h3><p>Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.</p></a>
-<a class="feature-card doc-card" href="/docs/providers"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>Providers &amp; Keyring</h3><p>32 built-in providers, OS keyring storage, --model auto, and local models.</p></a>
-<a class="feature-card doc-card" href="/docs/costs"><img class="doc-card-thumb" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" /><h3>Costs &amp; Usage</h3><p>Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.</p></a>
-<a class="feature-card doc-card" href="/docs/errors"><img class="doc-card-thumb" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /keys and /sandbox modal" loading="lazy" /><h3>API Errors &amp; Recovery</h3><p>Interactive API error modal, automatic key detection, and rate-limit guidance.</p></a>
-<a class="feature-card doc-card" href="/docs/amazon-bedrock"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>Amazon Bedrock</h3><p>Using Bedrock models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/google-vertex-ai"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>Google Vertex AI</h3><p>Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/microsoft-foundry"><img class="doc-card-thumb" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><h3>Azure OpenAI / Foundry</h3><p>Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.</p></a>
-<a class="feature-card doc-card" href="/docs/permissions"><img class="doc-card-thumb" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /keys and /sandbox modal" loading="lazy" /><h3>Permissions &amp; Folder Trust</h3><p>How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust.</p></a>
-<a class="feature-card doc-card" href="/docs/permission-modes"><img class="doc-card-thumb" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><h3>Permission Modes</h3><p>Compare manual, acceptEdits, plan, auto, and bypassPermissions modes.</p></a>
-<a class="feature-card doc-card" href="/docs/sandboxing"><img class="doc-card-thumb" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><h3>Sandboxing &amp; Search</h3><p>macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.</p></a>
-<a class="feature-card doc-card" href="/docs/security"><img class="doc-card-thumb" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><h3>Security &amp; Safety</h3><p>How Kraut Code keeps your keys, files, and shell commands safe.</p></a>
-<a class="feature-card doc-card" href="/docs/data-usage"><img class="doc-card-thumb" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" /><h3>Data Usage &amp; Privacy</h3><p>Local-first by default: no telemetry, local session logs, and archives you control.</p></a>
-<a class="feature-card doc-card" href="/docs/sessions-and-archive"><img class="doc-card-thumb" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list showing session sizes oldest-first" loading="lazy" /><h3>Sessions &amp; Archive</h3><p>Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p></a>
-<a class="feature-card doc-card" href="/docs/remote-control"><img class="doc-card-thumb" src="/screenshots/native-kraut-gui-chat.png" alt="Kraut Code static Azul GUI Chat view" loading="lazy" /><h3>Remote Control &amp; QR Pairing</h3><p>Pair your phone over your local network with a QR code — no cloud account needed.</p></a>
-<a class="feature-card doc-card" href="/docs/self-hosted-environments"><img class="doc-card-thumb" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" /><h3>Self-Hosted &amp; Azlin</h3><p>Run Kraut Code with local models, self-hosted relays, /ship deploys, and private backups.</p></a>
-<a class="feature-card doc-card" href="/docs/updates-and-signing"><img class="doc-card-thumb" src="/screenshots/native-kraut-docs.png" alt="Real macOS Terminal running kraut docs" loading="lazy" /><h3>Updates &amp; Verification</h3><p>Auto-update, rollback, SHA-384 checksums, and signed releases.</p></a>
-<a class="feature-card doc-card" href="/docs/settings"><img class="doc-card-thumb" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><h3>Settings &amp; Configuration</h3><p>Compatible ~/.claude/settings.json layering, --settings, and /config.</p></a>
-<a class="feature-card doc-card" href="/docs/env-vars"><img class="doc-card-thumb" src="/screenshots/native-kraut-private.png" alt="Real macOS Terminal running kraut providers --category private" loading="lazy" /><h3>Environment Variables</h3><p>Environment variables controlling auth, relays, search, updates, and debugging.</p></a>
-<a class="feature-card doc-card" href="/docs/changelog"><img class="doc-card-thumb" src="/screenshots/native-kraut-help.png" alt="Real macOS Terminal running kraut --help" loading="lazy" /><h3>Changelog &amp; Releases</h3><p>Release history, SHA-384 sidecars, and upgrade instructions.</p></a></div>
+        <div class="features-grid"><a class="feature-card doc-card" href="/docs/setup"><h3>Setup &amp; Install</h3><p>Install Kraut Code, verify SHA-384, and run your first session.</p></a>
+<a class="feature-card doc-card" href="/docs/interactive-mode"><h3>Interactive TUI Mode</h3><p>Scrolling welcome header, markdown rendering, drag-and-drop, and focus mode.</p></a>
+<a class="feature-card doc-card" href="/docs/cli-reference"><h3>CLI Reference</h3><p>Flags, subcommands, aliases, and examples for kraut.</p></a>
+<a class="feature-card doc-card" href="/docs/commands"><h3>Slash Commands</h3><p>Built-in slash commands for sessions, branching, sandboxing, search, docs, and more.</p></a>
+<a class="feature-card doc-card" href="/docs/keybindings"><h3>Keybindings</h3><p>Keyboard shortcuts for transcript scrolling, modals, and mode switching.</p></a>
+<a class="feature-card doc-card" href="/docs/model-config"><h3>Model Configuration &amp; Auto Routing</h3><p>Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing.</p></a>
+<a class="feature-card doc-card" href="/docs/output-styles"><h3>Output Styles</h3><p>Switch between default, concise, explanatory, and learning response styles.</p></a>
+<a class="feature-card doc-card" href="/docs/memory"><h3>Memory &amp; Context Files</h3><p>CLAUDE.md, AGENTS.md, and workspace instruction discovery.</p></a>
+<a class="feature-card doc-card" href="/docs/hooks"><h3>Hooks</h3><p>Automate shell checks around tool calls and session lifecycle events.</p></a>
+<a class="feature-card doc-card" href="/docs/mcp"><h3>MCP Servers</h3><p>Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p></a>
+<a class="feature-card doc-card" href="/docs/plugins"><h3>Plugins &amp; Skills</h3><p>Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.</p></a>
+<a class="feature-card doc-card" href="/docs/providers"><h3>Providers &amp; Keyring</h3><p>32 built-in providers, OS keyring storage, --model auto, and local models.</p></a>
+<a class="feature-card doc-card" href="/docs/costs"><h3>Costs &amp; Usage</h3><p>Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.</p></a>
+<a class="feature-card doc-card" href="/docs/errors"><h3>API Errors &amp; Recovery</h3><p>Interactive API error modal, automatic key detection, and rate-limit guidance.</p></a>
+<a class="feature-card doc-card" href="/docs/amazon-bedrock"><h3>Amazon Bedrock</h3><p>Using Bedrock models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/google-vertex-ai"><h3>Google Vertex AI</h3><p>Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/microsoft-foundry"><h3>Azure OpenAI / Foundry</h3><p>Configure Azure OpenAI and Microsoft Foundry deployments in Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/permissions"><h3>Permissions &amp; Folder Trust</h3><p>How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust.</p></a>
+<a class="feature-card doc-card" href="/docs/permission-modes"><h3>Permission Modes</h3><p>Compare manual, acceptEdits, plan, auto, and bypassPermissions modes.</p></a>
+<a class="feature-card doc-card" href="/docs/sandboxing"><h3>Sandboxing &amp; Search</h3><p>macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.</p></a>
+<a class="feature-card doc-card" href="/docs/security"><h3>Security &amp; Safety</h3><p>How Kraut Code keeps your keys, files, and shell commands safe.</p></a>
+<a class="feature-card doc-card" href="/docs/data-usage"><h3>Data Usage &amp; Privacy</h3><p>Local-first by default: no telemetry, local session logs, and archives you control.</p></a>
+<a class="feature-card doc-card" href="/docs/sessions-and-archive"><h3>Sessions &amp; Archive</h3><p>Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p></a>
+<a class="feature-card doc-card" href="/docs/remote-control"><h3>Remote Control &amp; QR Pairing</h3><p>Pair your phone over your local network with a QR code — no cloud account needed.</p></a>
+<a class="feature-card doc-card" href="/docs/self-hosted-environments"><h3>Self-Hosted &amp; Azlin</h3><p>Run Kraut Code with local models, self-hosted relays, /ship deploys, and private backups.</p></a>
+<a class="feature-card doc-card" href="/docs/updates-and-signing"><h3>Updates &amp; Verification</h3><p>Auto-update, rollback, SHA-384 checksums, and signed releases.</p></a>
+<a class="feature-card doc-card" href="/docs/settings"><h3>Settings &amp; Configuration</h3><p>Compatible ~/.claude/settings.json layering, --settings, and /config.</p></a>
+<a class="feature-card doc-card" href="/docs/env-vars"><h3>Environment Variables</h3><p>Environment variables controlling auth, relays, search, updates, and debugging.</p></a>
+<a class="feature-card doc-card" href="/docs/changelog"><h3>Changelog &amp; Releases</h3><p>Release history, SHA-384 sidecars, and upgrade instructions.</p></a></div>
         
       </article>
 

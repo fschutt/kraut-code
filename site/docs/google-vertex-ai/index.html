@@ -139,7 +139,6 @@
   <section class="docs-hero">
     <div class="container">
       <h1>Google Vertex AI</h1>
-      <p class="docs-hero-lead">Using Vertex AI models via an OpenAI-compatible gateway/proxy in Kraut Code.</p>
     </div>
   </section>
 
@@ -154,7 +153,6 @@
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
         <span class="docs-nav-group">Daily Coding</span>
-        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
         <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
         <a href="/docs/output-styles">Output Styles</a>
         <a href="/docs/memory">Memory &amp; Context Files</a>
@@ -184,8 +182,7 @@
         <a href="/docs/changelog">Changelog &amp; Releases</a>
       </aside>
       <article class="docs-content pd-content">
-        <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-providers.png" alt="Real macOS Terminal running kraut providers listing 32 providers" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut providers</code> listing all 32 built-in providers and auth status.</figcaption></figure>
-<p>Kraut Code recognizes the <code>vertex:</code> (<code>google-vertex</code>) provider prefix and <code>VERTEX_API_KEY</code> / <code>GOOGLE_CLOUD_PROJECT</code> metadata.</p>
+        <p>Kraut Code recognizes the <code>vertex:</code> (<code>google-vertex</code>) provider prefix and <code>VERTEX_API_KEY</code> / <code>GOOGLE_CLOUD_PROJECT</code> metadata.</p>
 <h2 id="current-support">Current Support</h2>
 <p>Today, <code>vertex:</code> routes through <code>OpenAiCompatProvider</code> when a custom <code>base_url</code> is set in <code>~/.kraut/providers.json</code> (native Google OAuth / ADC signing is not yet compiled in).</p>
 <p>Use <code>/setup-vertex</code> in the TUI to inspect configuration hints.</p>

@@ -788,33 +788,47 @@ h2 {
 }
 
 .install-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  position: relative;
+  display: block;
   margin: 12px 0;
-  padding: 8px 10px 8px 16px;
+  padding: 10px 72px 10px 16px;
   background: rgba(11, 16, 12, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35), var(--fl-shadow-1);
   font-family: var(--mono);
   font-size: 0.84rem;
-  max-width: 540px;
-  overflow-x: auto;
+  max-width: 580px;
+  overflow: hidden;
 }
 
 .install-box code,
 .ui-hero .install-box > code,
 .page-hero .install-box > code,
 .docs-hero .install-box > code {
+  display: block;
   color: var(--accent-bright);
   white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: none;
   border: none;
   box-shadow: none;
   padding: 0;
   font-size: inherit;
+}
+
+.install-box code::-webkit-scrollbar {
+  display: none;
+}
+
+.install-box > .copy-btn {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  background: rgba(11, 16, 12, 0.96);
+  box-shadow: -10px 0 14px rgba(11, 16, 12, 0.96), var(--fl-shadow-1);
 }
 
 .hero-cmd-secondary {
@@ -823,7 +837,7 @@ h2 {
 
 .hero-cmd-secondary code,
 .ui-hero .hero-cmd-secondary > code {
-  color: var(--band-soft);
+  color: var(--accent-bright);
   background: none;
   border: none;
   box-shadow: none;
