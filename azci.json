@@ -47,6 +47,16 @@
       }
     }
   },
+  "pages": {
+    "artifact": "sdt",
+    "deploy": {
+      "site": "krautcode.app",
+      "auth": {
+        "secret": "AZPROXY_DEPLOY"
+      },
+      "as": "live"
+    }
+  },
   "secrets": {
     "in_job": [
       "KRAUT_PQC_SIGNING_KEY_HEX",

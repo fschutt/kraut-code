@@ -61,3 +61,13 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# Keep PQC crypto (especially SLH-DSA-SHAKE-256s) fast in debug tests — drops CI from ~14 min to seconds.
+[profile.test.package.slh-dsa]
+opt-level = 3
+
+[profile.test.package.ml-dsa]
+opt-level = 3
+
+[profile.test.package.sha3]
+opt-level = 3

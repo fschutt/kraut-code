@@ -1,0 +1,48 @@
+{
+  "format": 3,
+  "site": {
+    "name": "Kraut Code",
+    "hosts": [
+      "krautcode.app"
+    ],
+    "kind": "static"
+  },
+  "package": {
+    "root": ".",
+    "exclude": [
+      "/CNAME"
+    ]
+  },
+  "routes": {
+    "index": [
+      "index.html"
+    ]
+  },
+  "rewrites": [
+    {
+      "from": "/*",
+      "to": "/*.html"
+    }
+  ],
+  "cache": [
+    {
+      "match": "/fonts/*",
+      "ttl": "7d"
+    },
+    {
+      "match": "/screenshots/*",
+      "ttl": "1d"
+    },
+    {
+      "match": "/*",
+      "ttl": "5m"
+    }
+  ],
+  "optimize": {
+    "variants": [
+      "br",
+      "gzip"
+    ],
+    "hashed_names": "off"
+  }
+}
