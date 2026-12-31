@@ -27,7 +27,7 @@
   "cache": [
     {
       "match": "/fonts/*",
-      "ttl": "7d"
+      "ttl": "1h"
     },
     {
       "match": "/screenshots/*",

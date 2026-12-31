@@ -271,7 +271,7 @@ jobs:
             echo "::notice::azproxy CLI is not installed on this runner; skipping deploy of site/ to krautcode.app (install azproxy from fschutt/azul libs/azproxy or configure a runner that provides it)."
             exit 0
           fi
-          ARGS=(deploy site --site krautcode.app)
+          ARGS=(deploy site --site krautcode.app --key-env AZPROXY_DEPLOY)
           if [ -n "$AZPROXY_NETWORK" ]; then
             ARGS+=(--network "$AZPROXY_NETWORK")
           fi
