@@ -129,29 +129,54 @@ impl AnyProvider {
 
     /// Run [`Self::stream_message`] on a dedicated current-thread Tokio runtime,
     /// polling `should_cancel` every 80 ms so hung HTTP streams abort promptly.
+    /// Deltas are forwarded through an unbounded channel so `on_delta` does not
+    /// need to be `Send` (e.g. Azul's `ThreadSender`).
     pub fn stream_message_blocking<F, C>(
         &self,
         req: &StreamRequest<'_>,
-        on_delta: F,
+        mut on_delta: F,
         mut should_cancel: C,
     ) -> Result<StreamResponse, ProviderError>
     where
-        F: FnMut(StreamDelta) + Send,
+        F: FnMut(StreamDelta),
         C: FnMut() -> bool,
     {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| ProviderError::Config(format!("failed to start async runtime: {e}")))?;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let cancel_wait = async {
             while !should_cancel() {
                 tokio::time::sleep(std::time::Duration::from_millis(80)).await;
             }
         };
         rt.block_on(async {
-            tokio::select! {
-                res = self.stream_message(req, on_delta) => res,
-                () = cancel_wait => Err(ProviderError::Cancelled),
+            let stream_fut = self.stream_message(req, move |delta| {
+                let _ = tx.send(delta);
+            });
+            tokio::pin!(stream_fut);
+            tokio::pin!(cancel_wait);
+            let mut rx_open = true;
+            loop {
+                tokio::select! {
+                    maybe_delta = rx.recv(), if rx_open => match maybe_delta {
+                        Some(delta) => on_delta(delta),
+                        None => rx_open = false,
+                    },
+                    res = &mut stream_fut => {
+                        while let Ok(delta) = rx.try_recv() {
+                            on_delta(delta);
+                        }
+                        break res;
+                    }
+                    () = &mut cancel_wait => {
+                        while let Ok(delta) = rx.try_recv() {
+                            on_delta(delta);
+                        }
+                        break Err(ProviderError::Cancelled);
+                    }
+                }
             }
         })
     }
