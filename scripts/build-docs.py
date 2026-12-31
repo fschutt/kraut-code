@@ -736,11 +736,6 @@ def page_shell(
     pager_html: str,
     version: str,
 ) -> str:
-    crumb = (
-        f'<p class="docs-breadcrumb"><a href="/docs/">Docs</a> · {html.escape(group_name)} · v{html.escape(version)}</p>'
-        if slug is not None
-        else ""
-    )
     toc_html = ""
     if toc:
         items = "\n".join(
@@ -895,7 +890,6 @@ def page_shell(
 
   <section class="docs-hero">
     <div class="container">
-      {crumb}
       <h1>{html.escape(title)}</h1>
       <p class="docs-hero-lead">{html.escape(description)}</p>
     </div>
