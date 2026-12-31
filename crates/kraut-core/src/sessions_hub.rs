@@ -1124,7 +1124,7 @@ mod tests {
         archive_sessions_to_zip(std::slice::from_ref(db), &dest).unwrap();
         let file = std::fs::File::open(&dest).unwrap();
         let mut za = zip::ZipArchive::new(file).unwrap();
-        let names: Vec<String> = za.file_names().map(str::to_string).collect();
+        let names: Vec<String> = za.file_names().map(|r| r.unwrap().into_owned()).collect();
         assert!(names.iter().any(|n| n.ends_with("/opencode.db")));
         assert!(names.iter().any(|n| n.ends_with("/opencode.db-wal")));
         assert!(names.iter().any(|n| n.ends_with("/opencode.db-shm")));
