@@ -2189,7 +2189,6 @@ fn interactive_pick_sessions(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 async fn cmd_archive(
     list_only: bool,
     source_filter: Option<&str>,
