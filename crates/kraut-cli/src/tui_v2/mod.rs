@@ -103,9 +103,9 @@ fn draw_sync(
     state: &mut TuiState,
 ) -> io::Result<()> {
     let _ = execute!(terminal.backend_mut(), BeginSynchronizedUpdate);
-    let res = terminal.draw(|f| render_app(f, state));
+    let res = terminal.draw(|f| render_app(f, state)).map(|_| ());
     let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
-    res.map(|_| ())
+    res
 }
 
 fn current_term_progress(state: &TuiState) -> term_ext::TermProgress {

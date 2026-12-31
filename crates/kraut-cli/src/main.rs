@@ -2814,16 +2814,24 @@ async fn handle_tui_slash(
                     "Nothing to copy yet.".into(),
                 )));
             } else {
-                match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(last)) {
+                match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(last.clone())) {
                     Ok(()) => {
                         let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
                             "Copied last assistant message to clipboard.".into(),
                         )));
                     }
                     Err(e) => {
-                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(format!(
-                            "Clipboard error: {e}"
-                        ))));
+                        let mut out = std::io::stdout();
+                        if tui_v2::term_ext::write_osc52_clipboard(&mut out, &last).is_ok() {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                "Copied last assistant message via OSC 52 (terminal clipboard)."
+                                    .into(),
+                            )));
+                        } else {
+                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                format!("Clipboard error: {e}"),
+                            )));
+                        }
                     }
                 }
             }

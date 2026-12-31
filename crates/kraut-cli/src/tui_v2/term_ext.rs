@@ -99,7 +99,6 @@ pub fn encode_base64(input: &[u8]) -> String {
 }
 
 /// Writes UTF-8 text to the terminal clipboard via `OSC 52` (works over SSH / tmux).
-#[allow(dead_code)]
 pub fn write_osc52_clipboard<W: Write>(w: &mut W, text: &str) -> io::Result<()> {
     let encoded = encode_base64(text.as_bytes());
     if std::env::var_os("TMUX").is_some() {

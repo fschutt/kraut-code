@@ -20,7 +20,7 @@ homepage = "https://krautcode.app"
 
 [workspace.dependencies]
 anyhow = "1.0"
-arboard = { version = "3.7", default-features = false }
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 azlin-appkit = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }
 azlin-azci = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false, features = ["mesh"] }
 azlin-cloud-kit = { git = "https://github.com/fschutt/azul.git", rev = "fbde3be0749973675db9e43f8356f882ecd9ea18", default-features = false }

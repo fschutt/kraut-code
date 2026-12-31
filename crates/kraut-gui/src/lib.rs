@@ -3278,16 +3278,20 @@ fn render_chat_view(state: &AppState, data_handle: RefAny) -> Dom {
     );
     if state.chat_messages.is_empty() && !state.chat_streaming {
         let mut welcome = Dom::create_div();
-        welcome.set_css("display: flex; flex-direction: column; gap: 6px; padding: 14px;");
+        welcome.set_css(
+            "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; \
+             background-color: #f4f2ec; border-left: 3px solid #244b2c; \
+             border-radius: 6px; border: 1px solid #d8d4ca;",
+        );
         let mut h = Dom::create_p_with_text("Kraut Code — Ready to chat");
         h.set_css("font-size: 16px; font-weight: bold; color: #244b2c; margin: 0;");
         welcome.add_child(h);
         let mut p = Dom::create_p_with_text(
             "Select any model above, ask a question below, or click any past conversation in the sidebar to inspect its rendered Markdown and images. Heavy work (scans, previews, backups, streaming replies, and subagents) all run off the main thread.",
         );
-        p.set_css("font-size: 12px; color: #524e45; line-height: 1.5; margin: 0;");
+        p.set_css("font-size: 12px; color: #3d3a33; line-height: 1.5; margin: 0;");
         welcome.add_child(p);
-        transcript.add_child(Card::create(welcome).dom());
+        transcript.add_child(welcome);
     } else {
         for entry in &state.chat_messages {
             let (accent, bg, badge_text) = if entry.is_error {
