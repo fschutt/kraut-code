@@ -971,6 +971,14 @@ pub enum Commands {
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
+    /// Read .docx/.odt/.xlsx as Markdown or export Markdown to .docx (via azlin-office-core)
+    Doc {
+        /// Input file path (.docx, .odt, .xlsx, or .md with --to-docx)
+        input: PathBuf,
+        /// Export the input Markdown file as a real .docx at this path
+        #[arg(long = "to-docx")]
+        to_docx: Option<PathBuf>,
+    },
     /// Post-quantum release signing & verification (Azul azlin-crypto: Suite 4 root + Suite 3 signing)
     Sign {
         #[command(subcommand)]

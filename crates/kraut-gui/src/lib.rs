@@ -33,7 +33,7 @@ use kraut_core::{
     RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession, archive_sessions_to_zip,
     azlin_backup_status, backup_sessions_to_git, companion_state_path, compute_disk_overview,
     default_archive_dir, detect_git_hosts, format_bytes, generate_pairing_offer,
-    read_session_preview, save_pairing_offer, scan_all_sessions,
+    read_office_as_markdown, read_session_preview, save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -458,6 +458,33 @@ extern "C" fn on_pair_mobile_lan(mut data: RefAny, mut info: CallbackInfo) -> Up
     Update::RefreshDom
 }
 
+extern "C" fn on_open_office_doc(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let Some(path_str) = std::env::var("KRAUT_GUI_DOC")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            d.status_message =
+                "Set KRAUT_GUI_DOC=/path/to/file.docx (.odt/.xlsx) or run `kraut doc <file>`."
+                    .into();
+            return Update::RefreshDom;
+        };
+        let p = std::path::PathBuf::from(path_str.trim());
+        match read_office_as_markdown(&p) {
+            Ok(md) => {
+                d.preview_text = md;
+                d.popup_url = None;
+                d.status_message = format!("Opened {} via azlin-office-core.", p.display());
+            }
+            Err(e) => {
+                d.status_message = format!("Failed to open {}: {e}", p.display());
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
 extern "C" fn on_check_azlin_drive(mut data: RefAny, _: CallbackInfo) -> Update {
     if let Some(mut d) = data.downcast_mut::<AppState>() {
         let st = azlin_backup_status();
@@ -873,6 +900,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         },
         data_handle.clone(),
         on_pair_mobile_lan,
+    ));
+    actions.add_child(action_btn(
+        "Open Doc",
+        "#32304d",
+        "#dcd8ff",
+        data_handle.clone(),
+        on_open_office_doc,
     ));
     actions.add_child(action_btn(
         "Azlin Drive",

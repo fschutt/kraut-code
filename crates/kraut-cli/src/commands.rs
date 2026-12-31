@@ -421,6 +421,21 @@ pub async fn handle_subcommand(
             );
             Ok(())
         }
+        Commands::Doc { input, to_docx } => {
+            if let Some(out) = to_docx {
+                let md = std::fs::read_to_string(input)?;
+                let bytes =
+                    kraut_core::write_markdown_to_docx(&md, out).map_err(anyhow::Error::msg)?;
+                println!(
+                    "Wrote {} ({bytes} bytes) via azlin-office-core.",
+                    out.display()
+                );
+            } else {
+                let md = kraut_core::read_office_as_markdown(input).map_err(anyhow::Error::msg)?;
+                println!("{md}");
+            }
+            Ok(())
+        }
         Commands::Ship {
             folder,
             site,

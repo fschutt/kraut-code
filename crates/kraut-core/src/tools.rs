@@ -507,6 +507,20 @@ async fn tool_read(
             };
         }
     };
+    if crate::office::is_office_path(&path) {
+        return match crate::office::read_office_as_markdown(&path) {
+            Ok(md) => ToolResult {
+                output: md,
+                is_error: false,
+                diff: None,
+            },
+            Err(e) => ToolResult {
+                output: format!("Failed to read office document {}: {e}", path.display()),
+                is_error: true,
+                diff: None,
+            },
+        };
+    }
     let content = match tokio::fs::read_to_string(&path).await {
         Ok(c) => c,
         Err(e) => {

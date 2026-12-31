@@ -27,6 +27,7 @@ pub mod local_engine;
 pub mod mcp_runtime;
 pub mod model_profile;
 pub mod modes;
+pub mod office;
 pub mod output;
 pub mod permissions;
 pub mod plugins;
@@ -90,6 +91,10 @@ pub use modes::{
     ContextBreakdown, OutputStyle, ProactivityMode, ThinkingDisplay, ThinkingMode,
     compact_messages_summary, compute_context_breakdown, next_effort_level, next_permission_mode,
     permission_mode_glyph, permission_mode_label,
+};
+pub use office::{
+    docx_bytes_to_markdown, is_office_path, read_office_as_markdown, write_markdown_to_docx,
+    xlsx_bytes_to_markdown,
 };
 pub use output::{
     build_json_result_envelope, compile_and_validate_json_schema, format_stream_json_event,
