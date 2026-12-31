@@ -379,7 +379,7 @@ extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
 }
 
 extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
-    let data_handle = data_handle.clone();
+    let data_handle = data.clone();
     let Some(state) = data.downcast_ref::<AppState>() else {
         return Dom::create_body();
     };
