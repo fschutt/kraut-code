@@ -12,12 +12,8 @@
 )]
 
 use azul::{
-    callbacks::CallbackType,
-    component::ComponentEventFilter,
-    dom::WebViewEvent,
-    option::OptionWebViewEvent,
-    prelude::*,
-    window::{HwAcceleration, WebViewConfig},
+    callbacks::CallbackType, component::ComponentEventFilter, dom::WebViewEvent,
+    option::OptionWebViewEvent, prelude::*, window::HwAcceleration,
 };
 use chrono::Utc;
 use kraut_core::{
@@ -633,7 +629,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         ));
         main_pane.add_child(popup_bar);
 
-        let mut webview = Dom::create_webview_with_config(url.as_str(), WebViewConfig::ephemeral());
+        let mut webview = Dom::create_webview(url.as_str());
         webview.set_css("flex-grow: 1; width: 100%; min-height: 360px;");
         webview.add_callback(
             EventFilter::Component(ComponentEventFilter::WebViewNavigationRequested),
