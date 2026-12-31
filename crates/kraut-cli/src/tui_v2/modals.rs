@@ -1544,23 +1544,77 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
     frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
 }
 
-const ABOUT_OURLADY_ART: &str = include_str!("../../../../art/ourlady-16.txt");
+const ABOUT_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-about.grid");
 
-/// About & version dialog displaying the Our Lady Braille portrait beside detailed
-/// build, binary SHA-384, and PQC signing status.
+fn marian_tone_color(level: u8, theme: &Theme) -> Option<ratatui::style::Color> {
+    use ratatui::style::Color;
+    match (level, theme.id) {
+        (0, _) => None,
+        (1, crate::tui_v2::theme::ThemeId::Ansi) => Some(Color::Blue),
+        (2, crate::tui_v2::theme::ThemeId::Ansi) => Some(Color::Cyan),
+        (3, crate::tui_v2::theme::ThemeId::Ansi) => Some(Color::LightCyan),
+        (1, crate::tui_v2::theme::ThemeId::Light) => Some(Color::Rgb(120, 162, 212)),
+        (2, crate::tui_v2::theme::ThemeId::Light) => Some(Color::Rgb(42, 108, 196)),
+        (3, crate::tui_v2::theme::ThemeId::Light) => Some(Color::Rgb(18, 68, 148)),
+        (1, _) => Some(Color::Rgb(52, 92, 146)),
+        (2, _) => Some(Color::Rgb(96, 168, 240)),
+        (_, _) => Some(Color::Rgb(184, 226, 255)),
+    }
+}
+
+/// Renders a 4-shade editable pixel grid (`.`, `1`, `2`, `3`) as crisp truecolor
+/// Unicode half-blocks (`▀`, `▄`, `█`) — 2 vertical pixels per terminal row.
+fn render_pixel_grid_rows(grid: &str, theme: &Theme) -> Vec<Vec<Span<'static>>> {
+    let px_rows: Vec<Vec<u8>> = grid
+        .lines()
+        .map(|l| {
+            l.bytes()
+                .map(|b| match b {
+                    b'1' => 1,
+                    b'2' => 2,
+                    b'3' => 3,
+                    _ => 0,
+                })
+                .collect()
+        })
+        .collect();
+    let width = px_rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = Vec::with_capacity(px_rows.len().div_ceil(2));
+    for pair in px_rows.chunks(2) {
+        let top_row = &pair[0];
+        let bot_row = pair.get(1);
+        let mut spans = Vec::with_capacity(width);
+        for x in 0..width {
+            let t = top_row.get(x).copied().unwrap_or(0);
+            let b = bot_row.and_then(|r| r.get(x).copied()).unwrap_or(0);
+            let tc = marian_tone_color(t, theme);
+            let bc = marian_tone_color(b, theme);
+            match (tc, bc) {
+                (None, None) => spans.push(Span::raw(" ")),
+                (Some(fg), None) => spans.push(Span::styled("▀", Style::default().fg(fg))),
+                (None, Some(fg)) => spans.push(Span::styled("▄", Style::default().fg(fg))),
+                (Some(fg), Some(bg)) if fg == bg => {
+                    spans.push(Span::styled("█", Style::default().fg(fg)))
+                }
+                (Some(fg), Some(bg)) => {
+                    spans.push(Span::styled("▀", Style::default().fg(fg).bg(bg)))
+                }
+            }
+        }
+        out.push(spans);
+    }
+    out
+}
+
+/// About & version dialog displaying the shaded Our Lady half-block pixel art beside
+/// detailed build, binary SHA-384, and PQC signing status.
 fn render_about_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
-    let rect = centered_modal_rect(area, 86, 86, 80, 19);
+    let rect = centered_modal_rect(area, 88, 92, 84, 22);
     frame.render_widget(Clear, rect);
     let block = modal_block("About Kraut Code", "esc close", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
-    let marian_blue = match theme.id {
-        crate::tui_v2::theme::ThemeId::Ansi => ratatui::style::Color::Blue,
-        crate::tui_v2::theme::ThemeId::Light => ratatui::style::Color::Rgb(32, 98, 204),
-        _ => ratatui::style::Color::Rgb(96, 168, 252),
-    };
-    let art_style = Style::default().fg(marian_blue);
     let sha384 = kraut_core::program_sha384();
     let (sha_hi, sha_lo) = if sha384.len() >= 96 {
         (&sha384[..48], &sha384[48..96])
@@ -1586,6 +1640,7 @@ fn render_about_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
     let pcolor = theme.provider_color(&state.provider_name);
 
     let info_rows: Vec<Vec<Span<'static>>> = vec![
+        vec![],
         vec![
             Span::styled(
                 format!("{} ", state.app_name),
@@ -1660,17 +1715,19 @@ fn render_about_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
         ],
     ];
 
-    let art_lines: Vec<&str> = ABOUT_OURLADY_ART.lines().collect();
-    let row_count = art_lines.len().max(info_rows.len());
+    let art_rows = render_pixel_grid_rows(ABOUT_OURLADY_GRID, theme);
+    let art_pad = " ".repeat(20);
+    let row_count = art_rows.len().max(info_rows.len());
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(row_count + 2);
     lines.push(Line::from(""));
     for i in 0..row_count {
-        let art = art_lines.get(i).copied().unwrap_or("                ");
-        let mut spans = vec![
-            Span::raw("  "),
-            Span::styled(art.to_string(), art_style),
-            Span::raw("   "),
-        ];
+        let mut spans = vec![Span::raw("  ")];
+        if let Some(ar) = art_rows.get(i) {
+            spans.extend(ar.iter().cloned());
+        } else {
+            spans.push(Span::raw(art_pad.clone()));
+        }
+        spans.push(Span::raw("   "));
         if let Some(info) = info_rows.get(i) {
             spans.extend(info.iter().cloned());
         }

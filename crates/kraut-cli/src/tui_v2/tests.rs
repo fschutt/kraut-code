@@ -344,13 +344,22 @@ fn about_modal_renders_ourlady_mascot_and_sha384() {
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|f| render_app(f, &mut s)).unwrap();
     let screen = buffer_to_string(&terminal);
-    let expected_row = include_str!("../../../../art/ourlady-16.txt")
-        .lines()
-        .nth(2)
-        .unwrap();
+    let buf = terminal.backend().buffer();
+    let has_marian_pixel = (0..buf.area.width)
+        .flat_map(|x| (0..buf.area.height).map(move |y| (x, y)))
+        .any(|(x, y)| {
+            let sym = buf[(x, y)].symbol();
+            matches!(sym, "▀" | "▄" | "█")
+                && matches!(
+                    buf[(x, y)].fg,
+                    ratatui::style::Color::Rgb(52, 92, 146)
+                        | ratatui::style::Color::Rgb(96, 168, 240)
+                        | ratatui::style::Color::Rgb(184, 226, 255)
+                )
+        });
     assert!(
-        screen.contains(expected_row),
-        "missing Our Lady Braille portrait in AboutModal"
+        has_marian_pixel,
+        "missing truecolor Our Lady half-block pixel art in AboutModal"
     );
     assert!(screen.contains("About Kraut Code"));
     assert!(screen.contains("SHA-384"));
