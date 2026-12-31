@@ -33,6 +33,7 @@ pub mod pqc_signing;
 pub mod pricing;
 pub mod pricing_cache;
 pub mod providers;
+pub mod remote_control;
 pub mod sandbox;
 pub mod session;
 pub mod sessions_hub;
@@ -109,6 +110,11 @@ pub use pricing_cache::{
 pub use providers::{
     AnyProvider, ProviderError, ProviderInfo, ProviderRegistry, StreamDelta, StreamRequest,
     StreamResponse,
+};
+pub use remote_control::{
+    ALPN as COMPANION_ALPN, CompanionFrame, FrameError, MAGIC as COMPANION_MAGIC, PairingOffer,
+    RemoteSessionSummary, WIRE_VERSION as COMPANION_WIRE_VERSION, companion_state_path,
+    decode_frame, encode_frame, save_pairing_offer, tag as companion_tag,
 };
 pub use sandbox::{
     SandboxBackend, SandboxMode, SandboxStatus, build_sandboxed_shell, build_seatbelt_profile,

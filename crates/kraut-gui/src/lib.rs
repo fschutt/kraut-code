@@ -12,8 +12,14 @@
 )]
 
 use azul::{
-    callbacks::CallbackType, component::ComponentEventFilter, dom::WebViewEvent,
-    option::OptionWebViewEvent, prelude::*, window::HwAcceleration,
+    callbacks::{CallbackType, WriteBackCallbackType},
+    component::ComponentEventFilter,
+    dom::WebViewEvent,
+    option::OptionWebViewEvent,
+    prelude::*,
+    speech::{HeardStatus, Speech},
+    task::{Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender, ThreadWriteBackMsg},
+    window::HwAcceleration,
 };
 use chrono::Utc;
 use kraut_core::{
@@ -66,6 +72,8 @@ struct AppState {
     status_message: String,
     archive_dir: std::path::PathBuf,
     popup_url: Option<String>,
+    voice_listening: bool,
+    voice_transcript: String,
 }
 
 impl AppState {
@@ -99,6 +107,8 @@ impl AppState {
             status_message,
             archive_dir,
             popup_url: None,
+            voice_listening: false,
+            voice_transcript: String::new(),
         }
     }
 
@@ -148,6 +158,104 @@ extern "C" fn on_open_venice_popup(mut data: RefAny, _: CallbackInfo) -> Update 
         return Update::RefreshDom;
     }
     Update::DoNothing
+}
+
+struct VoiceListenRequest {
+    language: String,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct VoiceHeard {
+    text: Option<String>,
+    why: String,
+}
+
+extern "C" fn voice_listen_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    _receiver: ThreadReceiver,
+) {
+    let Some((language, on_done)) = init
+        .downcast_ref::<VoiceListenRequest>()
+        .map(|r| (r.language.clone(), r.on_done))
+    else {
+        return;
+    };
+    let heard = Speech::listen_blocking(language.as_str(), 12_000);
+    let reply = if matches!(heard.status, HeardStatus::Heard) {
+        VoiceHeard {
+            text: Some(heard.text.as_str().to_string()),
+            why: String::new(),
+        }
+    } else {
+        VoiceHeard {
+            text: None,
+            why: heard.message.as_str().to_string(),
+        }
+    };
+    let _sent = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(reply),
+    )));
+}
+
+extern "C" fn on_voice_heard(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+    let Some(heard) = msg.downcast_ref::<VoiceHeard>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.voice_listening = false;
+        match heard.text {
+            Some(text) if !text.trim().is_empty() => {
+                let cleaned = text.trim().to_string();
+                d.voice_transcript = cleaned.clone();
+                d.status_message = format!("Voice heard: \"{cleaned}\"");
+            }
+            Some(_) => {
+                d.status_message = "Voice dictation heard silence.".to_string();
+            }
+            None => {
+                let why = if heard.why.trim().is_empty() {
+                    "no speech recognized or mic permission denied".to_string()
+                } else {
+                    heard.why
+                };
+                d.status_message = format!("Voice dictation stopped: {why}");
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_start_voice_dictation(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    if !Speech::is_available() {
+        if let Some(mut d) = data.downcast_mut::<AppState>() {
+            d.voice_listening = false;
+            d.status_message =
+                "Voice dictation unavailable on this system (no speech recognizer ready)."
+                    .to_string();
+            return Update::RefreshDom;
+        }
+        return Update::DoNothing;
+    }
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        if d.voice_listening {
+            return Update::DoNothing;
+        }
+        d.voice_listening = true;
+        d.status_message = "Listening via Azul Speech (up to 12s)…".to_string();
+    }
+    let request = VoiceListenRequest {
+        language: String::new(),
+        on_done: on_voice_heard,
+    };
+    info.add_thread(
+        ThreadId::unique(),
+        Thread::create(RefAny::new(request), data, voice_listen_worker),
+    );
+    Update::RefreshDom
 }
 
 extern "C" fn on_open_search_popup(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -510,6 +618,25 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         on_open_venice_popup,
     ));
     actions.add_child(action_btn(
+        if state.voice_listening {
+            "Listening…"
+        } else {
+            "Dictate (Voice)"
+        },
+        if state.voice_listening {
+            "#5a3519"
+        } else {
+            "#2d3e28"
+        },
+        if state.voice_listening {
+            "#ffd7a8"
+        } else {
+            "#d2f2c8"
+        },
+        data_handle.clone(),
+        on_start_voice_dictation,
+    ));
+    actions.add_child(action_btn(
         "Web Search",
         "#1f3e4a",
         "#c8f0ff",
@@ -611,6 +738,12 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     let mut status = Dom::create_p_with_text(state.status_message.as_str());
     status.set_css("font-size: 11px; color: #87b585; margin: 0;");
     overview_bar.add_child(status);
+    if !state.voice_transcript.is_empty() {
+        let mut vt =
+            Dom::create_p_with_text(format!("🎙 Dictated: {}", state.voice_transcript).as_str());
+        vt.set_css("font-size: 11px; color: #f0d39e; margin: 4px 0 0 0;");
+        overview_bar.add_child(vt);
+    }
     main_pane.add_child(overview_bar);
 
     // Selected session header

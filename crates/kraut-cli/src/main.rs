@@ -2514,9 +2514,9 @@ async fn handle_tui_slash(
                 .with_status(ItemStatus::Ok),
                 KeyValueItem::new(
                     "GUI dictation",
-                    "Launch `/desktop` (`kraut gui`) for native mic permission + SpeechStream hook",
+                    "Live! Click `Dictate (Voice)` in `/desktop` (`kraut gui`) — runs Speech::listen_blocking on a background Azul Thread",
                 )
-                .with_status(ItemStatus::Info),
+                .with_status(ItemStatus::Ok),
             ];
             let _ = ev_tx.send(TuiEvent::OpenInspector {
                 title: "Voice & Dictation".into(),
@@ -2525,25 +2525,32 @@ async fn handle_tui_slash(
             });
         }
         "remote-control" | "rc" | "mobile" | "ios" | "android" => {
+            let state_path = kraut_core::companion_state_path();
+            let offer_status = if state_path.is_file() {
+                format!("pairing offer saved at {}", state_path.display())
+            } else {
+                "not paired yet — run `kraut remote-control` to generate a QR URI".into()
+            };
             let items = vec![
                 KeyValueItem::new(
                     "Protocol",
-                    "Azlin Companion LAN + iroh pairing (azul/libs/review-link)",
-                )
-                .with_status(ItemStatus::Info),
-                KeyValueItem::new(
-                    "Transport",
-                    "IrohLink::bind local-network discovery (no relay binding by default)",
+                    format!(
+                        "{} (magic 0x{:02X}, v{}, tags 27..=34)",
+                        kraut_core::COMPANION_ALPN,
+                        kraut_core::COMPANION_MAGIC,
+                        kraut_core::COMPANION_WIRE_VERSION
+                    ),
                 )
                 .with_status(ItemStatus::Ok),
                 KeyValueItem::new(
-                    "Pairing state",
-                    "QR offer + OsEntropy identity key in ~/.azcompanion/companion.txt",
+                    "Transport",
+                    "Azlin Companion LAN + iroh pairing (no relay binding by default)",
                 )
-                .with_status(ItemStatus::Warning),
+                .with_status(ItemStatus::Ok),
+                KeyValueItem::new("Pairing state", offer_status).with_status(ItemStatus::Info),
                 KeyValueItem::new(
-                    "CLI subcommand",
-                    "Run `kraut remote-control` or see `docs/guide/` for planned Android APK pairing",
+                    "Android APK",
+                    "See docs/guide/companion-android.md (cdylib + ctor + deferred IrohLink::bind)",
                 )
                 .with_status(ItemStatus::Info),
             ];
