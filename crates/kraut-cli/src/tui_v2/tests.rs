@@ -1545,6 +1545,7 @@ fn slash_popup_is_full_width_and_clipboard_hint_and_timing_line() {
 
 #[test]
 fn exit_confirm_half_popover_and_mouse_hover_highlight() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let mut s = sample_state(false);
     s.background_items = vec![
         BackgroundItem {
@@ -1656,6 +1657,7 @@ fn exit_confirm_half_popover_and_mouse_hover_highlight() {
 
 #[test]
 fn mouse_hover_highlights_slash_popup_and_effort_picker() {
+    use crossterm::event::{MouseEvent, MouseEventKind};
     let mut s = sample_state(false);
     s.set_input("/".into());
     let _ = render_to_string(&mut s, 96, 24);

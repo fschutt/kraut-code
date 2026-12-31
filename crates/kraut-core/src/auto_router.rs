@@ -385,6 +385,7 @@ pub fn is_local_spec(spec: &str) -> bool {
 /// Quickly query local Ollama (`/api/tags`) with a short timeout to discover
 /// which models are *actually* pulled on this machine (returns empty if Ollama isn't running).
 pub async fn detect_ollama_installed_models() -> Vec<String> {
+    crate::ensure_tls_provider();
     let Ok(client) = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(400))
         .build()

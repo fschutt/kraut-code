@@ -79,6 +79,7 @@ pub struct BedrockProvider {
 impl BedrockProvider {
     pub fn new(region: String, auth: BedrockAuth, extra_headers: BTreeMap<String, String>) -> Self {
         let host = format!("bedrock-runtime.{region}.amazonaws.com");
+        crate::ensure_tls_provider();
         Self {
             http: Client::new(),
             provider_id: "bedrock".to_string(),

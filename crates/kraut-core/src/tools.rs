@@ -1933,6 +1933,7 @@ fn search_disabled_message(mode: &str) -> Option<&'static str> {
 }
 
 fn web_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    crate::ensure_tls_provider();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
         .user_agent(concat!("kraut-code/", env!("CARGO_PKG_VERSION")))
@@ -3094,6 +3095,7 @@ async fn probe_local_cdp() -> Option<String> {
         .map(|s| s.trim_end_matches('/').to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_millis(400))
         .build()

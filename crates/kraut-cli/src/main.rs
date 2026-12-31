@@ -56,6 +56,7 @@ use tui_v2::{
 };
 
 fn main() -> std::process::ExitCode {
+    kraut_core::ensure_tls_provider();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__azci")) {
         let azci_args: Vec<String> = std::env::args_os()
             .skip(2)
@@ -2379,11 +2380,25 @@ async fn run_interactive_tui(
                 }
                 TuiCommand::PasteClipboardImage => match arboard::Clipboard::new() {
                     Ok(mut cb) => {
-                        if cb.get_image().is_ok() {
-                            let _ = ev_tx.send(TuiEvent::SetStatus(Some(
-                                    "Clipboard image detected — drag & drop the image file into the terminal to attach."
-                                        .to_string(),
-                                )));
+                        if let Ok(img) = cb.get_image() {
+                            let width = img.width;
+                            let height = img.height;
+                            match save_clipboard_image_png(width, height, img.bytes.into_owned()) {
+                                Ok(out_path) => {
+                                    let _ = ev_tx.send(TuiEvent::InsertPromptText(format!(
+                                        "@{} ",
+                                        out_path.display()
+                                    )));
+                                    let _ = ev_tx.send(TuiEvent::SetStatus(Some(format!(
+                                        "Attached clipboard image ({width}x{}): {}",
+                                        height,
+                                        out_path.display()
+                                    ))));
+                                }
+                                Err(msg) => {
+                                    let _ = ev_tx.send(TuiEvent::SetStatus(Some(msg)));
+                                }
+                            }
                         } else if let Ok(text) = cb.get_text()
                             && !text.is_empty()
                         {
@@ -2417,6 +2432,61 @@ async fn run_interactive_tui(
         }
     }
     Ok(())
+}
+
+fn save_clipboard_image_png(
+    width: usize,
+    height: usize,
+    bytes: Vec<u8>,
+) -> Result<PathBuf, String> {
+    let w =
+        u32::try_from(width).map_err(|_| format!("Clipboard image width out of range: {width}"))?;
+    let h = u32::try_from(height)
+        .map_err(|_| format!("Clipboard image height out of range: {height}"))?;
+    if w == 0 || h == 0 {
+        return Err("Clipboard image is empty (0x0)".to_string());
+    }
+    let rgba = image::RgbaImage::from_raw(w, h, bytes)
+        .ok_or_else(|| format!("Clipboard image buffer mismatch for {w}x{h} RGBA data"))?;
+    let tmp_dir = dirs::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(".kraut")
+        .join("tmp");
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|e| format!("Failed to create {}: {e}", tmp_dir.display()))?;
+    let epoch_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let out_path = tmp_dir.join(format!("clipboard-{epoch_ms}.png"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&out_path)
+            .map_err(|e| format!("Failed to create {}: {e}", out_path.display()))?;
+    }
+    if let Err(e) = rgba.save_with_format(&out_path, image::ImageFormat::Png) {
+        let _ = std::fs::remove_file(&out_path);
+        return Err(format!("Failed to save clipboard PNG: {e}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o600))
+        {
+            let _ = std::fs::remove_file(&out_path);
+            return Err(format!(
+                "Failed to set permissions on {}: {e}",
+                out_path.display()
+            ));
+        }
+    }
+    Ok(out_path)
 }
 
 fn persist_sandbox_policy(policy: &kraut_core::SandboxPolicy) {

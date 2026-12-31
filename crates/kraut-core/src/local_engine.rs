@@ -877,6 +877,7 @@ fn pick_available_port(preferred: u16) -> anyhow::Result<u16> {
 
 async fn check_server_healthy(base_url: &str) -> bool {
     let url = format!("{}/models", base_url.trim_end_matches('/'));
+    crate::ensure_tls_provider();
     let client = match reqwest::Client::builder()
         .timeout(HEALTH_REQUEST_TIMEOUT)
         .build()
@@ -1597,6 +1598,7 @@ where
         );
     };
 
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()?;

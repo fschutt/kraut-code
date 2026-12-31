@@ -894,6 +894,7 @@ pub async fn check_latest_release(
         Some(tag) => format!("https://api.github.com/repos/{repo}/releases/tags/{tag}"),
         None => format!("https://api.github.com/repos/{repo}/releases/latest"),
     };
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(8))
         .user_agent(format!("kraut-code/{current_version}"))
@@ -938,6 +939,7 @@ pub async fn download_to_file(url: &str, dest: &Path) -> anyhow::Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .user_agent(format!("kraut-code/{}", env!("CARGO_PKG_VERSION")))
@@ -950,6 +952,7 @@ pub async fn download_to_file(url: &str, dest: &Path) -> anyhow::Result<()> {
 
 /// Downloads a small text asset (`.sha256`, `.minisig`, statement text) if available.
 pub async fn fetch_text_optional(url: &str) -> Option<String> {
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .user_agent(format!("kraut-code/{}", env!("CARGO_PKG_VERSION")))

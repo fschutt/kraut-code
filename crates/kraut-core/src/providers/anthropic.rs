@@ -35,6 +35,7 @@ impl AnthropicProvider {
             .or_else(|| std::env::var("ANTHROPIC_BASE_URL").ok())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_ANTHROPIC_BASE.to_string());
+        crate::ensure_tls_provider();
         Self {
             http: Client::new(),
             provider_id: "anthropic".to_string(),

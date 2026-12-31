@@ -388,6 +388,7 @@ pub fn is_kev_downloaded() -> bool {
 /// Download pinned Kev-0.6B `q4` weights into `~/.kraut/runtime/kev/` and verify exact byte sizes.
 pub async fn download_kev_q4_to_runtime() -> Result<PathBuf, String> {
     let dir = kev_runtime_dir();
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
         .user_agent(concat!("kraut-code/", env!("CARGO_PKG_VERSION")))

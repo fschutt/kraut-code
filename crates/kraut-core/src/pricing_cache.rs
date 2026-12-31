@@ -153,6 +153,7 @@ pub fn parse_models_dev_json(val: &Value) -> PricingCacheFile {
 /// Fetch live pricing from `https://models.dev/api.json` and save atomically
 /// to `~/.kraut/pricing-cache.json`.
 pub async fn refresh_pricing_cache() -> anyhow::Result<PricingCacheFile> {
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
         .build()?;

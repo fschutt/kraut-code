@@ -36,6 +36,7 @@ impl OpenAiCompatProvider {
             Some(false) => is_azure_host,
             None => is_azure_host,
         };
+        crate::ensure_tls_provider();
         Self {
             http: Client::new(),
             provider_id,

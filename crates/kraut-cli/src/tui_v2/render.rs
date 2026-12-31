@@ -10,7 +10,10 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+    Wrap,
+};
 
 const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const HEADER_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-12.grid");
@@ -825,11 +828,13 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
     frame.render_widget(paragraph, area);
 
     // Sticky top user prompt bar when scrolled past the latest user prompt.
+    let mut sb_top_offset = 0u16;
     if let Some((user_line_idx, prompt_preview)) = last_user_line
         && state.scroll > user_line_idx
         && area.height >= 4
         && !prompt_preview.trim().is_empty()
     {
+        sb_top_offset = 1;
         let sticky_area = Rect::new(area.x, area.y, area.width, 1);
         let sticky_bg = theme.modal_bg;
         let max_preview = (area.width as usize).saturating_sub(4);
@@ -854,6 +859,29 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                 Span::styled(pad, Style::default().bg(sticky_bg)),
             ])),
             sticky_area,
+        );
+    }
+
+    if total_lines > viewport_h {
+        let sb_area = Rect::new(
+            area.x,
+            area.y.saturating_add(sb_top_offset),
+            area.width,
+            area.height.saturating_sub(sb_top_offset),
+        );
+        let thumb_color = if !state.auto_scroll && state.scroll < max_scroll {
+            theme.accent
+        } else {
+            theme.fg_dim
+        };
+        render_vertical_scrollbar_colored(
+            frame,
+            sb_area,
+            total_lines,
+            viewport_h,
+            state.scroll,
+            theme.rule,
+            thumb_color,
         );
     }
 
@@ -2085,6 +2113,51 @@ fn render_slash_popup(
     }
 
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+pub(crate) fn render_vertical_scrollbar(
+    frame: &mut Frame,
+    area: Rect,
+    total_items: usize,
+    viewport_len: usize,
+    position: usize,
+    theme: &Theme,
+) {
+    render_vertical_scrollbar_colored(
+        frame,
+        area,
+        total_items,
+        viewport_len,
+        position,
+        theme.rule,
+        theme.fg_dim,
+    );
+}
+
+fn render_vertical_scrollbar_colored(
+    frame: &mut Frame,
+    area: Rect,
+    total_items: usize,
+    viewport_len: usize,
+    position: usize,
+    track_color: ratatui::style::Color,
+    thumb_color: ratatui::style::Color,
+) {
+    if total_items <= viewport_len || area.width == 0 || area.height == 0 {
+        return;
+    }
+    let max_pos = total_items.saturating_sub(viewport_len);
+    let mut sb_state = ScrollbarState::new(max_pos.saturating_add(1))
+        .viewport_content_length(viewport_len)
+        .position(position.min(max_pos));
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(Some("│"))
+        .thumb_symbol("┃")
+        .track_style(Style::default().fg(track_color))
+        .thumb_style(Style::default().fg(thumb_color));
+    frame.render_stateful_widget(scrollbar, area, &mut sb_state);
 }
 
 pub fn styled_diff_line(dl: &DiffLine, theme: &Theme, indent: &str) -> Line<'static> {

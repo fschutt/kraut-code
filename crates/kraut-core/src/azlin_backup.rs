@@ -147,6 +147,7 @@ pub async fn upload_archive_to_azlin_drive(
         &payload_hash,
     );
 
+    crate::ensure_tls_provider();
     let mut req = Client::new()
         .put(&url)
         .header("content-type", "application/zip")

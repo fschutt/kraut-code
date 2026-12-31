@@ -65,6 +65,7 @@ pub async fn request_web3_key_challenge(address: &str) -> anyhow::Result<Web3Key
     if !addr.starts_with("0x") || addr.len() != 42 {
         anyhow::bail!("Expected a 42-char 0x-prefixed EVM address (got '{addr}')");
     }
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()?;
@@ -129,6 +130,7 @@ pub async fn mint_venice_web3_key(
     signature: &str,
     description: &str,
 ) -> anyhow::Result<String> {
+    crate::ensure_tls_provider();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()?;

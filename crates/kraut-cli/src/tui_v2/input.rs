@@ -30,6 +30,7 @@ pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> 
 }
 
 /// Handle mouse scroll wheel, hover, and click events across transcript, chrome, and modals.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCommand> {
     handle_mouse_event_redraw(state, mouse).0
 }
@@ -112,64 +113,50 @@ fn handle_mouse_hover(state: &mut TuiState, col: u16, row: u16) -> bool {
     let mut changed = state.hovered_target != hit;
     state.hovered_target = hit.clone();
 
+    let set_selected = |sel: &mut usize, idx: usize, changed: &mut bool| {
+        if *sel != idx {
+            *sel = idx;
+            *changed = true;
+        }
+    };
+
     if let Some(target) = hit {
         match target {
             ClickTarget::ModalOption(idx) => {
                 if let Some(modal) = &mut state.active_modal {
                     match modal {
                         ActiveModal::ExitConfirmModal { selected, .. } if idx < 3 => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::EffortPicker { selected }
                             if idx < EffortLevelView::ALL.len() =>
                         {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::PermissionsModal { tab, selected, .. }
                             if *tab == 0 && idx < PermissionModeView::ALL.len() =>
                         {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::RunNetworkModal {
                             options, selected, ..
                         } if idx < options.len() => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::AzciActionModal {
                             options, selected, ..
                         } if idx < options.len() => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::BackgroundModal(bg) if idx < bg.items.len() => {
-                            if bg.selected != idx {
-                                bg.selected = idx;
-                                changed = true;
-                            }
+                            set_selected(&mut bg.selected, idx, &mut changed);
                         }
                         ActiveModal::SandboxModal {
                             tab: SandboxModalTab::Policy,
                             selected,
                             ..
                         } if idx < SANDBOX_FIELD_COUNT => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::SandboxModal {
                             tab: SandboxModalTab::Needs,
@@ -177,10 +164,7 @@ fn handle_mouse_hover(state: &mut TuiState, col: u16, row: u16) -> bool {
                             needs,
                             ..
                         } if idx < needs.len() => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::ApiErrorModal { selected, .. }
                         | ActiveModal::SearchPaymentsModal { selected, .. }
@@ -192,26 +176,20 @@ fn handle_mouse_hover(state: &mut TuiState, col: u16, row: u16) -> bool {
                         | ActiveModal::RewindPicker { selected, .. }
                         | ActiveModal::ArchiveModal { selected, .. }
                         | ActiveModal::ListInspectorModal { selected, .. } => {
-                            if *selected != idx {
-                                *selected = idx;
-                                changed = true;
-                            }
+                            set_selected(selected, idx, &mut changed);
                         }
                         ActiveModal::PermissionPromptModal(prompt) if idx < 3 => {
-                            if prompt.selected != idx {
-                                prompt.selected = idx;
-                                changed = true;
-                            }
+                            set_selected(&mut prompt.selected, idx, &mut changed);
                         }
                         _ => {}
                     }
                 }
             }
-            ClickTarget::SlashOption(idx) if state.active_modal.is_none() => {
-                if state.slash_selected != idx {
-                    state.slash_selected = idx;
-                    changed = true;
-                }
+            ClickTarget::SlashOption(idx)
+                if state.active_modal.is_none() && state.slash_selected != idx =>
+            {
+                state.slash_selected = idx;
+                changed = true;
             }
             _ => {}
         }

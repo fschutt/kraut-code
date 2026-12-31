@@ -35,6 +35,7 @@ pub struct AnthropicClient {
 
 impl AnthropicClient {
     pub fn new(api_key: String, base_url: Option<String>, betas: Vec<String>) -> Self {
+        crate::ensure_tls_provider();
         Self {
             http: Client::new(),
             api_key,

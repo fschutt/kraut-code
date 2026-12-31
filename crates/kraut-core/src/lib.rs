@@ -209,3 +209,12 @@ pub use x402_budget::{
     X402BudgetLedger, format_micros, parse_challenge_amount_micros, parse_usd_to_micros,
     x402_budget_path,
 };
+
+/// Installs the `ring`-backed `rustls` crypto provider once per process.
+/// Required when `reqwest` uses `rustls-no-provider` (no `aws-lc-rs`).
+pub fn ensure_tls_provider() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}

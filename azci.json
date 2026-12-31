@@ -43,6 +43,10 @@
         "deploy-pages": [
           "api.github.com",
           "github.com"
+        ],
+        "deploy-azproxy": [
+          "github.com",
+          "krautcode.app"
         ]
       }
     }
@@ -63,7 +67,8 @@
       "KRAUT_PQC_SIGNING_PUB_HEX",
       "KRAUT_PQC_ROOT_PUB_HEX",
       "KRAUT_PQC_KEY_STATEMENT",
-      "KRAUT_PQC_KEY_STATEMENT_SIG_B64"
+      "KRAUT_PQC_KEY_STATEMENT_SIG_B64",
+      "AZPROXY_DEPLOY"
     ],
     "may_go_to": {
       "GH_TOKEN": [

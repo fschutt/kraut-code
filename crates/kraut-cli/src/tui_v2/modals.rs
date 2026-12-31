@@ -1,5 +1,6 @@
 use crate::tui_v2::render::{
-    effort_color, mode_color, pad_or_truncate, styled_diff_line, truncate_chars,
+    effort_color, mode_color, pad_or_truncate, render_vertical_scrollbar, styled_diff_line,
+    truncate_chars,
 };
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
@@ -13,7 +14,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Gauge, Padding, Paragraph, Wrap};
 
 /// Dispatches rendering of all interactive modals / overlays.
 /// Returns an optional cursor `(x, y)` position when the modal has an active text input.
@@ -514,6 +515,7 @@ fn render_model_picker(
         scroll
     };
 
+    let total_rows = rows.len();
     let visible: Vec<Line<'static>> = rows
         .into_iter()
         .skip(effective_scroll)
@@ -521,6 +523,14 @@ fn render_model_picker(
         .map(|(_, l)| l)
         .collect();
     frame.render_widget(Paragraph::new(visible), chunks[1]);
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, chunks[1].y, rect.width, chunks[1].height),
+        total_rows,
+        vh,
+        effective_scroll,
+        theme,
+    );
 
     let cursor_x =
         chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
@@ -865,15 +875,28 @@ fn render_resume_picker(
         }
     }
 
-    let line_scroll = (scroll * 2) as u16;
-    frame.render_widget(Paragraph::new(lines).scroll((line_scroll, 0)), chunks[1]);
+    let total_lines = lines.len();
+    let vh = chunks[1].height as usize;
+    let line_scroll = (scroll * 2).min(total_lines.saturating_sub(vh));
+    frame.render_widget(
+        Paragraph::new(lines).scroll((line_scroll as u16, 0)),
+        chunks[1],
+    );
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, chunks[1].y, rect.width, chunks[1].height),
+        total_lines,
+        vh,
+        line_scroll,
+        theme,
+    );
 
     let cursor_x =
         chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
     Some((cursor_x, chunks[0].y))
 }
 
-/// 5. ContextModal with horizontal token breakdown bar chart.
+/// 5. ContextModal with native Gauge token breakdown bars.
 fn render_context_modal(
     frame: &mut Frame,
     area: Rect,
@@ -886,6 +909,10 @@ fn render_context_modal(
     let block = modal_block("Context Usage", "↑↓ scroll · esc close", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
+
+    if inner.height == 0 || inner.width < 8 {
+        return;
+    }
 
     let total: u64 = state
         .context_stats
@@ -900,13 +927,29 @@ fn render_context_modal(
         .filter(|s| s.kind != ContextStatKind::Free)
         .map(|s| s.tokens)
         .sum();
-    let pct = ((used as f64 / total as f64) * 100.0)
-        .round()
-        .clamp(0.0, 100.0) as u16;
+    let total_ratio = (used as f64 / total as f64).clamp(0.0, 1.0);
+    let total_ratio = if total_ratio.is_finite() {
+        total_ratio
+    } else {
+        0.0
+    };
+    let pct = (total_ratio * 100.0).round().clamp(0.0, 100.0) as u16;
 
-    let mut lines = vec![
-        Line::from(""),
-        Line::from(vec![
+    enum ContextRow {
+        Line(Line<'static>),
+        TotalGauge,
+        StatGauge {
+            label: String,
+            tokens: u64,
+            pct: f64,
+            ratio: f64,
+            color: ratatui::style::Color,
+        },
+    }
+
+    let mut rows = vec![
+        ContextRow::Line(Line::from("")),
+        ContextRow::Line(Line::from(vec![
             Span::raw("  "),
             Span::styled(
                 format!(
@@ -920,69 +963,100 @@ fn render_context_modal(
                 format!("  ·  {}", state.model_name),
                 Style::default().fg(theme.fg_muted),
             ),
-        ]),
-        Line::from(""),
+        ])),
+        ContextRow::Line(Line::from("")),
+        ContextRow::TotalGauge,
+        ContextRow::Line(Line::from("")),
     ];
 
-    let bar_w = inner.width.saturating_sub(6).min(64) as usize;
-    if bar_w > 4 {
-        let mut bar_spans = vec![Span::raw("  ")];
-        let mut filled = 0usize;
-        for stat in &state.context_stats {
-            let color = context_stat_color(stat.kind, theme);
-            let seg = ((stat.tokens as f64 / total as f64) * bar_w as f64).round() as usize;
-            let seg = seg.min(bar_w.saturating_sub(filled));
-            if seg > 0 {
-                let ch = if stat.kind == ContextStatKind::Free {
-                    "░"
-                } else {
-                    "█"
-                };
-                bar_spans.push(Span::styled(ch.repeat(seg), Style::default().fg(color)));
-                filled += seg;
-            }
-        }
-        if filled < bar_w {
-            bar_spans.push(Span::styled(
-                "░".repeat(bar_w - filled),
-                Style::default().fg(theme.chart_free),
-            ));
-        }
-        lines.push(Line::from(bar_spans));
-        lines.push(Line::from(""));
-    }
-
     if state.context_stats.is_empty() {
-        lines.push(Line::from(Span::styled(
+        rows.push(ContextRow::Line(Line::from(Span::styled(
             "  No context breakdown available yet.",
             Style::default().fg(theme.fg_muted),
-        )));
+        ))));
     } else {
         for stat in &state.context_stats {
-            let color = context_stat_color(stat.kind, theme);
-            let spct = (stat.tokens as f64 / total as f64) * 100.0;
-            let row_bar_w = bar_w.min(20);
-            let seg = ((stat.tokens as f64 / total as f64) * row_bar_w as f64)
-                .round()
-                .min(row_bar_w as f64) as usize;
-            let label = pad_or_truncate(&stat.label, 18);
-            lines.push(Line::from(vec![
-                Span::styled("  ■ ", Style::default().fg(color)),
-                Span::styled(label, Style::default().fg(theme.fg)),
-                Span::styled(
-                    format!("{:>7}  {:>5.1}%  ", format_tokens(stat.tokens), spct),
-                    Style::default().fg(theme.fg_muted),
-                ),
-                Span::styled("█".repeat(seg), Style::default().fg(color)),
-                Span::styled(
-                    "░".repeat(row_bar_w.saturating_sub(seg)),
-                    Style::default().fg(theme.chart_free),
-                ),
-            ]));
+            let ratio = (stat.tokens as f64 / total as f64).clamp(0.0, 1.0);
+            let ratio = if ratio.is_finite() { ratio } else { 0.0 };
+            rows.push(ContextRow::StatGauge {
+                label: stat.label.clone(),
+                tokens: stat.tokens,
+                pct: ratio * 100.0,
+                ratio,
+                color: context_stat_color(stat.kind, theme),
+            });
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+    let total_rows = rows.len();
+    let vh = inner.height as usize;
+    let eff_scroll = scroll.min(total_rows.saturating_sub(vh));
+
+    for (offset, row) in rows.into_iter().skip(eff_scroll).take(vh).enumerate() {
+        let row_y = inner.y + offset as u16;
+        match row {
+            ContextRow::Line(line) => {
+                frame.render_widget(
+                    Paragraph::new(line),
+                    Rect::new(inner.x, row_y, inner.width, 1),
+                );
+            }
+            ContextRow::TotalGauge => {
+                let gauge_w = inner.width.saturating_sub(4).min(64);
+                if gauge_w >= 4 {
+                    let gauge = Gauge::default()
+                        .use_unicode(true)
+                        .ratio(total_ratio)
+                        .gauge_style(Style::default().fg(theme.accent).bg(theme.selection_bg))
+                        .label(Span::raw(format!("{pct}%")));
+                    frame.render_widget(gauge, Rect::new(inner.x + 2, row_y, gauge_w, 1));
+                }
+            }
+            ContextRow::StatGauge {
+                label,
+                tokens,
+                pct: spct,
+                ratio,
+                color,
+            } => {
+                let label_col = pad_or_truncate(&label, 18);
+                let metrics = format!("{:>7}  {:>5.1}%  ", format_tokens(tokens), spct);
+                let prefix_line = Line::from(vec![
+                    Span::styled("  ■ ", Style::default().fg(color)),
+                    Span::styled(label_col, Style::default().fg(theme.fg)),
+                    Span::styled(metrics, Style::default().fg(theme.fg_muted)),
+                ]);
+                let prefix_w = (4 + 18 + 17).min(inner.width as usize) as u16;
+                frame.render_widget(
+                    Paragraph::new(prefix_line),
+                    Rect::new(inner.x, row_y, prefix_w, 1),
+                );
+                let bar_w = inner.width.saturating_sub(prefix_w + 2).min(24);
+                if bar_w >= 4 {
+                    let glabel = if bar_w >= 8 {
+                        format!("{spct:.1}%")
+                    } else {
+                        format!("{spct:.0}%")
+                    };
+                    let gauge = Gauge::default()
+                        .use_unicode(true)
+                        .ratio(ratio)
+                        .gauge_style(Style::default().fg(color).bg(theme.selection_bg))
+                        .label(Span::raw(glabel));
+                    frame.render_widget(gauge, Rect::new(inner.x + prefix_w, row_y, bar_w, 1));
+                }
+            }
+        }
+    }
+
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, inner.y, rect.width, inner.height),
+        total_rows,
+        vh,
+        eff_scroll,
+        theme,
+    );
 }
 
 fn context_stat_color(kind: ContextStatKind, theme: &Theme) -> ratatui::style::Color {
@@ -1033,6 +1107,14 @@ fn render_diff_modal(
         .map(|dl| styled_diff_line(dl, theme, " "))
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, inner.y, rect.width, inner.height),
+        diff_lines.len(),
+        vh,
+        start,
+        theme,
+    );
 }
 
 /// 7. RewindPicker checkpoint restorer.
@@ -1433,17 +1515,45 @@ fn render_help_modal(
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
+    let total_lines = lines.len();
+    let vh = chunks[1].height as usize;
+    let eff_scroll = scroll.min(total_lines.saturating_sub(vh));
+    frame.render_widget(
+        Paragraph::new(lines).scroll((eff_scroll as u16, 0)),
+        chunks[1],
+    );
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, chunks[1].y, rect.width, chunks[1].height),
+        total_lines,
+        vh,
+        eff_scroll,
+        theme,
+    );
 }
 
 /// 11. UsageModal showing current session usage, multi-period spend, color-coded
-///     provider cost share bar, and breakdowns by provider and model.
+///     provider cost share gauges, and breakdowns by provider and model.
 fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
-    let rect = centered_modal_rect(area, 82, 92, 76, 26);
+    let rect = centered_modal_rect(area, 88, 100, 80, 28);
     frame.render_widget(Clear, rect);
     let block = modal_block("Usage & Cost", "↑↓ scroll · esc close", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
+
+    if inner.height == 0 || inner.width < 12 {
+        return;
+    }
+
+    enum UsageRow {
+        Line(Line<'static>),
+        ProviderGauge {
+            provider: String,
+            ratio: f64,
+            label: String,
+            color: ratatui::style::Color,
+        },
+    }
 
     let u = &state.usage;
     let sum = &state.usage_summary;
@@ -1456,9 +1566,8 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
         ))
     };
 
-    let mut lines = vec![
-        Line::from(""),
-        Line::from(vec![
+    let mut rows = vec![
+        UsageRow::Line(Line::from(vec![
             Span::raw("  "),
             Span::styled(
                 "Current Session",
@@ -1470,8 +1579,8 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                 format!("  ·  {}", state.session_id),
                 Style::default().fg(theme.fg_dim),
             ),
-        ]),
-        Line::from(vec![
+        ])),
+        UsageRow::Line(Line::from(vec![
             Span::styled(
                 format!("  {:<20}", "Model"),
                 Style::default().fg(theme.fg_muted),
@@ -1487,8 +1596,8 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                 format!(":{}  ({})", state.model_name, state.effort.as_str()),
                 Style::default().fg(theme.fg),
             ),
-        ]),
-        kv_line(
+        ])),
+        UsageRow::Line(kv_line(
             "Turns / Tokens",
             &format!(
                 "{} turn(s)  ·  {} (in {} · out {} · cache r/w {}/{})",
@@ -1502,8 +1611,8 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
             20,
             w,
             theme,
-        ),
-        kv_line(
+        )),
+        UsageRow::Line(kv_line(
             "Session Cost / Ctx",
             &format!(
                 "${:.4} USD  ·  ctx {}/{} ({}%)",
@@ -1515,10 +1624,10 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
             20,
             w,
             theme,
-        ),
-        Line::from(""),
-        rule_line(),
-        Line::from(vec![
+        )),
+        UsageRow::Line(Line::from("")),
+        UsageRow::Line(rule_line()),
+        UsageRow::Line(Line::from(vec![
             Span::raw("  "),
             Span::styled(
                 "Local Spend (All Providers)",
@@ -1526,21 +1635,29 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             ),
-        ]),
+        ])),
     ];
 
+    let pw = sum
+        .by_provider
+        .iter()
+        .map(|r| r.provider.len())
+        .max()
+        .unwrap_or(0)
+        .clamp(8, 18);
+
     if sum.total_turns == 0 {
-        lines.push(Line::from(Span::styled(
+        rows.push(UsageRow::Line(Line::from(Span::styled(
             "  No historical usage recorded in ~/.kraut/usage.jsonl yet.",
             Style::default().fg(theme.fg_dim),
-        )));
+        ))));
     } else {
         let all_tokens = sum
             .total_input_tokens
             .saturating_add(sum.total_output_tokens)
             .saturating_add(sum.total_cache_read_tokens)
             .saturating_add(sum.total_cache_write_tokens);
-        lines.push(Line::from(vec![
+        rows.push(UsageRow::Line(Line::from(vec![
             Span::raw("  "),
             Span::styled("Today ", Style::default().fg(theme.fg_muted)),
             Span::styled(
@@ -1567,8 +1684,8 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                     .fg(theme.warning)
                     .add_modifier(Modifier::BOLD),
             ),
-        ]));
-        lines.push(Line::from(vec![
+        ])));
+        rows.push(UsageRow::Line(Line::from(vec![
             Span::raw("  "),
             Span::styled("All-time ", Style::default().fg(theme.fg_muted)),
             Span::styled(
@@ -1586,43 +1703,35 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                 ),
                 Style::default().fg(theme.fg_muted),
             ),
-        ]));
+        ])));
 
-        // Proportional color-coded stacked provider share bar.
-        let bar_w = inner.width.saturating_sub(4).min(68) as usize;
-        if bar_w > 6 && !sum.by_provider.is_empty() {
-            lines.push(Line::from(""));
-            let mut bar_spans = vec![Span::raw("  ")];
-            let mut filled = 0usize;
+        // Per-provider native Gauge cost-share bars.
+        if !sum.by_provider.is_empty() {
+            rows.push(UsageRow::Line(Line::from("")));
             for row in &sum.by_provider {
-                let ratio = if sum.total_cost_usd > 0.0 {
+                let raw_ratio = if sum.total_cost_usd > 0.0 {
                     row.cost_usd / sum.total_cost_usd
                 } else {
                     row.turns as f64 / sum.total_turns.max(1) as f64
                 };
-                let seg =
-                    ((ratio * bar_w as f64).round() as usize).min(bar_w.saturating_sub(filled));
-                if seg > 0 {
-                    bar_spans.push(Span::styled(
-                        "█".repeat(seg),
-                        Style::default().fg(theme.provider_color(&row.provider)),
-                    ));
-                    filled += seg;
-                }
+                let ratio = if raw_ratio.is_finite() {
+                    raw_ratio.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                rows.push(UsageRow::ProviderGauge {
+                    provider: row.provider.clone(),
+                    ratio,
+                    label: format!("{:.1}%", ratio * 100.0),
+                    color: theme.provider_color(&row.provider),
+                });
             }
-            if filled < bar_w {
-                bar_spans.push(Span::styled(
-                    "░".repeat(bar_w - filled),
-                    Style::default().fg(theme.chart_free),
-                ));
-            }
-            lines.push(Line::from(bar_spans));
         }
 
         // By Provider table with distinct provider colors.
         if !sum.by_provider.is_empty() {
-            lines.push(Line::from(""));
-            lines.push(Line::from(vec![
+            rows.push(UsageRow::Line(Line::from("")));
+            rows.push(UsageRow::Line(Line::from(vec![
                 Span::raw("  "),
                 Span::styled(
                     "By Provider",
@@ -1630,21 +1739,14 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                         .fg(theme.accent_secondary)
                         .add_modifier(Modifier::BOLD),
                 ),
-            ]));
-            let pw = sum
-                .by_provider
-                .iter()
-                .map(|r| r.provider.len())
-                .max()
-                .unwrap_or(0)
-                .clamp(8, 18);
-            lines.push(Line::from(Span::styled(
+            ])));
+            rows.push(UsageRow::Line(Line::from(Span::styled(
                 format!(
                     "    {:<pw$}  {:>5}  {:>7}  {:>7}  {:>9}  {:>5}",
                     "Provider", "Turns", "In", "Out", "Cost", "Share"
                 ),
                 Style::default().fg(theme.fg_dim),
-            )));
+            ))));
             for row in &sum.by_provider {
                 let pcolor = theme.provider_color(&row.provider);
                 let pct = if sum.total_cost_usd > 0.0 {
@@ -1653,7 +1755,7 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                     (row.turns as f64 / sum.total_turns.max(1) as f64) * 100.0
                 };
                 let name: String = row.provider.chars().take(pw).collect();
-                lines.push(Line::from(vec![
+                rows.push(UsageRow::Line(Line::from(vec![
                     Span::raw("  "),
                     Span::styled("● ", Style::default().fg(pcolor)),
                     Span::styled(
@@ -1671,14 +1773,14 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                         ),
                         Style::default().fg(theme.fg),
                     ),
-                ]));
+                ])));
             }
         }
 
         // By Model table tinted by each model's owning provider color.
         if !sum.by_model.is_empty() {
-            lines.push(Line::from(""));
-            lines.push(Line::from(vec![
+            rows.push(UsageRow::Line(Line::from("")));
+            rows.push(UsageRow::Line(Line::from(vec![
                 Span::raw("  "),
                 Span::styled(
                     "By Model",
@@ -1686,15 +1788,15 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                         .fg(theme.accent_secondary)
                         .add_modifier(Modifier::BOLD),
                 ),
-            ]));
+            ])));
             let mw = w.saturating_sub(38).clamp(14, 30);
-            lines.push(Line::from(Span::styled(
+            rows.push(UsageRow::Line(Line::from(Span::styled(
                 format!(
                     "    {:<mw$}  {:>5}  {:>7}  {:>9}  {:>5}",
                     "Model", "Turns", "Tokens", "Cost", "Share"
                 ),
                 Style::default().fg(theme.fg_dim),
-            )));
+            ))));
             for row in &sum.by_model {
                 let pcolor = theme.provider_color(&row.provider);
                 let pct = if sum.total_cost_usd > 0.0 {
@@ -1714,7 +1816,7 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                     .saturating_add(row.output_tokens)
                     .saturating_add(row.cache_read_tokens)
                     .saturating_add(row.cache_write_tokens);
-                lines.push(Line::from(vec![
+                rows.push(UsageRow::Line(Line::from(vec![
                     Span::raw("  "),
                     Span::styled("● ", Style::default().fg(pcolor)),
                     Span::styled(format!("{label:<mw$}"), Style::default().fg(pcolor)),
@@ -1728,14 +1830,65 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
                         ),
                         Style::default().fg(theme.fg),
                     ),
-                ]));
+                ])));
             }
         }
     }
 
-    let max_scroll = lines.len().saturating_sub(inner.height as usize);
-    let scroll = state.usage_scroll.min(max_scroll);
-    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+    let total_rows = rows.len();
+    let vh = inner.height as usize;
+    let eff_scroll = state.usage_scroll.min(total_rows.saturating_sub(vh));
+    let prefix_w = (4 + pw + 2).min(inner.width as usize) as u16;
+    let gauge_w = inner.width.saturating_sub(prefix_w + 2).min(48);
+
+    for (offset, row) in rows.into_iter().skip(eff_scroll).take(vh).enumerate() {
+        let row_y = inner.y + offset as u16;
+        match row {
+            UsageRow::Line(line) => {
+                frame.render_widget(
+                    Paragraph::new(line),
+                    Rect::new(inner.x, row_y, inner.width, 1),
+                );
+            }
+            UsageRow::ProviderGauge {
+                provider,
+                ratio,
+                label,
+                color,
+            } => {
+                let name = pad_or_truncate(&provider, pw);
+                let p_line = Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("● ", Style::default().fg(color)),
+                    Span::styled(
+                        format!("{name}  "),
+                        Style::default().fg(color).add_modifier(Modifier::BOLD),
+                    ),
+                ]);
+                frame.render_widget(
+                    Paragraph::new(p_line),
+                    Rect::new(inner.x, row_y, prefix_w, 1),
+                );
+                if gauge_w >= 6 {
+                    let gauge = Gauge::default()
+                        .use_unicode(true)
+                        .ratio(ratio)
+                        .gauge_style(Style::default().fg(color).bg(theme.selection_bg))
+                        .label(Span::raw(label));
+                    frame.render_widget(gauge, Rect::new(inner.x + prefix_w, row_y, gauge_w, 1));
+                }
+            }
+        }
+    }
+
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, inner.y, rect.width, inner.height),
+        total_rows,
+        vh,
+        eff_scroll,
+        theme,
+    );
 }
 
 const ABOUT_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-about.grid");
@@ -2127,7 +2280,21 @@ fn render_list_inspector(
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), chunks[1]);
+    let total_lines = lines.len();
+    let vh = chunks[1].height as usize;
+    let eff_scroll = scroll.min(total_lines.saturating_sub(vh));
+    frame.render_widget(
+        Paragraph::new(lines).scroll((eff_scroll as u16, 0)),
+        chunks[1],
+    );
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, chunks[1].y, rect.width, chunks[1].height),
+        total_lines,
+        vh,
+        eff_scroll,
+        theme,
+    );
 
     let cursor_x =
         chunks[0].x + 3 + (filter.chars().count() as u16).min(chunks[0].width.saturating_sub(4));
@@ -2745,7 +2912,18 @@ fn render_overview_modal(
         }
     }
 
-    frame.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), inner);
+    let total_lines = lines.len();
+    let vh = inner.height as usize;
+    let eff_scroll = scroll.min(total_lines.saturating_sub(vh));
+    frame.render_widget(Paragraph::new(lines).scroll((eff_scroll as u16, 0)), inner);
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, inner.y, rect.width, inner.height),
+        total_lines,
+        vh,
+        eff_scroll,
+        theme,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2822,7 +3000,21 @@ fn render_archive_modal(
         Style::default().fg(theme.fg)
     };
 
-    let mut lines: Vec<Line<'static>> = vec![
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(1),
+            Constraint::Length(u16::from(progress.is_some())),
+            Constraint::Length(u16::from(status.is_some())),
+        ])
+        .split(inner);
+    let header_area = chunks[0];
+    let list_area = chunks[1];
+    let gauge_area = chunks[2];
+    let status_area = chunks[3];
+
+    let header_lines = vec![
         Line::from(Span::styled(
             truncate_chars(&summary, max_w),
             Style::default().fg(theme.fg_muted),
@@ -2835,22 +3027,28 @@ fn render_archive_modal(
             Span::styled("   (f/t edit · c clear)", Style::default().fg(theme.fg_dim)),
         ]),
         Line::from(Span::styled(
-            "─".repeat(inner.width as usize),
+            "─".repeat(header_area.width as usize),
             Style::default().fg(theme.rule),
         )),
     ];
+    frame.render_widget(Paragraph::new(header_lines), header_area);
 
-    let footer_rows = usize::from(progress.is_some()) + usize::from(status.is_some());
-    let visible_rows = (inner.height as usize)
-        .saturating_sub(3 + footer_rows)
-        .max(1);
+    let visible_rows = list_area.height as usize;
+    let total_visible = visible.len();
+    let eff_scroll = scroll.min(total_visible.saturating_sub(visible_rows));
+    let mut list_lines: Vec<Line<'static>> = Vec::new();
     if visible.is_empty() {
-        lines.push(Line::from(Span::styled(
+        list_lines.push(Line::from(Span::styled(
             "  No sessions match the current date range.",
             Style::default().fg(theme.fg_dim),
         )));
     } else {
-        for (i, row) in visible.iter().enumerate().skip(scroll).take(visible_rows) {
+        for (i, row) in visible
+            .iter()
+            .enumerate()
+            .skip(eff_scroll)
+            .take(visible_rows)
+        {
             let is_cur = i == selected;
             let cursor = if is_cur { "❯" } else { " " };
             let check = if row.selected_for_archive {
@@ -2879,7 +3077,7 @@ fn render_archive_modal(
             } else {
                 Style::default().fg(fg)
             };
-            lines.push(Line::from(vec![
+            list_lines.push(Line::from(vec![
                 Span::styled(format!("{cursor} {check} "), style),
                 Span::styled(date_part, Style::default().fg(theme.fg_dim)),
                 Span::styled(size_part, Style::default().fg(theme.accent_secondary)),
@@ -2891,33 +3089,54 @@ fn render_archive_modal(
             ]));
         }
     }
+    frame.render_widget(Paragraph::new(list_lines), list_area);
+    render_vertical_scrollbar(
+        frame,
+        Rect::new(rect.x, list_area.y, rect.width, list_area.height),
+        total_visible,
+        visible_rows,
+        eff_scroll,
+        theme,
+    );
 
-    if let Some((done, total, _)) = progress {
-        let bar_w = 24.min(max_w.saturating_sub(18)).max(8);
-        let pct = done
-            .saturating_mul(100)
-            .checked_div(total)
-            .unwrap_or(100)
-            .min(100);
-        let filled = (bar_w.saturating_mul(pct)) / 100;
-        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(bar_w - filled));
-        lines.push(Line::from(vec![
-            Span::styled(bar, Style::default().fg(theme.accent_secondary)),
-            Span::styled(
-                format!(" {pct:>3}% ({done}/{total})"),
+    if let Some((done, total, detail)) = progress
+        && gauge_area.height > 0
+        && gauge_area.width > 0
+    {
+        let ratio = if total == 0 {
+            1.0
+        } else {
+            (done as f64 / total as f64).clamp(0.0, 1.0)
+        };
+        let ratio = if ratio.is_finite() { ratio } else { 0.0 };
+        let pct = (ratio * 100.0).round().clamp(0.0, 100.0) as u16;
+        let label = if detail.is_empty() {
+            format!("{pct:>3}% ({done}/{total})")
+        } else {
+            format!("{pct:>3}% ({done}/{total}) · {detail}")
+        };
+        let gauge = Gauge::default()
+            .use_unicode(true)
+            .ratio(ratio)
+            .gauge_style(Style::default().fg(theme.accent).bg(theme.selection_bg))
+            .label(Span::styled(
+                truncate_chars(&label, gauge_area.width as usize),
                 Style::default().fg(theme.fg),
-            ),
-        ]));
+            ));
+        frame.render_widget(gauge, gauge_area);
     }
 
-    if let Some(msg) = status {
-        lines.push(Line::from(Span::styled(
-            truncate_chars(msg, max_w),
-            Style::default().fg(theme.success),
-        )));
+    if let Some(msg) = status
+        && status_area.height > 0
+    {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_chars(msg, max_w),
+                Style::default().fg(theme.success),
+            ))),
+            status_area,
+        );
     }
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn render_kev_opt_in_modal(

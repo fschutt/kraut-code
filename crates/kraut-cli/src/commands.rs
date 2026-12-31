@@ -10,6 +10,36 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+fn write_stdout_fmt(args: std::fmt::Arguments<'_>, newline: bool) -> std::io::Result<bool> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let res = if newline {
+        writeln!(out, "{args}")
+    } else {
+        write!(out, "{args}")
+    };
+    match res.and_then(|()| out.flush()) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+macro_rules! out_ln {
+    () => {
+        write_stdout_fmt(format_args!(""), true)?
+    };
+    ($($arg:tt)*) => {
+        write_stdout_fmt(format_args!($($arg)*), true)?
+    };
+}
+
+macro_rules! out_raw {
+    ($($arg:tt)*) => {
+        write_stdout_fmt(format_args!($($arg)*), false)?
+    };
+}
+
 /// Dispatch and execute any top-level CLI subcommand.
 pub async fn handle_subcommand(
     cmd: &Commands,
@@ -39,17 +69,19 @@ pub async fn handle_subcommand(
             let mgr = kraut_core::BgManager::new();
             let items = mgr.list();
             if args.json {
-                println!("{}", serde_json::to_string_pretty(&items)?);
+                let _ = out_ln!("{}", serde_json::to_string_pretty(&items)?);
                 return Ok(());
             }
             if items.is_empty() {
                 let target_cwd = args.cwd.as_deref().unwrap_or(cwd);
-                println!("No background agents running. Saved sessions:");
+                if !out_ln!("No background agents running. Saved sessions:") {
+                    return Ok(());
+                }
                 return cmd_sessions(target_cwd, false);
             }
             for rec in items {
                 let name = rec.name.as_deref().unwrap_or("-");
-                println!(
+                if !out_ln!(
                     "{}  {:<8}  pid:{:<6}  {:<12}  {}  {}",
                     rec.id,
                     rec.status,
@@ -61,7 +93,9 @@ pub async fn handle_subcommand(
                         .take(48)
                         .collect::<String>()
                         .replace('\n', " ")
-                );
+                ) {
+                    return Ok(());
+                }
             }
             Ok(())
         }
@@ -81,7 +115,7 @@ pub async fn handle_subcommand(
                 let profile = kraut_core::RoutingProfile::from_retro(&report);
                 let _ = profile.save_default();
                 if *json {
-                    println!(
+                    let _ = out_ln!(
                         "{}",
                         serde_json::to_string_pretty(&json!({
                             "usage": log.summarize(),
@@ -89,13 +123,15 @@ pub async fn handle_subcommand(
                         }))?
                     );
                 } else {
-                    println!("{}", log.format_table_colored(use_color));
-                    print!("{}", kraut_core::format_retro_report(&report));
+                    if !out_ln!("{}", log.format_table_colored(use_color)) {
+                        return Ok(());
+                    }
+                    let _ = out_raw!("{}", kraut_core::format_retro_report(&report));
                 }
             } else if *json {
-                println!("{}", serde_json::to_string_pretty(&log.summarize())?);
+                let _ = out_ln!("{}", serde_json::to_string_pretty(&log.summarize())?);
             } else {
-                print!("{}", log.format_table_colored(use_color));
+                let _ = out_raw!("{}", log.format_table_colored(use_color));
             }
             Ok(())
         }
@@ -214,11 +250,13 @@ pub async fn handle_subcommand(
         } => {
             if *refresh_pricing {
                 let cache = kraut_core::refresh_pricing_cache().await?;
-                println!(
+                if !out_ln!(
                     "Refreshed pricing cache: {} models saved to {}",
                     cache.models.len(),
                     kraut_core::pricing_cache_path().display()
-                );
+                ) {
+                    return Ok(());
+                }
             }
             if *rankings {
                 if *json {
@@ -237,9 +275,9 @@ pub async fn handle_subcommand(
                             })
                         })
                         .collect();
-                    println!("{}", serde_json::to_string_pretty(&rows)?);
+                    let _ = out_ln!("{}", serde_json::to_string_pretty(&rows)?);
                 } else {
-                    print!("{}", kraut_core::format_rankings_table());
+                    let _ = out_raw!("{}", kraut_core::format_rankings_table());
                 }
                 return Ok(());
             }
@@ -279,16 +317,22 @@ pub async fn handle_subcommand(
                     );
                 };
                 if *raw {
-                    print!("{}", doc.markdown);
+                    let _ = out_raw!("{}", doc.markdown);
                 } else {
-                    print!("{}", format_doc_for_terminal(doc.markdown));
+                    let _ = out_raw!("{}", format_doc_for_terminal(doc.markdown));
                 }
             } else {
-                println!("Built-in Kraut Code Documentation\n");
-                for (i, doc) in kraut_core::BUILTIN_DOCS.iter().enumerate() {
-                    println!("  {}  {:<22}  {}", i + 1, doc.slug, doc.summary);
+                if !out_ln!("Built-in Kraut Code Documentation\n") {
+                    return Ok(());
                 }
-                println!("\nView a guide: kraut docs <topic>  (or press /help -> Docs in the TUI)");
+                for (i, doc) in kraut_core::BUILTIN_DOCS.iter().enumerate() {
+                    if !out_ln!("  {}  {:<22}  {}", i + 1, doc.slug, doc.summary) {
+                        return Ok(());
+                    }
+                }
+                let _ = out_ln!(
+                    "\nView a guide: kraut docs <topic>  (or press /help -> Docs in the TUI)"
+                );
             }
             Ok(())
         }
@@ -602,31 +646,41 @@ fn cmd_doctor(
     loaded_paths: &[PathBuf],
     cli: &Cli,
 ) -> anyhow::Result<()> {
-    println!("Kraut Code v{}", env!("CARGO_PKG_VERSION"));
-    println!("Website: https://krautcode.app");
-    println!(
-        "Platform: {}-{}",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
-    println!("CWD: {}", cwd.display());
-    println!("Settings loaded ({}):", loaded_paths.len());
+    if !out_ln!("Kraut Code v{}", env!("CARGO_PKG_VERSION"))
+        || !out_ln!("Website: https://krautcode.app")
+        || !out_ln!(
+            "Platform: {}-{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+        || !out_ln!("CWD: {}", cwd.display())
+        || !out_ln!("Settings loaded ({}):", loaded_paths.len())
+    {
+        return Ok(());
+    }
     for p in loaded_paths {
-        println!("  ✓ {}", p.display());
+        if !out_ln!("  ✓ {}", p.display()) {
+            return Ok(());
+        }
     }
     if let Some(home) = dirs::home_dir() {
         for dir in [".claude", ".kraut"] {
             let p = home.join(dir);
             let status = if p.is_dir() { "✓" } else { "·" };
-            println!("Config dir {status} {}", p.display());
+            if !out_ln!("Config dir {status} {}", p.display()) {
+                return Ok(());
+            }
         }
     }
-    match resolve_api_key(settings) {
-        Ok(k) => println!(
+    let auth_ok = match resolve_api_key(settings) {
+        Ok(k) => out_ln!(
             "Auth (Anthropic): ✓ configured ({})",
             kraut_config::mask_key(&k)
         ),
-        Err(e) => println!("Auth (Anthropic): ✗ {e}"),
+        Err(e) => out_ln!("Auth (Anthropic): ✗ {e}"),
+    };
+    if !auth_ok {
+        return Ok(());
     }
     let registry = kraut_core::ProviderRegistry::new(cwd, settings.clone());
     let detected_providers: Vec<String> = registry
@@ -639,15 +693,21 @@ fn cmd_doctor(
             (src != "local").then(|| format!("{} ({src})", p.id))
         })
         .collect();
-    if !detected_providers.is_empty() {
-        println!("Configured providers: {}", detected_providers.join(", "));
+    if !detected_providers.is_empty()
+        && !out_ln!("Configured providers: {}", detected_providers.join(", "))
+    {
+        return Ok(());
     }
     let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
-    println!("MCP servers configured: {}", mcp.mcp_servers.len());
+    if !out_ln!("MCP servers configured: {}", mcp.mcp_servers.len()) {
+        return Ok(());
+    }
     let sessions = SessionStore::list_for_cwd(cwd);
-    println!("Sessions for this directory: {}", sessions.len());
+    if !out_ln!("Sessions for this directory: {}", sessions.len()) {
+        return Ok(());
+    }
     let sb = kraut_core::sandbox_status();
-    println!(
+    let _ = out_ln!(
         "Sandbox: {} (mode: {}, {} secret path(s) hidden, {} env var(s) scrubbed)",
         sb.backend.label(),
         sb.mode.as_str(),
@@ -698,11 +758,16 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
 
             if text_mode {
                 if configured_list.is_empty() {
-                    println!("No API providers configured yet.");
-                    println!("  Run: kraut auth login --key <YOUR_KEY>");
+                    if !out_ln!("No API providers configured yet.")
+                        || !out_ln!("  Run: kraut auth login --key <YOUR_KEY>")
+                    {
+                        return Ok(());
+                    }
                 } else {
                     for (id, src) in &configured_list {
-                        println!("Provider {id}: configured via {src}");
+                        if !out_ln!("Provider {id}: configured via {src}") {
+                            return Ok(());
+                        }
                     }
                 }
                 let stored = kraut_config::list_all_key_meta();
@@ -712,15 +777,19 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                     .count();
                 let loose = kraut_config::discover_loose_keys(settings);
                 let plaintext_files = loose.iter().filter(|d| d.is_plaintext_file).count();
-                if stale > 0 {
-                    println!(
+                if stale > 0
+                    && !out_ln!(
                         "Warning: {stale} stale keyring key(s) — run `kraut auth prune` to clean up."
-                    );
+                    )
+                {
+                    return Ok(());
                 }
-                if plaintext_files > 0 {
-                    println!(
+                if plaintext_files > 0
+                    && !out_ln!(
                         "Warning: {plaintext_files} plaintext key file(s) found — run `kraut auth scan` or `kraut auth import --remove-file`."
-                    );
+                    )
+                {
+                    return Ok(());
                 }
                 if !any_ok {
                     std::process::exit(1);
@@ -732,7 +801,9 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                     "apiProvider": registry.default_provider().unwrap_or("anthropic"),
                     "providers": providers,
                 });
-                println!("{}", serde_json::to_string_pretty(&payload)?);
+                if !out_ln!("{}", serde_json::to_string_pretty(&payload)?) {
+                    return Ok(());
+                }
                 if !any_ok {
                     std::process::exit(1);
                 }
@@ -825,7 +896,7 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
             let stored = kraut_config::list_all_key_meta();
             let loose = kraut_config::discover_loose_keys(settings);
             if *as_json {
-                println!(
+                let _ = out_ln!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "keyring": stored,
@@ -834,23 +905,38 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                 );
                 return Ok(());
             }
-            println!("OS Keyring Keys ({}):", stored.len());
-            if stored.is_empty() {
-                println!("  (none tracked yet — run `kraut auth login --key <TOKEN>`)");
+            if !out_ln!("OS Keyring Keys ({}):", stored.len()) {
+                return Ok(());
+            }
+            if stored.is_empty()
+                && !out_ln!("  (none tracked yet — run `kraut auth login --key <TOKEN>`)")
+            {
+                return Ok(());
             }
             for k in &stored {
                 let role = if k.active { "active" } else { "standby" };
-                println!(
+                if !out_ln!(
                     "  • {:<12} [{:<8}] {:<16} {}  ({})",
-                    k.provider, k.label, k.masked, role, k.status
-                );
-                if let Some(err) = &k.last_error {
-                    println!("      last error: {err}");
+                    k.provider,
+                    k.label,
+                    k.masked,
+                    role,
+                    k.status
+                ) {
+                    return Ok(());
+                }
+                if let Some(err) = &k.last_error
+                    && !out_ln!("      last error: {err}")
+                {
+                    return Ok(());
                 }
             }
-            println!("\nLoose Keys Outside Keyring ({}):", loose.len());
-            if loose.is_empty() {
-                println!("  ✓ none found in env vars, settings.env, or keyfiles");
+            if !out_ln!("\nLoose Keys Outside Keyring ({}):", loose.len()) {
+                return Ok(());
+            }
+            if loose.is_empty() && !out_ln!("  ✓ none found in env vars, settings.env, or keyfiles")
+            {
+                return Ok(());
             }
             for d in &loose {
                 let det = d
@@ -872,13 +958,16 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                 } else {
                     format!("  [{}]", flags.join(", "))
                 };
-                println!(
+                if !out_ln!(
                     "  • {:<30} {:<16} detected={det}{flag_str}",
-                    d.source, d.masked
-                );
+                    d.source,
+                    d.masked
+                ) {
+                    return Ok(());
+                }
             }
             if !loose.is_empty() {
-                println!(
+                let _ = out_ln!(
                     "\nTo move loose keys safely into your OS keyring:\n  kraut auth import --source <SOURCE> [--remove-file]"
                 );
             }
@@ -894,17 +983,21 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                 Some(s) => s.clone(),
                 None => {
                     let Some(first) = loose.iter().find(|d| !d.already_in_keyring) else {
-                        println!("No unimported loose keys found.");
+                        let _ = out_ln!("No unimported loose keys found.");
                         return Ok(());
                     };
                     if loose.len() > 1 {
-                        println!("Multiple loose keys found — specify one with --source:");
+                        if !out_ln!("Multiple loose keys found — specify one with --source:") {
+                            return Ok(());
+                        }
                         for d in &loose {
                             let det = d
                                 .detected_provider
                                 .as_deref()
                                 .unwrap_or(&d.expected_provider);
-                            println!("  • {} ({}, detected={det})", d.source, d.masked);
+                            if !out_ln!("  • {} ({}, detected={det})", d.source, d.masked) {
+                                return Ok(());
+                            }
                         }
                         return Ok(());
                     }
@@ -919,16 +1012,19 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
                 *remove_file,
             )
             .map_err(anyhow::Error::msg)?;
-            println!("Imported {masked} from '{target_source}' into OS keyring under '{prov}'.");
+            if !out_ln!("Imported {masked} from '{target_source}' into OS keyring under '{prov}'.")
+            {
+                return Ok(());
+            }
             if removed {
-                println!("Removed plaintext key file '{target_source}'.");
+                let _ = out_ln!("Removed plaintext key file '{target_source}'.");
             }
             Ok(())
         }
         Some(AuthCommands::Prune { dry_run }) => {
             let removed = kraut_config::prune_stale_keys(*dry_run).map_err(anyhow::Error::msg)?;
             if removed.is_empty() {
-                println!("No stale keys found in OS keyring.");
+                let _ = out_ln!("No stale keys found in OS keyring.");
                 return Ok(());
             }
             let prefix = if *dry_run {
@@ -936,9 +1032,13 @@ async fn cmd_auth(command: Option<&AuthCommands>, settings: &Settings) -> anyhow
             } else {
                 "Removed"
             };
-            println!("{prefix} {} stale key(s):", removed.len());
+            if !out_ln!("{prefix} {} stale key(s):", removed.len()) {
+                return Ok(());
+            }
             for (prov, lbl, masked) in removed {
-                println!("  • {prov} [{lbl}] ({masked})");
+                if !out_ln!("  • {prov} [{lbl}] ({masked})") {
+                    return Ok(());
+                }
             }
             Ok(())
         }
@@ -1075,10 +1175,12 @@ fn cmd_config(
 ) -> anyhow::Result<()> {
     if only_paths {
         for p in loaded_paths {
-            println!("{}", p.display());
+            if !out_ln!("{}", p.display()) {
+                return Ok(());
+            }
         }
     } else {
-        println!("{}", serde_json::to_string_pretty(settings)?);
+        let _ = out_ln!("{}", serde_json::to_string_pretty(settings)?);
     }
     Ok(())
 }
@@ -1098,20 +1200,22 @@ fn cmd_sessions(cwd: &Path, as_json: bool) -> anyhow::Result<()> {
                 })
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&items)?);
+        let _ = out_ln!("{}", serde_json::to_string_pretty(&items)?);
         return Ok(());
     }
     if sessions.is_empty() {
-        println!("No sessions found for {}", cwd.display());
+        let _ = out_ln!("No sessions found for {}", cwd.display());
     } else {
         for s in sessions {
             let short = &s.session_id[..s.session_id.len().min(8)];
-            println!(
+            if !out_ln!(
                 "{short}  {:>4} msgs  {}  {}",
                 s.message_count,
                 s.updated.format("%Y-%m-%d %H:%M"),
                 s.preview
-            );
+            ) {
+                return Ok(());
+            }
         }
     }
     Ok(())
@@ -1190,22 +1294,25 @@ fn cmd_mcp(command: Option<&McpCommands>, cwd: &Path, cli: &Cli) -> anyhow::Resu
         None | Some(McpCommands::List) => {
             let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
             if mcp.mcp_servers.is_empty() {
-                println!("No MCP servers configured.");
+                let _ = out_ln!("No MCP servers configured.");
                 return Ok(());
             }
             for (name, cfg) in &mcp.mcp_servers {
-                match cfg {
+                let keep_going = match cfg {
                     McpServerConfig::Stdio { command, args, .. } => {
                         let cmdline = if args.is_empty() {
                             command.clone()
                         } else {
                             format!("{command} {}", args.join(" "))
                         };
-                        println!("{name}: stdio  {cmdline}");
+                        out_ln!("{name}: stdio  {cmdline}")
                     }
                     McpServerConfig::Http { transport, url, .. } => {
-                        println!("{name}: {transport}  {url}");
+                        out_ln!("{name}: {transport}  {url}")
                     }
+                };
+                if !keep_going {
+                    return Ok(());
                 }
             }
             Ok(())
@@ -1214,7 +1321,7 @@ fn cmd_mcp(command: Option<&McpCommands>, cwd: &Path, cli: &Cli) -> anyhow::Resu
             let mcp = McpConfig::load(cwd, cli.strict_mcp_config, &cli.mcp_config);
             match mcp.mcp_servers.get(name) {
                 Some(cfg) => {
-                    println!("{}", serde_json::to_string_pretty(cfg)?);
+                    let _ = out_ln!("{}", serde_json::to_string_pretty(cfg)?);
                     Ok(())
                 }
                 None => anyhow::bail!("MCP server '{name}' not found"),
@@ -1574,14 +1681,16 @@ fn cmd_plugin(command: &PluginCommands, _cwd: &Path, settings: &Settings) -> any
                 }
             }
             if *json {
-                println!("{}", serde_json::to_string_pretty(&entries)?);
+                let _ = out_ln!("{}", serde_json::to_string_pretty(&entries)?);
             } else if entries.is_empty() {
-                println!("No plugins found.");
+                let _ = out_ln!("No plugins found.");
             } else {
                 for e in entries {
                     let name = e["name"].as_str().unwrap_or("?");
                     let src = e["source"].as_str().unwrap_or("?");
-                    println!("{name}  ({src})");
+                    if !out_ln!("{name}  ({src})") {
+                        return Ok(());
+                    }
                 }
             }
             Ok(())
@@ -1651,11 +1760,11 @@ fn cmd_plugin(command: &PluginCommands, _cwd: &Path, settings: &Settings) -> any
                     }
                 }
                 if *json {
-                    println!("{}", serde_json::to_string_pretty(&val)?);
+                    let _ = out_ln!("{}", serde_json::to_string_pretty(&val)?);
                 } else if val.as_object().is_some_and(|m| m.is_empty()) {
-                    println!("No marketplaces configured.");
+                    let _ = out_ln!("No marketplaces configured.");
                 } else {
-                    println!("{}", serde_json::to_string_pretty(&val)?);
+                    let _ = out_ln!("{}", serde_json::to_string_pretty(&val)?);
                 }
                 Ok(())
             }
@@ -1734,13 +1843,15 @@ fn cmd_providers(
                 })
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&items)?);
+        let _ = out_ln!("{}", serde_json::to_string_pretty(&items)?);
         return Ok(());
     }
 
-    println!(
+    if !out_ln!(
         "Kraut Code Providers  (use `--model <prefix>:<model>` or `kraut providers info <id>`)\n"
-    );
+    ) {
+        return Ok(());
+    }
     for cat in [
         kraut_config::ProviderCategory::Frontier,
         kraut_config::ProviderCategory::Local,
@@ -1757,7 +1868,9 @@ fn cmd_providers(
         if group.is_empty() {
             continue;
         }
-        println!("{} ({})", cat.heading(), cat.as_str());
+        if !out_ln!("{} ({})", cat.heading(), cat.as_str()) {
+            return Ok(());
+        }
         for p in group {
             let meta = kraut_config::provider_meta(&p.id);
             let desc = kraut_config::builtin_provider(&p.id);
@@ -1770,21 +1883,28 @@ fn cmd_providers(
                 None => "(unconfigured)".to_string(),
             };
             let prefix = meta.aliases.first().copied().unwrap_or(&p.id);
-            println!(
+            if !out_ln!(
                 "  {mark} {:<12} {:<22} {:<18} {}",
                 format!("{prefix}:"),
                 p.display_name,
                 meta.privacy,
                 status
-            );
+            ) {
+                return Ok(());
+            }
         }
-        println!();
+        if !out_ln!() {
+            return Ok(());
+        }
     }
-    println!("Tips:");
-    println!("  • Details & examples:  kraut providers info venice");
-    println!("  • Store key securely:  kraut auth login --provider <id> --key <KEY>");
-    println!("  • Filter private/EU:   kraut providers --category private");
-    println!(
+    if !out_ln!("Tips:")
+        || !out_ln!("  • Details & examples:  kraut providers info venice")
+        || !out_ln!("  • Store key securely:  kraut auth login --provider <id> --key <KEY>")
+        || !out_ln!("  • Filter private/EU:   kraut providers --category private")
+    {
+        return Ok(());
+    }
+    let _ = out_ln!(
         "  • Custom endpoints:    ~/.kraut/providers.json  or  ~/.config/opencode/opencode.json"
     );
     Ok(())
@@ -1814,7 +1934,7 @@ fn cmd_provider_info(
     let prefix = meta.aliases.first().copied().unwrap_or(&p.id);
 
     if as_json {
-        println!(
+        let _ = out_ln!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "id": p.id,
@@ -1834,44 +1954,62 @@ fn cmd_provider_info(
         return Ok(());
     }
 
-    println!("{} ({})", p.display_name, p.id);
-    println!("  Category:   {}", meta.category.heading());
-    println!("  Privacy:    {}", meta.privacy);
-    println!("  Endpoint:   {}", p.base_url);
-    if !meta.aliases.is_empty() {
-        println!(
+    if !out_ln!("{} ({})", p.display_name, p.id)
+        || !out_ln!("  Category:   {}", meta.category.heading())
+        || !out_ln!("  Privacy:    {}", meta.privacy)
+        || !out_ln!("  Endpoint:   {}", p.base_url)
+    {
+        return Ok(());
+    }
+    if !meta.aliases.is_empty()
+        && !out_ln!(
             "  Prefixes:   {}",
             meta.aliases
                 .iter()
                 .map(|a| format!("{a}:<model>"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        );
+        )
+    {
+        return Ok(());
     }
-    println!(
+    if !out_ln!(
         "  Auth:       {}",
         auth_src.as_deref().unwrap_or("not configured")
-    );
-    println!("  Docs/Keys:  {}", meta.docs_url);
-    println!("  Notes:      {}\n", meta.notes);
+    ) || !out_ln!("  Docs/Keys:  {}", meta.docs_url)
+        || !out_ln!("  Notes:      {}\n", meta.notes)
+    {
+        return Ok(());
+    }
 
     if p.needs_api_key && !p.env_vars.is_empty() {
         let env_var = &p.env_vars[0];
-        println!("Setup:");
-        println!(
-            "  kraut auth login --provider {} --key \"${env_var}\"   # OS keyring (recommended)",
-            p.id
-        );
-        println!("  export {env_var}=\"<your-key>\"");
-        println!();
-    } else if p.id == "huggingface" {
-        println!("Setup:");
-        println!("  kraut engine diag                    # Inspect Apple Silicon / CUDA / RAM");
-        println!("  kraut engine install                 # Install uv + venv + MLX / PyTorch");
-        println!();
+        if !out_ln!("Setup:")
+            || !out_ln!(
+                "  kraut auth login --provider {} --key \"${env_var}\"   # OS keyring (recommended)",
+                p.id
+            )
+            || !out_ln!("  export {env_var}=\"<your-key>\"")
+            || !out_ln!()
+        {
+            return Ok(());
+        }
+    } else if p.id == "huggingface"
+        && (!out_ln!("Setup:")
+            || !out_ln!(
+                "  kraut engine diag                    # Inspect Apple Silicon / CUDA / RAM"
+            )
+            || !out_ln!(
+                "  kraut engine install                 # Install uv + venv + MLX / PyTorch"
+            )
+            || !out_ln!())
+    {
+        return Ok(());
     }
 
-    println!("Examples:");
+    if !out_ln!("Examples:") {
+        return Ok(());
+    }
     for m in p.models.iter().take(4) {
         let extra = if p.id == "huggingface" {
             " --auto-install"
@@ -1879,10 +2017,12 @@ fn cmd_provider_info(
             ""
         };
         let pricing = kraut_core::lookup_pricing(&p.id, m);
-        println!(
+        if !out_ln!(
             "  kraut --model {prefix}:{m}{extra}   ({})",
             pricing.format_short()
-        );
+        ) {
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -1924,17 +2064,19 @@ fn cmd_models(
     }
 
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&items)?);
+        let _ = out_ln!("{}", serde_json::to_string_pretty(&items)?);
         return Ok(());
     }
     if items.is_empty() {
-        println!(
+        let _ = out_ln!(
             "No models listed for provider '{}'.",
             provider_filter.unwrap_or("")
         );
         return Ok(());
     }
-    println!("  {:<46} {:<24} HARNESS", "MODEL", "PRICE (in/out per 1M)");
+    if !out_ln!("  {:<46} {:<24} HARNESS", "MODEL", "PRICE (in/out per 1M)") {
+        return Ok(());
+    }
     for item in items {
         let id = item["id"].as_str().unwrap_or("");
         let ok = if item["configured"].as_bool().unwrap_or(false) {
@@ -1956,7 +2098,9 @@ fn cmd_models(
             format!("{est}${p_in:.2}/${p_out:.2} · {ctx_k}k")
         };
         let fam = item["family"].as_str().unwrap_or("generic");
-        println!("  {ok} {id:<44} {price:<24} {fam}");
+        if !out_ln!("  {ok} {id:<44} {price:<24} {fam}") {
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -2070,19 +2214,27 @@ fn print_sessions_table(
     sessions: &[kraut_core::UnifiedSession],
     total_bytes: u64,
     limit: Option<usize>,
-) {
+) -> anyhow::Result<bool> {
     let show = limit.unwrap_or(sessions.len()).min(sessions.len());
-    println!(
+    if !out_ln!(
         "  {:>4}  {:>10}  {:>5}  {:<12}  {:<12}  {:>5}  {:<10}  TITLE",
-        "#", "SIZE", "SHARE", "ID", "SOURCE", "FILES", "UPDATED"
-    );
+        "#",
+        "SIZE",
+        "SHARE",
+        "ID",
+        "SOURCE",
+        "FILES",
+        "UPDATED"
+    ) {
+        return Ok(false);
+    }
     for (i, s) in sessions.iter().take(show).enumerate() {
         let pct = if total_bytes == 0 {
             0.0
         } else {
             (s.size_bytes as f64 / total_bytes as f64) * 100.0
         };
-        println!(
+        if !out_ln!(
             "  {:>4}  {:>10}  {:>4.1}%  {:<12}  {:<12}  {:>5}  {:<10}  {}",
             i + 1,
             kraut_core::format_bytes(s.size_bytes),
@@ -2092,14 +2244,19 @@ fn print_sessions_table(
             s.file_count,
             s.modified.format("%Y-%m-%d"),
             s.title.chars().take(48).collect::<String>()
-        );
+        ) {
+            return Ok(false);
+        }
     }
-    if show < sessions.len() {
-        println!(
+    if show < sessions.len()
+        && !out_ln!(
             "  ... and {} more (omit --limit to show all)",
             sessions.len() - show
-        );
+        )
+    {
+        return Ok(false);
     }
+    Ok(true)
 }
 
 fn parse_selection(
@@ -2174,7 +2331,9 @@ fn interactive_pick_sessions(
         sessions.len(),
         kraut_core::format_bytes(total_bytes)
     );
-    print_sessions_table(sessions, total_bytes, None);
+    if !print_sessions_table(sessions, total_bytes, None)? {
+        return Ok(Vec::new());
+    }
     print!("\nPick rows (e.g. 1,3,5-8 | >100mb | all | empty to cancel): ");
     std::io::stdout().flush()?;
     let mut line = String::new();
@@ -2220,30 +2379,41 @@ async fn cmd_archive(
 
     if list_only {
         if as_json {
-            println!(
+            let _ = out_ln!(
                 "{}",
                 serde_json::to_string_pretty(&json!({ "overview": ov, "sessions": sessions }))?
             );
             return Ok(());
         }
-        println!(
+        if !out_ln!(
             "Total: {} session(s), {}",
             ov.total_sessions,
             kraut_core::format_bytes(ov.total_bytes)
-        );
+        ) {
+            return Ok(());
+        }
         for (src, (count, bytes)) in &ov.by_source {
-            println!(
+            if !out_ln!(
                 "  {src:<16} {:>10}  ({count})",
                 kraut_core::format_bytes(*bytes)
-            );
+            ) {
+                return Ok(());
+            }
         }
-        println!("\nSessions sorted by size (largest first):");
-        print_sessions_table(&sessions, ov.total_bytes, limit);
-        println!("\nSelect which chats to archive or back up:");
-        println!("  kraut archive --pick                          Interactive multi-select (.zip)");
-        println!("  kraut archive --min-size 100                  Archive only chats >= 100 MiB");
-        println!("  kraut archive --source claude --id <id>       Archive one specific chat");
-        println!(
+        if !out_ln!("\nSessions sorted by size (largest first):")
+            || !print_sessions_table(&sessions, ov.total_bytes, limit)?
+            || !out_ln!("\nSelect which chats to archive or back up:")
+            || !out_ln!(
+                "  kraut archive --pick                          Interactive multi-select (.zip)"
+            )
+            || !out_ln!(
+                "  kraut archive --min-size 100                  Archive only chats >= 100 MiB"
+            )
+            || !out_ln!("  kraut archive --source claude --id <id>       Archive one specific chat")
+        {
+            return Ok(());
+        }
+        let _ = out_ln!(
             "  kraut backup --pick --dry-run                 Pick chats for private GitHub backup"
         );
         return Ok(());

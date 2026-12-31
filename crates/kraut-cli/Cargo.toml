@@ -26,10 +26,14 @@ clap.workspace = true
 crossterm.workspace = true
 dirs.workspace = true
 futures.workspace = true
+image.workspace = true
 kraut-config = { path = "../kraut-config" }
 kraut-core = { path = "../kraut-core" }
 kraut-gui = { path = "../kraut-gui", optional = true }
 ratatui.workspace = true
+ratatui-image.workspace = true
+ratatui-textarea.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

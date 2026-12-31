@@ -202,6 +202,7 @@ pub async fn fetch_plugin_urls(urls: &[String]) -> (Vec<PathBuf>, Vec<String>) {
         warnings.push(format!("failed to create plugin download dir: {e}"));
         return (paths, warnings);
     }
+    crate::ensure_tls_provider();
     let client = reqwest::Client::new();
     for (idx, url) in urls.iter().enumerate() {
         let resp = match client.get(url).send().await {
