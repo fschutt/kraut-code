@@ -22,8 +22,8 @@ use azul::{
     resources::{ImageRef, RawImage, ResultRawImageDecodeImageError},
     speech::{HeardStatus, Speech},
     task::{
-        Duration, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender,
-        ThreadWriteBackMsg, Timer, TimerId,
+        Duration, OptionThreadSendMsg, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg,
+        ThreadReceiver, ThreadSendMsg, ThreadSender, ThreadWriteBackMsg, Timer, TimerId,
     },
     widgets::{
         DatePickerState, DateRangePicker, DateRangePickerEvent, DateRangePickerView,
@@ -150,61 +150,40 @@ struct AppState {
     job_stage: String,
     job_destination: String,
     job_log: Vec<String>,
+    scanning: bool,
+    preview_loading: bool,
+    preview_request_id: u64,
+    active_scan_thread: Option<ThreadId>,
+    active_tasks: Vec<(ThreadId, String, std::time::Instant)>,
+    monitor_timer_active: bool,
 }
 
 impl AppState {
-    fn load() -> Self {
-        let sessions = scan_all_sessions();
-        let overview = compute_disk_overview(&sessions);
-        let git_hosts = detect_git_hosts();
-        let selected_idx = if sessions.is_empty() { None } else { Some(0) };
-        let preview_parsed = selected_idx
-            .and_then(|i| sessions.get(i))
-            .map(|s| read_session_parsed(s, 80, MAX_PREVIEW_IMAGES))
-            .unwrap_or_else(|| ParsedSessionPreview {
-                blocks: vec![ParsedSessionBlock::Note(
-                    "No sessions found on this computer yet.".to_string(),
-                )],
-                ..Default::default()
-            });
+    /// Instant zero-I/O startup state so the window paints in <10 ms while background
+    /// Azul `Thread` workers scan local session stores and detect git hosts.
+    fn empty() -> Self {
         let archive_dir = default_archive_dir();
         let today = Utc::now().date_naive();
         let date_picker_view = DateRangePickerView::create(today.year() as u32, today.month());
-        let status_message = if let Some(h) = git_hosts.first() {
-            format!(
-                "Detected {} ({}) · Archive target: {}",
-                h.host.label(),
-                h.account.as_deref().unwrap_or("signed in"),
-                archive_dir.display()
-            )
-        } else {
-            format!("Archive target: {}", archive_dir.display())
-        };
         Self {
-            sessions,
-            overview,
-            git_hosts,
+            sessions: Vec::new(),
+            overview: DiskOverview::default(),
+            git_hosts: Vec::new(),
             filter: None,
-            selected_idx,
-            preview_parsed,
-            status_message,
+            selected_idx: None,
+            preview_parsed: ParsedSessionPreview {
+                blocks: vec![ParsedSessionBlock::Note(
+                    "Scanning local session stores off the main thread…".to_string(),
+                )],
+                ..Default::default()
+            },
+            status_message: "Scanning local session stores in background…".to_string(),
             archive_dir,
             popup_url: None,
             voice_listening: false,
             voice_transcript: String::new(),
             iroh_link: None,
-            companion_host: CompanionHostState::new(
-                sessions
-                    .iter()
-                    .take(64)
-                    .map(|s| RemoteSessionSummary {
-                        id: s.id.clone(),
-                        title: s.title.clone(),
-                        model: s.source.label().to_string(),
-                        active: false,
-                    })
-                    .collect(),
-            ),
+            companion_host: CompanionHostState::new(Vec::new()),
             relay_spec: RelaySpec::from_env(),
             poll_timer_active: false,
             started_at: std::time::Instant::now(),
@@ -222,7 +201,57 @@ impl AppState {
             job_stage: String::new(),
             job_destination: String::new(),
             job_log: Vec::new(),
+            scanning: true,
+            preview_loading: false,
+            preview_request_id: 0,
+            active_scan_thread: None,
+            active_tasks: Vec::new(),
+            monitor_timer_active: false,
         }
+    }
+
+    fn apply_scan_result(
+        &mut self,
+        sessions: Vec<UnifiedSession>,
+        git_hosts: Vec<DetectedGitHost>,
+    ) {
+        self.overview = compute_disk_overview(&sessions);
+        self.git_hosts = git_hosts;
+        self.sessions = sessions;
+        self.scanning = false;
+        self.selected_idx = if self.sessions.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        let summaries = self
+            .sessions
+            .iter()
+            .take(64)
+            .map(|s| RemoteSessionSummary {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                model: s.source.label().to_string(),
+                active: false,
+            })
+            .collect();
+        self.companion_host.set_sessions(summaries);
+        let host_note = self
+            .git_hosts
+            .first()
+            .map(|h| {
+                format!(
+                    " · {} ({})",
+                    h.host.label(),
+                    h.account.as_deref().unwrap_or("signed in")
+                )
+            })
+            .unwrap_or_default();
+        self.status_message = format!(
+            "Loaded {} session(s) ({}){host_note}",
+            self.overview.total_sessions,
+            format_bytes(self.overview.total_bytes)
+        );
     }
 
     fn filtered_indices(&self) -> Vec<usize> {
@@ -248,40 +277,243 @@ impl AppState {
         }
     }
 
-    fn refresh(&mut self) {
-        self.sessions = scan_all_sessions();
-        self.overview = compute_disk_overview(&self.sessions);
-        self.selected_idx = if self.sessions.is_empty() {
-            None
-        } else {
-            Some(0)
-        };
-        self.preview_parsed = self
-            .selected_idx
-            .and_then(|i| self.sessions.get(i))
-            .map(|s| read_session_parsed(s, 80, MAX_PREVIEW_IMAGES))
-            .unwrap_or_else(|| ParsedSessionPreview {
-                blocks: vec![ParsedSessionBlock::Note("No sessions found.".to_string())],
-                ..Default::default()
-            });
-        let summaries = self
-            .sessions
-            .iter()
-            .take(64)
-            .map(|s| RemoteSessionSummary {
-                id: s.id.clone(),
-                title: s.title.clone(),
-                model: s.source.label().to_string(),
-                active: false,
-            })
-            .collect();
-        self.companion_host.set_sessions(summaries);
-        self.status_message = format!(
-            "Refreshed: {} sessions ({})",
-            self.overview.total_sessions,
-            format_bytes(self.overview.total_bytes)
-        );
+    fn remove_task(&mut self, id: ThreadId) {
+        self.active_tasks.retain(|(tid, _, _)| *tid != id);
+        if self.active_scan_thread == Some(id) {
+            self.active_scan_thread = None;
+        }
     }
+}
+
+struct ScanJob {
+    thread_id: ThreadId,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct ScanComplete {
+    thread_id: ThreadId,
+    sessions: Vec<UnifiedSession>,
+    git_hosts: Vec<DetectedGitHost>,
+}
+
+extern "C" fn scan_sessions_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    mut recv: ThreadReceiver,
+) {
+    let Some((thread_id, on_done)) = init
+        .downcast_ref::<ScanJob>()
+        .map(|j| (j.thread_id, j.on_done))
+    else {
+        return;
+    };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
+    let sessions = scan_all_sessions();
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
+    let git_hosts = detect_git_hosts();
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(ScanComplete {
+            thread_id,
+            sessions,
+            git_hosts,
+        }),
+    )));
+}
+
+extern "C" fn on_scan_complete(mut data: RefAny, mut msg: RefAny, info: CallbackInfo) -> Update {
+    let Some(res) = msg.downcast_ref::<ScanComplete>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
+    let first_session = {
+        let Some(mut d) = data.downcast_mut::<AppState>() else {
+            return Update::DoNothing;
+        };
+        d.remove_task(res.thread_id);
+        d.apply_scan_result(res.sessions, res.git_hosts);
+        d.selected_idx.and_then(|i| d.sessions.get(i).cloned())
+    };
+    if let Some(session) = first_session {
+        return spawn_preview_load(data, info, session);
+    }
+    Update::RefreshDom
+}
+
+struct PreviewJob {
+    thread_id: ThreadId,
+    request_id: u64,
+    session: UnifiedSession,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct PreviewLoaded {
+    thread_id: ThreadId,
+    request_id: u64,
+    preview: ParsedSessionPreview,
+}
+
+extern "C" fn preview_session_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    mut recv: ThreadReceiver,
+) {
+    let Some((thread_id, request_id, session, on_done)) = init
+        .downcast_ref::<PreviewJob>()
+        .map(|j| (j.thread_id, j.request_id, j.session.clone(), j.on_done))
+    else {
+        return;
+    };
+    if matches!(
+        recv.recv(),
+        OptionThreadSendMsg::Some(ThreadSendMsg::TerminateThread)
+    ) {
+        return;
+    }
+    let preview = read_session_parsed(&session, 80, MAX_PREVIEW_IMAGES);
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(PreviewLoaded {
+            thread_id,
+            request_id,
+            preview,
+        }),
+    )));
+}
+
+extern "C" fn on_preview_loaded(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+    let Some(res) = msg.downcast_ref::<PreviewLoaded>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.remove_task(res.thread_id);
+        // Drop stale slow parses if the user clicked a newer session meanwhile.
+        if res.request_id == d.preview_request_id {
+            d.preview_loading = false;
+            d.preview_parsed = res.preview;
+            return Update::RefreshDom;
+        }
+    }
+    Update::DoNothing
+}
+
+fn spawn_scan(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let tid = ThreadId::unique();
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        if let Some(old_tid) = d.active_scan_thread.take() {
+            info.remove_thread(old_tid);
+            d.remove_task(old_tid);
+        }
+        d.scanning = true;
+        d.active_scan_thread = Some(tid);
+        d.active_tasks.push((
+            tid,
+            "Scanning sessions & git hosts".to_string(),
+            std::time::Instant::now(),
+        ));
+        d.status_message = "Scanning local session stores in background…".to_string();
+    }
+    let job = ScanJob {
+        thread_id: tid,
+        on_done: on_scan_complete,
+    };
+    info.add_thread(
+        tid,
+        Thread::create(RefAny::new(job), data, scan_sessions_worker),
+    );
+    Update::RefreshDom
+}
+
+fn spawn_preview_load(mut data: RefAny, mut info: CallbackInfo, session: UnifiedSession) -> Update {
+    let tid = ThreadId::unique();
+    let req_id = {
+        let Some(mut d) = data.downcast_mut::<AppState>() else {
+            return Update::DoNothing;
+        };
+        d.preview_request_id = d.preview_request_id.wrapping_add(1);
+        d.preview_loading = true;
+        let short_id: String = session.id.chars().take(12).collect();
+        d.active_tasks.push((
+            tid,
+            format!("Parsing {short_id}"),
+            std::time::Instant::now(),
+        ));
+        d.preview_parsed = ParsedSessionPreview {
+            blocks: vec![ParsedSessionBlock::Note(format!(
+                "Loading {} ({}) off the main thread…",
+                session.title,
+                format_bytes(session.size_bytes)
+            ))],
+            ..Default::default()
+        };
+        d.preview_request_id
+    };
+    let job = PreviewJob {
+        thread_id: tid,
+        request_id: req_id,
+        session,
+        on_done: on_preview_loaded,
+    };
+    info.add_thread(
+        tid,
+        Thread::create(RefAny::new(job), data, preview_session_worker),
+    );
+    Update::RefreshDom
+}
+
+extern "C" fn on_monitor_tick(mut data: RefAny, _info: TimerCallbackInfo) -> TimerCallbackReturn {
+    let Some(d) = data.downcast_mut::<AppState>() else {
+        return TimerCallbackReturn::terminate_unchanged();
+    };
+    if d.active_tasks.is_empty() && !d.job_running {
+        return TimerCallbackReturn::continue_unchanged();
+    }
+    TimerCallbackReturn::continue_and_refresh_dom()
+}
+
+extern "C" fn on_window_created(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let start_monitor = if let Some(mut d) = data.downcast_mut::<AppState>() {
+        if d.monitor_timer_active {
+            false
+        } else {
+            d.monitor_timer_active = true;
+            true
+        }
+    } else {
+        false
+    };
+    if start_monitor {
+        let timer = Timer::create(data.clone(), on_monitor_tick, info.get_system_time_fn())
+            .with_interval(Duration::System(SystemTimeDiff::from_secs(2)));
+        info.add_timer(TimerId::unique(), timer);
+    }
+    spawn_scan(data, info)
+}
+
+extern "C" fn on_cancel_all_tasks(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let tasks: Vec<ThreadId> = d.active_tasks.drain(..).map(|(tid, _, _)| tid).collect();
+        for tid in tasks {
+            info.remove_thread(tid);
+        }
+        d.active_scan_thread = None;
+        d.scanning = false;
+        d.preview_loading = false;
+        d.status_message = "Sent terminate signal to background task(s).".to_string();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
 }
 
 extern "C" fn on_open_ppq_popup(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -636,12 +868,8 @@ extern "C" fn on_popup_nav(mut data: RefAny, mut info: CallbackInfo) -> Update {
     Update::DoNothing
 }
 
-extern "C" fn on_refresh(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        d.refresh();
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
+extern "C" fn on_refresh(data: RefAny, info: CallbackInfo) -> Update {
+    spawn_scan(data, info)
 }
 
 extern "C" fn on_archive_selected(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -880,18 +1108,15 @@ extern "C" fn on_backup_progress(mut data: RefAny, mut msg: RefAny, _info: Callb
     Update::DoNothing
 }
 
-extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, info: CallbackInfo) -> Update {
     let Some(fin) = msg.downcast_ref::<GitJobFinished>().map(Clone::clone) else {
         return Update::DoNothing;
     };
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
+    let should_rescan = if let Some(mut d) = data.downcast_mut::<AppState>() {
         d.job_running = false;
         d.job_progress_pct = 100.0;
         match fin.result {
             Ok(rep) => {
-                if fin.delete_local {
-                    d.refresh();
-                }
                 d.job_stage = "DONE".to_string();
                 let suffix = if fin.delete_local {
                     format!("{} deleted/freed", format_bytes(rep.bytes_freed))
@@ -908,17 +1133,23 @@ extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, _info: Callback
                 );
                 d.status_message = summary.clone();
                 d.push_job_log(summary);
+                fin.delete_local
             }
             Err(e) => {
                 d.job_stage = "ERROR".to_string();
                 let msg = format!("Git backup error (nothing deleted): {e}");
                 d.status_message = msg.clone();
                 d.push_job_log(msg);
+                false
             }
         }
-        return Update::RefreshDom;
+    } else {
+        false
+    };
+    if should_rescan {
+        return spawn_scan(data, info);
     }
-    Update::DoNothing
+    Update::RefreshDom
 }
 
 struct ZipBackupJob {
@@ -1191,7 +1422,7 @@ struct RowSelection {
     idx: usize,
 }
 
-extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
+extern "C" fn on_click_session(mut data: RefAny, info: CallbackInfo) -> Update {
     let target = {
         let Some(sel) = data.downcast_ref::<RowSelection>() else {
             return Update::DoNothing;
@@ -1199,14 +1430,16 @@ extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
         (sel.app.clone(), sel.idx)
     };
     let (mut app_ref, idx) = target;
-    if let Some(mut d) = app_ref.downcast_mut::<AppState>() {
+    let session = if let Some(mut d) = app_ref.downcast_mut::<AppState>() {
         d.selected_idx = Some(idx);
-        if let Some(s) = d.sessions.get(idx) {
-            d.preview_parsed = read_session_parsed(s, 80, MAX_PREVIEW_IMAGES);
-        }
-        return Update::RefreshDom;
+        d.sessions.get(idx).cloned()
+    } else {
+        None
+    };
+    if let Some(s) = session {
+        return spawn_preview_load(app_ref, info, s);
     }
-    Update::DoNothing
+    Update::RefreshDom
 }
 
 extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
@@ -1481,6 +1714,32 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         po.set_css("font-size: 11px; color: #9ad1ff; margin: 4px 0 0 0; font-family: monospace;");
         overview_bar.add_child(po);
     }
+    if !state.active_tasks.is_empty() {
+        let mut task_bar = Dom::create_div();
+        task_bar.set_css(
+            "display: flex; flex-direction: row; justify-content: space-between; \
+             align-items: center; padding: 6px 12px; margin: 8px 16px 0 16px; \
+             background-color: #16201a; border: 1px solid #2e4735; border-radius: 6px;",
+        );
+        let labels: Vec<String> = state
+            .active_tasks
+            .iter()
+            .map(|(_, lbl, started)| format!("{lbl} ({:.1}s)", started.elapsed().as_secs_f32()))
+            .collect();
+        let mut ttxt =
+            Dom::create_p_with_text(format!("Background: {}", labels.join("  ·  ")).as_str());
+        ttxt.set_css("font-size: 11px; color: #a7d6ab; margin: 0;");
+        task_bar.add_child(ttxt);
+        task_bar.add_child(action_btn(
+            "Cancel",
+            "#4f2424",
+            "#ffd6d6",
+            data_handle.clone(),
+            on_cancel_all_tasks,
+        ));
+        main_pane.add_child(task_bar);
+    }
+
     main_pane.add_child(overview_bar);
 
     // Azul DateRangePicker widget (filters sessions by date, always ordered oldest first)
@@ -2229,10 +2488,12 @@ pub fn run_gui() {
     config.add_font("Calmet UI", CALMET_ITALIC.to_vec());
     config.set_theme_font(azul::str::String::from(CALMET_STACK));
 
-    let app = App::create(RefAny::new(AppState::load()), config);
+    let app = App::create(RefAny::new(AppState::empty()), config);
     let mut window = WindowCreateOptions::create(layout);
     window.window_state.title = "Kraut Code — Sessions & Archive Hub".into();
     window.window_state.size.dimensions = LogicalSize::create(1240.0, 760.0);
+    // Start background scanning off the main thread right after the window opens.
+    window.create_callback = Some(Callback::create(on_window_created)).into();
     // Disable native OS titlebar — app draws Azul's Titlebar widget.
     window.window_state.flags.decorations = WindowDecorations::NoTitle;
     // Explicitly disable GPU acceleration — pure CPU software rendering via azul cpurender.
