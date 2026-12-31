@@ -1216,3 +1216,329 @@ fn rgb_to_ansi256_rounds_to_nearest_bright_gray_not_floor_gray() {
         "expected crisp muted ANSI256 index, got {muted_idx}"
     );
 }
+
+#[test]
+fn text_selection_ctrl_a_replace_word_delete_and_unicode() {
+    let mut s = sample_state(false);
+    s.set_input("héllo wörld 🚀".into());
+
+    // Ctrl+A selects all chars safely across multibyte UTF-8.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(s.selection_char_range(), Some((0, 13)));
+    assert_eq!(s.cursor_pos, s.input.len());
+
+    // Typing replaces the active selection cleanly.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE),
+    );
+    assert_eq!(s.input, "X");
+    assert!(s.selection_char_range().is_none());
+
+    // Paste replaces active selection cleanly.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+    );
+    handle_paste_event(&mut s, "alpha beta gamma");
+    assert_eq!(s.input, "alpha beta gamma");
+
+    // Shift+Left extends selection; Left without Shift collapses to selection start.
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    assert_eq!(s.selection_char_range(), Some((14, 16)));
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    assert_eq!(s.input_cursor_chars(), 14);
+    assert!(s.selection_char_range().is_none());
+
+    // Ctrl+Shift+Left selects word backward; Ctrl+Backspace deletes it.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+    );
+    assert_eq!(s.selection_char_range(), Some((11, 14)));
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL),
+    );
+    assert_eq!(s.input, "alpha beta ma");
+
+    // Shift+Home then Delete clears prefix before cursor.
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Home, KeyModifiers::SHIFT));
+    assert_eq!(s.selection_char_range(), Some((0, 11)));
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    assert_eq!(s.input, "ma");
+
+    // Ctrl+Delete deletes word forward.
+    s.set_input("one two".into());
+    s.move_cursor_home();
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    assert_eq!(s.input, "two");
+}
+
+#[test]
+fn mouse_clicks_effort_footer_bg_sandbox_and_outside_dismiss() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut s = sample_state(false);
+    s.background_items = vec![BackgroundItem {
+        id: "bg-1".into(),
+        parent_id: None,
+        depth: 0,
+        label: "build worker".into(),
+        status: "running".into(),
+        model: "sonnet".into(),
+        effort: EffortLevelView::High,
+        elapsed: "1h 12m 16s".into(),
+        detail: "pid 42".into(),
+        is_frozen: false,
+        is_bg_process: true,
+    }];
+    let screen = render_to_string(&mut s, 100, 24);
+    assert!(
+        screen.contains("· 1 shell · ↓ to manage"),
+        "expected background footer indicator:\n{screen}"
+    );
+
+    // Click EffortHint -> opens EffortPicker.
+    let effort_hit = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::EffortHint)
+        .cloned()
+        .expect("missing EffortHint click region");
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: effort_hit.x,
+            row: effort_hit.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::EffortPicker { .. })
+    ));
+
+    // Render EffortPicker, then click option 0 ("low").
+    let _ = render_to_string(&mut s, 100, 24);
+    let low_hit = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::ModalOption(0))
+        .cloned()
+        .expect("missing EffortPicker option 0 region");
+    let cmds = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: low_hit.x,
+            row: low_hit.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(s.effort, EffortLevelView::Low);
+    assert!(s.active_modal.is_none());
+    assert_eq!(cmds, vec![TuiCommand::SelectEffort(EffortLevelView::Low)]);
+
+    // Re-render and click FooterBackground -> opens BackgroundModal.
+    let _ = render_to_string(&mut s, 100, 24);
+    let bg_hit = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::FooterBackground)
+        .cloned()
+        .expect("missing FooterBackground click region");
+    let bg_cmds = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: bg_hit.x,
+            row: bg_hit.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::BackgroundModal(_))
+    ));
+    assert_eq!(bg_cmds, vec![TuiCommand::OpenBackgroundManager]);
+
+    // Render BackgroundModal and click outside -> closes modal cleanly.
+    let bg_screen = render_to_string(&mut s, 100, 24);
+    assert!(bg_screen.contains("Background Shells & Subagents"));
+    assert!(bg_screen.contains("1h 12m 16s"));
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(s.active_modal.is_none());
+
+    // Click FooterSandbox -> opens SandboxModal.
+    let _ = render_to_string(&mut s, 100, 24);
+    let sb_hit = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::FooterSandbox)
+        .cloned()
+        .expect("missing FooterSandbox click region");
+    let sb_cmds = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: sb_hit.x,
+            row: sb_hit.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::SandboxModal { .. })
+    ));
+    assert_eq!(sb_cmds, vec![TuiCommand::OpenSandboxPermissions]);
+}
+
+#[test]
+fn modal_scroll_lock_sticky_prompt_and_jump_to_bottom_pill() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut s = sample_state(false);
+    s.entries
+        .push(TranscriptEntry::User("STICKY_PROMPT_HEADER".into()));
+    for i in 0..30 {
+        s.entries
+            .push(TranscriptEntry::Assistant(format!("Reply line {i}")));
+    }
+    let _ = render_to_string(&mut s, 80, 18);
+    let bottom_scroll = s.scroll;
+    assert!(bottom_scroll > 0);
+
+    // Sticky top user prompt is shown because latest user prompt scrolled off top.
+    let sticky_screen = render_to_string(&mut s, 80, 18);
+    assert!(sticky_screen.contains("❯ STICKY_PROMPT_HEADER"));
+
+    // Scroll up: Jump to bottom pill appears and clicking jumps to bottom.
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 10,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(!s.auto_scroll);
+    let scrolled_val = s.scroll;
+    let scrolled_screen = render_to_string(&mut s, 80, 18);
+    assert!(scrolled_screen.contains("Jump to bottom (click) ↓"));
+    let pill = s
+        .click_regions
+        .iter()
+        .find(|r| r.target == ClickTarget::JumpToBottom)
+        .cloned()
+        .expect("missing JumpToBottom region");
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: pill.x,
+            row: pill.y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert!(s.auto_scroll);
+    assert_eq!(s.scroll, bottom_scroll);
+
+    // Scrolling while modal is open must NOT move background transcript scroll.
+    s.auto_scroll = false;
+    s.scroll = scrolled_val;
+    s.active_modal = Some(ActiveModal::HelpModal {
+        tab: HelpTab::SlashCommands,
+        scroll: 0,
+    });
+    let _ = handle_mouse_event(
+        &mut s,
+        MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 10,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(s.scroll, scrolled_val);
+    assert!(matches!(
+        s.active_modal,
+        Some(ActiveModal::HelpModal { scroll: 3, .. })
+    ));
+}
+
+#[test]
+fn api_error_deduplication_and_one_line_json_cleanup() {
+    let mut s = sample_state(false);
+    let raw_json = "API error 429 (anthropic):\n{\n  \"type\": \"error\",\n  \"error\": {\n    \"type\": \"rate_limit_error\",\n    \"message\": \"Rate limit exceeded\"\n  }\n}";
+    s.apply_event(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
+        kind: ApiErrorKind::RateLimit,
+        provider: "anthropic".into(),
+        message: raw_json.into(),
+        warnings: Vec::new(),
+        selected: 2,
+        key_input: String::new(),
+        entering_key: false,
+    }));
+
+    // While modal is open, transcript must NOT contain duplicate error entries.
+    assert!(s.entries.is_empty());
+    assert!(s.pending_error_for_dismiss.is_some());
+    let pending = s.pending_error_for_dismiss.as_deref().unwrap_or("");
+    assert!(!pending.contains('\n'), "error summary must be 1 line");
+
+    // Dismissing via Esc pushes AT MOST ONE clean 1-line error entry.
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(s.entries.len(), 1);
+    assert!(matches!(s.entries[0], TranscriptEntry::Error(_)));
+    assert!(s.pending_error_for_dismiss.is_none());
+}
+
+#[test]
+fn slash_popup_is_full_width_and_clipboard_hint_and_timing_line() {
+    let mut s = sample_state(false);
+    s.clipboard_has_image = true;
+    s.set_input("/".into());
+    let screen = render_to_string(&mut s, 96, 24);
+    assert!(screen.contains("Image in clipboard · ctrl+v to paste"));
+    let top_line = screen
+        .lines()
+        .find(|l| l.contains('╭') && l.contains("Commands") && l.contains('╮'))
+        .expect("missing slash popup border");
+    assert_eq!(
+        top_line.chars().count(),
+        96,
+        "expected full-width slash popup"
+    );
+
+    // Turn timing line is emitted when busy transitions true -> false.
+    s.clear_input();
+    s.apply_event(TuiEvent::SetBusy(true));
+    s.apply_event(TuiEvent::AppendEntry(TranscriptEntry::Assistant(
+        "Done!".into(),
+    )));
+    s.apply_event(TuiEvent::SetBusy(false));
+    let timed = render_to_string(&mut s, 96, 24);
+    assert!(
+        timed.contains("for ") && timed.contains("· done "),
+        "missing timing line:\n{timed}"
+    );
+    assert!(timed.contains("● Done!"), "missing assistant bullet dot");
+}

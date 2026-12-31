@@ -3,28 +3,32 @@ use crate::tui_v2::render::{
 };
 use crate::tui_v2::theme::{Theme, ThemeId};
 use crate::tui_v2::view_model::{
-    ActiveModal, ApiErrorKind, ArchiveRow, ContextStatKind, EffortLevelView, HelpTab, ItemStatus,
-    OverviewData, PermissionModeView, PermissionPromptState, SANDBOX_ROW_CACHE_URL,
-    SANDBOX_ROW_SECRETS_STORE, SandboxModalTab, TuiState, sandbox_field_rows,
+    ActiveModal, ApiErrorKind, ArchiveRow, BackgroundActionKind, BackgroundModalState, ClickTarget,
+    ContextStatKind, EffortLevelView, HelpTab, ItemStatus, OverviewData, PermissionModeView,
+    PermissionPromptState, SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE, SandboxModalTab,
+    TuiState, sandbox_field_rows,
 };
 use kraut_core::{AccessNeed, AzciActionKind, SandboxPolicy};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
 
-/// Dispatches rendering of all 14 interactive modals / overlays.
+/// Dispatches rendering of all interactive modals / overlays.
 /// Returns an optional cursor `(x, y)` position when the modal has an active text input.
 pub fn render_modal(
     frame: &mut Frame,
     full_area: Rect,
     convo_area: Rect,
     hint_area: Rect,
-    state: &TuiState,
+    state: &mut TuiState,
     modal: &ActiveModal,
     theme: &Theme,
 ) -> Option<(u16, u16)> {
+    let record = |s: &mut TuiState, r: Rect| {
+        s.modal_rect = Some((r.x, r.y, r.width, r.height));
+    };
     match modal {
         ActiveModal::ApiErrorModal {
             kind,
@@ -37,6 +41,7 @@ pub fn render_modal(
         } => render_api_error_modal(
             frame,
             full_area,
+            state,
             *kind,
             provider,
             message,
@@ -57,6 +62,7 @@ pub fn render_modal(
             render_search_payments_modal(
                 frame,
                 full_area,
+                state,
                 provider,
                 brave_key_status,
                 *x402_enabled,
@@ -68,6 +74,7 @@ pub fn render_modal(
             None
         }
         ActiveModal::OverviewModal { data, scroll } => {
+            record(state, centered_modal_rect(full_area, 86, 94, 82, 30));
             render_overview_modal(frame, full_area, data, *scroll, theme);
             None
         }
@@ -81,6 +88,7 @@ pub fn render_modal(
             progress,
             status,
         } => {
+            record(state, centered_modal_rect(full_area, 92, 84, 88, 26));
             render_archive_modal(
                 frame,
                 full_area,
@@ -97,6 +105,7 @@ pub fn render_modal(
             None
         }
         ActiveModal::KevOptInModal { selected, status } => {
+            record(state, centered_modal_rect(full_area, 82, 72, 68, 19));
             render_kev_opt_in_modal(frame, full_area, *selected, status.as_deref(), theme);
             None
         }
@@ -104,7 +113,10 @@ pub fn render_modal(
             filter,
             selected,
             scroll,
-        } => render_model_picker(frame, full_area, state, filter, *selected, *scroll, theme),
+        } => {
+            record(state, centered_modal_rect(full_area, 82, 92, 78, 28));
+            render_model_picker(frame, full_area, state, filter, *selected, *scroll, theme)
+        }
         ActiveModal::EffortPicker { selected } => {
             render_effort_picker(frame, full_area, state, *selected, theme);
             None
@@ -121,8 +133,12 @@ pub fn render_modal(
             filter,
             selected,
             scroll,
-        } => render_resume_picker(frame, full_area, state, filter, *selected, *scroll, theme),
+        } => {
+            record(state, centered_modal_rect(full_area, 86, 98, 76, 26));
+            render_resume_picker(frame, full_area, state, filter, *selected, *scroll, theme)
+        }
         ActiveModal::ContextModal { scroll } => {
+            record(state, centered_modal_rect(full_area, 76, 82, 66, 20));
             render_context_modal(frame, full_area, state, *scroll, theme);
             None
         }
@@ -131,14 +147,17 @@ pub fn render_modal(
             lines,
             scroll,
         } => {
+            record(state, centered_modal_rect(full_area, 92, 120, 86, 36));
             render_diff_modal(frame, full_area, title, lines, *scroll, theme);
             None
         }
         ActiveModal::RewindPicker { selected, scroll } => {
+            record(state, centered_modal_rect(full_area, 76, 82, 66, 20));
             render_rewind_picker(frame, full_area, state, *selected, *scroll, theme);
             None
         }
         ActiveModal::ConfigModal { selected } => {
+            record(state, centered_modal_rect(full_area, 76, 82, 66, 20));
             render_config_modal(frame, full_area, state, *selected, theme);
             None
         }
@@ -146,18 +165,22 @@ pub fn render_modal(
             selected,
             original_theme,
         } => {
+            record(state, centered_modal_rect(full_area, 76, 82, 66, 20));
             render_theme_picker(frame, full_area, *selected, *original_theme, theme);
             None
         }
         ActiveModal::HelpModal { tab, scroll } => {
+            record(state, centered_modal_rect(full_area, 88, 102, 82, 30));
             render_help_modal(frame, full_area, state, *tab, *scroll, theme);
             None
         }
         ActiveModal::UsageModal => {
+            record(state, centered_modal_rect(full_area, 88, 100, 80, 28));
             render_usage_modal(frame, full_area, state, theme);
             None
         }
         ActiveModal::AboutModal => {
+            record(state, centered_modal_rect(full_area, 84, 92, 80, 24));
             render_about_modal(frame, full_area, state, theme);
             None
         }
@@ -168,6 +191,7 @@ pub fn render_modal(
             qr_lines,
             status,
         } => {
+            record(state, centered_modal_rect(full_area, 88, 98, 86, 34));
             render_qr_pairing_modal(
                 frame, full_area, offer_text, sas_code, alpn, qr_lines, status, theme,
             );
@@ -180,18 +204,22 @@ pub fn render_modal(
             filter,
             selected,
             scroll,
-        } => render_list_inspector(
-            frame,
-            full_area,
-            title,
-            subtitle.as_deref(),
-            items,
-            filter,
-            *selected,
-            *scroll,
-            theme,
-        ),
+        } => {
+            record(state, centered_modal_rect(full_area, 84, 96, 76, 26));
+            render_list_inspector(
+                frame,
+                full_area,
+                title,
+                subtitle.as_deref(),
+                items,
+                filter,
+                *selected,
+                *scroll,
+                theme,
+            )
+        }
         ActiveModal::PermissionPromptModal(prompt) => {
+            record(state, centered_modal_rect(full_area, 80, 86, 60, 18));
             render_permission_prompt(frame, full_area, prompt, theme);
             None
         }
@@ -200,9 +228,23 @@ pub fn render_modal(
             answer,
             streaming,
             submitted,
-        } => render_btw_overlay(
-            frame, convo_area, hint_area, question, answer, *streaming, *submitted, theme,
-        ),
+        } => {
+            let bw = hint_area.width.saturating_sub(4).clamp(28, 86);
+            let bmax_h = convo_area.height.clamp(5, 12);
+            let bal = if answer.is_empty() {
+                0
+            } else {
+                answer.lines().count().min(6)
+            };
+            let bh = (4 + bal as u16).min(bmax_h).max(5);
+            record(
+                state,
+                Rect::new(hint_area.x + 2, hint_area.y.saturating_sub(bh), bw, bh),
+            );
+            render_btw_overlay(
+                frame, convo_area, hint_area, question, answer, *streaming, *submitted, theme,
+            )
+        }
         ActiveModal::SandboxModal {
             tab,
             selected,
@@ -213,13 +255,13 @@ pub fn render_modal(
         } => render_sandbox_modal(
             frame,
             full_area,
+            state,
             *tab,
             *selected,
             policy,
             editing.as_ref().map(|(r, s)| (*r, s.as_str())),
             needs,
             overlay_files,
-            &state.detected_secrets_stores,
             theme,
         ),
         ActiveModal::RunNetworkModal {
@@ -227,7 +269,7 @@ pub fn render_modal(
             options,
             selected,
         } => {
-            render_run_network_modal(frame, full_area, target, options, *selected, theme);
+            render_run_network_modal(frame, full_area, state, target, options, *selected, theme);
             None
         }
         ActiveModal::AzciActionModal {
@@ -242,6 +284,7 @@ pub fn render_modal(
             render_azci_action_modal(
                 frame,
                 full_area,
+                state,
                 *kind,
                 message,
                 url.as_deref(),
@@ -250,6 +293,10 @@ pub fn render_modal(
                 retry_target,
                 theme,
             );
+            None
+        }
+        ActiveModal::BackgroundModal(bg) => {
+            render_background_modal(frame, full_area, state, bg, theme);
             None
         }
     }
@@ -453,15 +500,16 @@ fn render_model_picker(
 fn render_effort_picker(
     frame: &mut Frame,
     area: Rect,
-    state: &TuiState,
+    state: &mut TuiState,
     selected: usize,
     theme: &Theme,
 ) {
     let rect = centered_modal_rect(area, 64, 66, 48, 12);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let block = modal_block(
         "Reasoning Effort",
-        "↑↓ navigate · enter select · esc cancel",
+        "↑↓ navigate · enter/click select · esc cancel",
         theme,
     );
     let inner = block.inner(rect);
@@ -502,6 +550,15 @@ fn render_effort_picker(
             Span::styled(desc, Style::default().fg(theme.fg_muted).bg(bg)),
             Span::styled(tail, Style::default().bg(bg)),
         ]));
+        if idx + 1 < inner.height as usize {
+            state.push_click_region(
+                inner.x,
+                inner.y + 1 + idx as u16,
+                inner.width,
+                1,
+                ClickTarget::ModalOption(idx),
+            );
+        }
     }
     frame.render_widget(Paragraph::new(lines), inner);
 }
@@ -510,17 +567,18 @@ fn render_effort_picker(
 fn render_permissions_modal(
     frame: &mut Frame,
     area: Rect,
-    state: &TuiState,
+    state: &mut TuiState,
     tab: usize,
     selected: usize,
     scroll: usize,
     theme: &Theme,
 ) {
     let rect = centered_modal_rect(area, 78, 84, 72, 22);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let block = modal_block(
         "Permissions",
-        "tab switch view · ↑↓ navigate · enter apply mode · esc close",
+        "tab switch view · ↑↓ navigate · enter/click apply mode · esc close",
         theme,
     );
     let inner = block.inner(rect);
@@ -544,25 +602,31 @@ fn render_permissions_modal(
             Style::default().fg(theme.fg_muted)
         }
     };
+    let rules_label = format!(
+        "Rules ({}/{}/{})",
+        state.permission_rules.allow.len(),
+        state.permission_rules.deny.len(),
+        state.permission_rules.ask.len()
+    );
     let tabs = Line::from(vec![
         Span::raw("  "),
         Span::styled("Modes", tab_style(tab == 0)),
         Span::styled("   │   ", Style::default().fg(theme.rule)),
-        Span::styled(
-            format!(
-                "Rules ({}/{}/{})",
-                state.permission_rules.allow.len(),
-                state.permission_rules.deny.len(),
-                state.permission_rules.ask.len()
-            ),
-            tab_style(tab == 1),
-        ),
+        Span::styled(rules_label.clone(), tab_style(tab == 1)),
     ]);
     let sep = Line::from(Span::styled(
         "─".repeat(chunks[0].width as usize),
         Style::default().fg(theme.rule),
     ));
     frame.render_widget(Paragraph::new(vec![tabs, sep]), chunks[0]);
+    state.push_click_region(chunks[0].x + 2, chunks[0].y, 5, 1, ClickTarget::ModalTab(0));
+    state.push_click_region(
+        chunks[0].x + 14,
+        chunks[0].y,
+        rules_label.chars().count() as u16,
+        1,
+        ClickTarget::ModalTab(1),
+    );
 
     let mut lines: Vec<Line<'static>> = Vec::new();
     let w = chunks[1].width as usize;
@@ -602,6 +666,15 @@ fn render_permissions_modal(
                 Span::styled(desc, Style::default().fg(theme.fg_muted).bg(bg)),
                 Span::styled(tail, Style::default().bg(bg)),
             ]));
+            if idx + 1 < chunks[1].height as usize {
+                state.push_click_region(
+                    chunks[1].x,
+                    chunks[1].y + 1 + idx as u16,
+                    chunks[1].width,
+                    1,
+                    ClickTarget::ModalOption(idx),
+                );
+            }
         }
     } else {
         push_rule_section(
@@ -2205,6 +2278,7 @@ fn render_btw_overlay(
 fn render_api_error_modal(
     frame: &mut Frame,
     area: Rect,
+    state: &mut TuiState,
     kind: ApiErrorKind,
     provider: &str,
     message: &str,
@@ -2215,7 +2289,8 @@ fn render_api_error_modal(
     theme: &Theme,
 ) -> Option<(u16, u16)> {
     let extra_h = warnings.len().min(3) as u16;
-    let rect = centered_modal_rect(area, 84, 78, 66, 22 + extra_h);
+    let rect = centered_modal_rect(area, 86, 80, 72, 23 + extra_h);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
 
     let title = format!(" {} ({}) ", kind.title(), provider);
@@ -2229,14 +2304,16 @@ fn render_api_error_modal(
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(theme.error))
-        .style(Style::default().bg(theme.bg));
+        .padding(Padding::new(2, 2, 1, 1))
+        .style(Style::default().bg(theme.modal_bg).fg(theme.fg));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
-    let max_w = inner.width.saturating_sub(2) as usize;
+    let max_w = inner.width.max(1) as usize;
+    let clean_msg = kraut_core::format_api_error_one_line(provider, message);
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.push(Line::from(Span::styled(
-        truncate_chars(message, max_w),
+        truncate_chars(&clean_msg, max_w),
         Style::default().fg(theme.fg_muted),
     )));
     for w in warnings.iter().take(3) {
@@ -2320,6 +2397,7 @@ fn render_api_error_modal(
         ("6", "Dismiss".to_string(), "Return to prompt"),
     ];
 
+    let options_start_y = lines.len() as u16;
     for (i, (num, label, desc)) in options.iter().enumerate() {
         let is_sel = i == selected;
         let prefix = if is_sel { "❯ " } else { "  " };
@@ -2329,22 +2407,29 @@ fn render_api_error_modal(
         } else {
             Style::default().fg(fg)
         };
+        let row_y = inner.y + options_start_y + (i as u16) * 2;
+        if row_y < inner.y + inner.height {
+            state.push_click_region(inner.x, row_y, inner.width, 2, ClickTarget::ModalOption(i));
+        }
         lines.push(Line::from(vec![
             Span::styled(format!("{prefix}[{num}] "), style),
-            Span::styled(label.clone(), style),
+            Span::styled(truncate_chars(label, max_w.saturating_sub(6)), style),
         ]));
         lines.push(Line::from(vec![
             Span::raw("      "),
-            Span::styled((*desc).to_string(), Style::default().fg(theme.fg_dim)),
+            Span::styled(
+                truncate_chars(desc, max_w.saturating_sub(6)),
+                Style::default().fg(theme.fg_dim),
+            ),
         ]));
     }
 
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        " ↑/↓ or 1-6 select · enter confirm · esc dismiss",
+        " ↑/↓ or 1-6 select · enter/click confirm · esc dismiss",
         Style::default().fg(theme.fg_dim),
     )));
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
     None
 }
 
@@ -2352,6 +2437,7 @@ fn render_api_error_modal(
 fn render_search_payments_modal(
     frame: &mut Frame,
     area: Rect,
+    state: &mut TuiState,
     provider: &str,
     brave_key_status: &str,
     x402_enabled: bool,
@@ -2361,6 +2447,7 @@ fn render_search_payments_modal(
     theme: &Theme,
 ) {
     let rect = centered_modal_rect(area, 84, 78, 72, 24);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
 
     let block = Block::default()
@@ -2439,6 +2526,7 @@ fn render_search_payments_modal(
         ),
     ];
 
+    let options_start_y = lines.len() as u16;
     for (i, (num, id, label, desc)) in options.iter().enumerate() {
         let is_sel = i == selected;
         let is_active = *id == provider;
@@ -2450,6 +2538,10 @@ fn render_search_payments_modal(
         } else {
             Style::default().fg(fg)
         };
+        let row_y = inner.y + options_start_y + (i as u16) * 2;
+        if row_y < inner.y + inner.height {
+            state.push_click_region(inner.x, row_y, inner.width, 2, ClickTarget::ModalOption(i));
+        }
         lines.push(Line::from(vec![
             Span::styled(format!("{prefix}[{num}] "), style),
             Span::styled(format!("{label}{badge}"), style),
@@ -2462,7 +2554,7 @@ fn render_search_payments_modal(
 
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        " ↑/↓ or 1-7 select · enter save · esc close",
+        " ↑/↓ or 1-7 select · enter/click save · esc close",
         Style::default().fg(theme.fg_dim),
     )));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
@@ -2884,16 +2976,17 @@ fn render_kev_opt_in_modal(
 fn render_sandbox_modal(
     frame: &mut Frame,
     area: Rect,
+    state: &mut TuiState,
     tab: SandboxModalTab,
     selected: usize,
     policy: &SandboxPolicy,
     editing: Option<(usize, &str)>,
     needs: &[AccessNeed],
     overlay_files: &[String],
-    detected_secrets_stores: &[String],
     theme: &Theme,
 ) -> Option<(u16, u16)> {
     let rect = centered_modal_rect(area, 88, 96, 82, 26);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let hint = if editing.is_some() {
         "Enter save field · Esc cancel edit"
@@ -2920,15 +3013,18 @@ fn render_sandbox_modal(
 
     let pending_count = needs.iter().filter(|n| n.allowed.is_none()).count();
     let mut tab_spans = vec![Span::raw("  ")];
+    let mut tab_x = chunks[0].x + 2;
     for (i, t) in SandboxModalTab::ALL.iter().enumerate() {
         if i > 0 {
             tab_spans.push(Span::styled("  │  ", Style::default().fg(theme.rule)));
+            tab_x += 5;
         }
         let label = match t {
             SandboxModalTab::Policy => "Policy".to_string(),
             SandboxModalTab::Needs => format!("Detected Needs ({pending_count})"),
             SandboxModalTab::Overlay => format!("Overlay ({})", overlay_files.len()),
         };
+        let label_len = label.chars().count() as u16;
         let st = if *t == tab {
             Style::default()
                 .fg(theme.accent)
@@ -2937,6 +3033,8 @@ fn render_sandbox_modal(
             Style::default().fg(theme.fg_muted)
         };
         tab_spans.push(Span::styled(label, st));
+        state.push_click_region(tab_x, chunks[0].y, label_len, 1, ClickTarget::ModalTab(i));
+        tab_x += label_len;
     }
     let sep = Line::from(Span::styled(
         "─".repeat(chunks[0].width as usize),
@@ -2948,6 +3046,7 @@ fn render_sandbox_modal(
     let body_h = chunks[1].height as usize;
     let mut body_lines: Vec<Line<'static>> = Vec::new();
     let fields = sandbox_field_rows(policy);
+    let detected_secrets_stores = state.detected_secrets_stores.clone();
 
     match tab {
         SandboxModalTab::Policy => {
@@ -2983,8 +3082,12 @@ fn render_sandbox_modal(
             };
             let label_w = 24usize.min(w.saturating_sub(14));
             let val_max = w.saturating_sub(label_w + 8);
-            for (idx, (label, val, is_toggle)) in
-                fields.iter().enumerate().skip(scroll).take(list_h)
+            for (offset, (idx, (label, val, is_toggle))) in fields
+                .iter()
+                .enumerate()
+                .skip(scroll)
+                .take(list_h)
+                .enumerate()
             {
                 let is_sel = idx == selected;
                 let bg = if is_sel {
@@ -3023,6 +3126,13 @@ fn render_sandbox_modal(
                     Span::styled(v_col, Style::default().fg(val_fg).bg(bg)),
                     Span::styled(tail, Style::default().bg(bg)),
                 ]));
+                state.push_click_region(
+                    chunks[1].x,
+                    chunks[1].y + 1 + offset as u16,
+                    chunks[1].width,
+                    1,
+                    ClickTarget::ModalOption(idx),
+                );
             }
         }
         SandboxModalTab::Needs => {
@@ -3042,7 +3152,13 @@ fn render_sandbox_modal(
                         .saturating_sub(list_h)
                         .min(needs.len().saturating_sub(list_h))
                 };
-                for (idx, need) in needs.iter().enumerate().skip(scroll).take(list_h) {
+                for (offset, (idx, need)) in needs
+                    .iter()
+                    .enumerate()
+                    .skip(scroll)
+                    .take(list_h)
+                    .enumerate()
+                {
                     let is_sel = idx == selected;
                     let bg = if is_sel {
                         theme.selection_bg
@@ -3056,7 +3172,9 @@ fn render_sandbox_modal(
                     };
                     let kind_col = pad_or_truncate(need.kind.label(), 11);
                     let meta = format!(" x{} ({})", need.count, need.source);
-                    let target_max = w.saturating_sub(3 + 9 + 12 + meta.chars().count());
+                    let btns = " [a] [d] ";
+                    let target_max =
+                        w.saturating_sub(3 + 9 + 12 + meta.chars().count() + btns.len());
                     let target_col = truncate_chars(&need.target, target_max);
                     let used = 3
                         + st_text.chars().count()
@@ -3064,8 +3182,10 @@ fn render_sandbox_modal(
                         + kind_col.chars().count()
                         + 1
                         + target_col.chars().count()
-                        + meta.chars().count();
+                        + meta.chars().count()
+                        + btns.len();
                     let tail = " ".repeat(w.saturating_sub(used));
+                    let row_y = chunks[1].y + offset as u16;
                     body_lines.push(Line::from(vec![
                         Span::styled(
                             if is_sel { " ❯ " } else { "   " },
@@ -3089,7 +3209,34 @@ fn render_sandbox_modal(
                         ),
                         Span::styled(meta, Style::default().fg(theme.fg_dim).bg(bg)),
                         Span::styled(tail, Style::default().bg(bg)),
+                        Span::styled(" [a]", Style::default().fg(theme.success).bg(bg)),
+                        Span::styled(" [d] ", Style::default().fg(theme.error).bg(bg)),
                     ]));
+                    state.push_click_region(
+                        chunks[1].x,
+                        row_y,
+                        chunks[1].width,
+                        1,
+                        ClickTarget::ModalOption(idx),
+                    );
+                    if chunks[1].width >= 10 {
+                        let deny_x = chunks[1].x + chunks[1].width.saturating_sub(4);
+                        let allow_x = chunks[1].x + chunks[1].width.saturating_sub(8);
+                        state.push_click_region(
+                            allow_x,
+                            row_y,
+                            3,
+                            1,
+                            ClickTarget::SandboxNeedAction { idx, allow: true },
+                        );
+                        state.push_click_region(
+                            deny_x,
+                            row_y,
+                            3,
+                            1,
+                            ClickTarget::SandboxNeedAction { idx, allow: false },
+                        );
+                    }
                 }
             }
         }
@@ -3211,16 +3358,18 @@ fn render_sandbox_modal(
 fn render_run_network_modal(
     frame: &mut Frame,
     area: Rect,
+    state: &mut TuiState,
     target: &str,
     options: &[String],
     selected: usize,
     theme: &Theme,
 ) {
     let rect = centered_modal_rect(area, 68, 72, 48, 16);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let block = modal_block(
         "Select azci Network",
-        "↑/↓ select · Enter run · Esc cancel",
+        "↑/↓ select · Enter/click run · Esc cancel",
         theme,
     );
     let inner = block.inner(rect);
@@ -3259,7 +3408,13 @@ fn render_run_network_modal(
                 .saturating_sub(list_h)
                 .min(options.len().saturating_sub(list_h))
         };
-        for (idx, opt) in options.iter().enumerate().skip(scroll).take(list_h) {
+        for (offset, (idx, opt)) in options
+            .iter()
+            .enumerate()
+            .skip(scroll)
+            .take(list_h)
+            .enumerate()
+        {
             let is_sel = idx == selected;
             let bg = if is_sel {
                 theme.selection_bg
@@ -3290,6 +3445,13 @@ fn render_run_network_modal(
                 ),
                 Span::styled(tail, Style::default().bg(bg)),
             ]));
+            state.push_click_region(
+                inner.x,
+                inner.y + 2 + offset as u16,
+                inner.width,
+                1,
+                ClickTarget::ModalOption(idx),
+            );
         }
     }
 
@@ -3300,6 +3462,7 @@ fn render_run_network_modal(
 fn render_azci_action_modal(
     frame: &mut Frame,
     area: Rect,
+    state: &mut TuiState,
     kind: AzciActionKind,
     message: &str,
     url: Option<&str>,
@@ -3309,13 +3472,14 @@ fn render_azci_action_modal(
     theme: &Theme,
 ) {
     let rect = centered_modal_rect(area, 72, 78, 56, 16);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
     frame.render_widget(Clear, rect);
     let (title, accent) = match kind {
         AzciActionKind::PaymentRequired => ("azci Payment Required", theme.warning),
         AzciActionKind::NoRunners => ("No Online azci Runners", theme.error),
         AzciActionKind::VaultRequired => ("Secrets Store Required", theme.accent_secondary),
     };
-    let block = modal_block(title, "↑/↓ select · Enter choose · Esc cancel", theme);
+    let block = modal_block(title, "↑/↓ select · Enter/click choose · Esc cancel", theme);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
@@ -3374,7 +3538,13 @@ fn render_azci_action_modal(
             .saturating_sub(list_h)
             .min(options.len().saturating_sub(list_h))
     };
-    for (idx, opt) in options.iter().enumerate().skip(scroll).take(list_h.max(1)) {
+    for (offset, (idx, opt)) in options
+        .iter()
+        .enumerate()
+        .skip(scroll)
+        .take(list_h.max(1))
+        .enumerate()
+    {
         let is_sel = idx == selected;
         let bg = if is_sel {
             theme.selection_bg
@@ -3405,8 +3575,221 @@ fn render_azci_action_modal(
             ),
             Span::styled(tail, Style::default().bg(bg)),
         ]));
+        state.push_click_region(
+            chunks[1].x,
+            chunks[1].y + offset as u16,
+            chunks[1].width,
+            1,
+            ClickTarget::ModalOption(idx),
+        );
     }
     frame.render_widget(Paragraph::new(opt_lines), chunks[1]);
+}
+
+fn render_background_modal(
+    frame: &mut Frame,
+    area: Rect,
+    state: &mut TuiState,
+    bg: &BackgroundModalState,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 90, 102, 74, 24);
+    state.modal_rect = Some((rect.x, rect.y, rect.width, rect.height));
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Background Shells & Subagents",
+        "↑↓ nav · p pause · m effort · x stop · Enter resume · -/+ max · Esc close",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    if inner.height < 4 || inner.width < 20 {
+        return;
+    }
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+
+    let running_count = bg.items.iter().filter(|i| i.status == "running").count();
+    let paused_count = bg
+        .items
+        .iter()
+        .filter(|i| matches!(i.status.as_str(), "paused" | "frozen"))
+        .count();
+    let prefix_hdr = format!(
+        "  {running_count} running · {paused_count} paused/frozen   │   max concurrent subagents: "
+    );
+    let max_str = format!(" {} ", bg.max_concurrent);
+    let hdr_line = Line::from(vec![
+        Span::styled(prefix_hdr.clone(), Style::default().fg(theme.fg_muted)),
+        Span::styled("[-]", Style::default().fg(theme.info)),
+        Span::styled(
+            max_str.clone(),
+            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("[+]", Style::default().fg(theme.info)),
+    ]);
+    let sep = Line::from(Span::styled(
+        "─".repeat(chunks[0].width as usize),
+        Style::default().fg(theme.rule),
+    ));
+    frame.render_widget(Paragraph::new(vec![hdr_line, sep]), chunks[0]);
+    let minus_x = chunks[0].x + prefix_hdr.chars().count() as u16;
+    let plus_x = minus_x + 3 + max_str.chars().count() as u16;
+    state.push_click_region(
+        minus_x,
+        chunks[0].y,
+        3,
+        1,
+        ClickTarget::BackgroundConcurrencyDelta(-1),
+    );
+    state.push_click_region(
+        plus_x,
+        chunks[0].y,
+        3,
+        1,
+        ClickTarget::BackgroundConcurrencyDelta(1),
+    );
+
+    let w = chunks[1].width as usize;
+    let list_h = chunks[1].height as usize;
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if bg.items.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "  No background shells or frozen subagents.",
+            Style::default().fg(theme.fg_muted),
+        )));
+        lines.push(Line::from(Span::styled(
+            "  Launch one with `/bg <prompt>` or `kraut --bg <prompt>`.",
+            Style::default().fg(theme.fg_dim),
+        )));
+    } else {
+        for (offset, (idx, item)) in bg
+            .items
+            .iter()
+            .enumerate()
+            .skip(bg.scroll)
+            .take(list_h.max(1))
+            .enumerate()
+        {
+            let is_sel = idx == bg.selected;
+            let row_bg = if is_sel {
+                theme.selection_bg
+            } else {
+                theme.modal_bg
+            };
+            let (dot, dot_fg) = match item.status.as_str() {
+                "running" => ("●", theme.success),
+                "paused" | "frozen" => ("●", theme.error),
+                "stopped" => ("○", theme.warning),
+                _ => ("○", theme.fg_dim),
+            };
+            let indent = if item.depth > 0 {
+                format!("{}└ ", "  ".repeat(item.depth.min(4) - 1))
+            } else {
+                String::new()
+            };
+            let model_effort = format!("{} / {}", item.model, item.effort);
+            let right_meta = format!(" {} · {} ", model_effort, item.elapsed);
+            let status_tag = format!(" [{}] ", item.status);
+            let avail_label = w.saturating_sub(
+                3 + indent.chars().count()
+                    + 2
+                    + status_tag.chars().count()
+                    + right_meta.chars().count()
+                    + 2,
+            );
+            let lbl = truncate_chars(&item.label, avail_label.max(8));
+            let used = 3
+                + indent.chars().count()
+                + 2
+                + lbl.chars().count()
+                + status_tag.chars().count()
+                + right_meta.chars().count();
+            let tail = " ".repeat(w.saturating_sub(used));
+            let row_y = chunks[1].y + offset as u16;
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if is_sel { " ❯ " } else { "   " },
+                    Style::default().fg(theme.accent).bg(row_bg),
+                ),
+                Span::styled(indent, Style::default().fg(theme.rule).bg(row_bg)),
+                Span::styled(format!("{dot} "), Style::default().fg(dot_fg).bg(row_bg)),
+                Span::styled(
+                    lbl,
+                    Style::default()
+                        .fg(if is_sel { theme.selection_fg } else { theme.fg })
+                        .bg(row_bg)
+                        .add_modifier(if is_sel {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
+                ),
+                Span::styled(status_tag, Style::default().fg(dot_fg).bg(row_bg)),
+                Span::styled(tail, Style::default().bg(row_bg)),
+                Span::styled(
+                    right_meta,
+                    Style::default()
+                        .fg(if is_sel { theme.info } else { theme.fg_dim })
+                        .bg(row_bg),
+                ),
+            ]));
+            state.push_click_region(
+                chunks[1].x,
+                row_y,
+                chunks[1].width,
+                1,
+                ClickTarget::ModalOption(idx),
+            );
+        }
+    }
+    frame.render_widget(Paragraph::new(lines), chunks[1]);
+
+    // Bottom clickable action bar for the selected item
+    let mut act_spans = vec![Span::raw("  ")];
+    let mut ax = chunks[2].x + 2;
+    let buttons = [
+        ("[p pause]", BackgroundActionKind::Pause, theme.warning),
+        ("[m effort]", BackgroundActionKind::SwitchModel, theme.info),
+        ("[x stop]", BackgroundActionKind::Stop, theme.error),
+        ("[↵ resume]", BackgroundActionKind::Resume, theme.success),
+    ];
+    for (i, (label, kind, color)) in buttons.iter().enumerate() {
+        if i > 0 {
+            act_spans.push(Span::raw("  "));
+            ax += 2;
+        }
+        let blen = label.chars().count() as u16;
+        let st = if bg.items.is_empty() {
+            Style::default().fg(theme.fg_dim)
+        } else {
+            Style::default().fg(*color).add_modifier(Modifier::BOLD)
+        };
+        act_spans.push(Span::styled(*label, st));
+        if !bg.items.is_empty() {
+            state.push_click_region(
+                ax,
+                chunks[2].y,
+                blen,
+                1,
+                ClickTarget::BackgroundAction {
+                    idx: bg.selected,
+                    action: *kind,
+                },
+            );
+        }
+        ax += blen;
+    }
+    frame.render_widget(Paragraph::new(Line::from(act_spans)), chunks[2]);
 }
 
 fn kv_line(key: &str, value: &str, key_w: usize, total_w: usize, theme: &Theme) -> Line<'static> {

@@ -1,8 +1,9 @@
 use crate::tui_v2::theme::ThemeId;
 use crate::tui_v2::view_model::{
-    ActiveModal, EffortLevelView, HelpTab, PermissionChoice, PermissionModeView,
-    SANDBOX_CONFIG_ROW_COUNT, SANDBOX_FIELD_COUNT, SandboxModalTab, ScreenPhase, TuiCommand,
-    TuiExit, TuiState, apply_sandbox_edit, sandbox_field_edit_seed, toggle_sandbox_field,
+    ActiveModal, BackgroundActionKind, BackgroundModalState, ClickTarget, EffortLevelView, HelpTab,
+    PermissionChoice, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT, SANDBOX_FIELD_COUNT,
+    SandboxModalTab, ScreenPhase, TuiCommand, TuiExit, TuiState, apply_sandbox_edit,
+    clamp_char_boundary, sandbox_field_edit_seed, toggle_sandbox_field,
 };
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -28,33 +29,14 @@ pub fn handle_key_event(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> 
     }
 }
 
-/// Handle mouse scroll wheel and click-to-expand events for the transcript and scrollable modals.
+/// Handle mouse scroll wheel and click events across transcript, chrome, and modals.
 pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCommand> {
     if state.phase != ScreenPhase::Main {
         return Vec::new();
     }
 
-    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) && state.active_modal.is_none()
-    {
-        if let Some(&(_, _, entry_idx)) = state
-            .tool_hitboxes
-            .iter()
-            .find(|&&(y_start, y_end, _)| mouse.row >= y_start && mouse.row < y_end)
-        {
-            if !state.expanded_tools.remove(&entry_idx) {
-                state.expanded_tools.insert(entry_idx);
-            }
-            let expanded = state.is_tool_expanded(entry_idx);
-            state.status_message = Some(
-                if expanded {
-                    "Tool output expanded (click or ctrl+t to collapse)"
-                } else {
-                    "Tool output collapsed (click or ctrl+t to expand)"
-                }
-                .to_string(),
-            );
-        }
-        return Vec::new();
+    if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        return handle_left_click(state, mouse.column, mouse.row);
     }
 
     let step = state.config.scroll_speed.max(1) as usize;
@@ -64,6 +46,7 @@ pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCom
         _ => return Vec::new(),
     };
 
+    // Never scroll the background transcript when ANY modal/overlay is open.
     if let Some(modal) = &mut state.active_modal {
         match modal {
             ActiveModal::ContextModal { scroll }
@@ -71,11 +54,30 @@ pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCom
             | ActiveModal::HelpModal { scroll, .. }
             | ActiveModal::PermissionsModal { scroll, .. }
             | ActiveModal::ListInspectorModal { scroll, .. }
-            | ActiveModal::OverviewModal { scroll, .. } => {
+            | ActiveModal::OverviewModal { scroll, .. }
+            | ActiveModal::ModelPicker { scroll, .. }
+            | ActiveModal::ResumePicker { scroll, .. }
+            | ActiveModal::RewindPicker { scroll, .. }
+            | ActiveModal::ArchiveModal { scroll, .. } => {
                 if up {
                     *scroll = scroll.saturating_sub(step);
                 } else {
                     *scroll = scroll.saturating_add(step);
+                }
+            }
+            ActiveModal::BackgroundModal(bg) => {
+                if up {
+                    bg.scroll = bg.scroll.saturating_sub(step);
+                } else {
+                    let max_s = bg.items.len().saturating_sub(1);
+                    bg.scroll = bg.scroll.saturating_add(step).min(max_s);
+                }
+            }
+            ActiveModal::UsageModal => {
+                if up {
+                    state.usage_scroll = state.usage_scroll.saturating_sub(step);
+                } else {
+                    state.usage_scroll = state.usage_scroll.saturating_add(step);
                 }
             }
             _ => {}
@@ -85,6 +87,347 @@ pub fn handle_mouse_event(state: &mut TuiState, mouse: MouseEvent) -> Vec<TuiCom
 
     scroll_transcript(state, up, step);
     Vec::new()
+}
+
+fn handle_left_click(state: &mut TuiState, col: u16, row: u16) -> Vec<TuiCommand> {
+    let hit = state
+        .click_regions
+        .iter()
+        .rev()
+        .find(|r| r.contains(col, row))
+        .map(|r| r.target.clone());
+
+    if state.active_modal.is_some() {
+        if let Some(target) = hit {
+            return handle_modal_click(state, target);
+        }
+        // Clicking outside dismissible modals closes them cleanly.
+        if let Some((mx, my, mw, mh)) = state.modal_rect {
+            let inside = col >= mx
+                && col < mx.saturating_add(mw)
+                && row >= my
+                && row < my.saturating_add(mh);
+            if !inside {
+                dismiss_active_modal_on_outside_click(state);
+            }
+        }
+        return Vec::new();
+    }
+
+    if let Some(target) = hit {
+        match target {
+            ClickTarget::EffortHint => {
+                let idx = EffortLevelView::ALL
+                    .iter()
+                    .position(|e| *e == state.effort)
+                    .unwrap_or(0);
+                state.active_modal = Some(ActiveModal::EffortPicker { selected: idx });
+                return Vec::new();
+            }
+            ClickTarget::FooterBackground => {
+                open_background_modal(state);
+                return vec![TuiCommand::OpenBackgroundManager];
+            }
+            ClickTarget::FooterSandbox => {
+                state.active_modal = Some(ActiveModal::SandboxModal {
+                    tab: SandboxModalTab::Policy,
+                    selected: 0,
+                    policy: state.sandbox_policy.clone(),
+                    editing: None,
+                    needs: Vec::new(),
+                    overlay_files: Vec::new(),
+                });
+                return vec![TuiCommand::OpenSandboxPermissions];
+            }
+            ClickTarget::JumpToBottom => {
+                state.auto_scroll = true;
+                state.scroll = state
+                    .total_rendered_lines
+                    .saturating_sub(state.last_viewport_height);
+                return Vec::new();
+            }
+            ClickTarget::ToolEntry(entry_idx) => {
+                toggle_tool_expanded(state, entry_idx);
+                return Vec::new();
+            }
+            ClickTarget::SlashOption(idx) => {
+                if let Some(item) = state.filtered_slash_commands().get(idx).copied() {
+                    let cmd = item.command.clone();
+                    if item.args.is_empty() {
+                        state.clear_input();
+                        return submit_slash(state, cmd, String::new());
+                    } else {
+                        state.set_input(format!("{cmd} "));
+                    }
+                }
+                return Vec::new();
+            }
+            ClickTarget::ModalOption(_)
+            | ClickTarget::ModalTab(_)
+            | ClickTarget::SandboxNeedAction { .. }
+            | ClickTarget::BackgroundAction { .. }
+            | ClickTarget::BackgroundConcurrencyDelta(_) => return Vec::new(),
+        }
+    }
+
+    if let Some(&(_, _, entry_idx)) = state
+        .tool_hitboxes
+        .iter()
+        .find(|&&(y_start, y_end, _)| row >= y_start && row < y_end)
+    {
+        toggle_tool_expanded(state, entry_idx);
+    }
+    Vec::new()
+}
+
+fn toggle_tool_expanded(state: &mut TuiState, entry_idx: usize) {
+    if !state.expanded_tools.remove(&entry_idx) {
+        state.expanded_tools.insert(entry_idx);
+    }
+    let expanded = state.is_tool_expanded(entry_idx);
+    state.status_message = Some(
+        if expanded {
+            "Tool output expanded (click or ctrl+t to collapse)"
+        } else {
+            "Tool output collapsed (click or ctrl+t to expand)"
+        }
+        .to_string(),
+    );
+}
+
+fn dismiss_active_modal_on_outside_click(state: &mut TuiState) {
+    let keep = matches!(
+        state.active_modal,
+        Some(ActiveModal::PermissionPromptModal(_))
+    );
+    if keep {
+        return;
+    }
+    if let Some(modal) = state.active_modal.take() {
+        match modal {
+            ActiveModal::ThemePicker { original_theme, .. } => {
+                state.config.theme = original_theme;
+            }
+            ActiveModal::ApiErrorModal { .. } => {
+                state.dismiss_api_error_pending();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn open_background_modal(state: &mut TuiState) {
+    state.active_modal = Some(ActiveModal::BackgroundModal(Box::new(
+        BackgroundModalState {
+            items: state.background_items.clone(),
+            selected: 0,
+            scroll: 0,
+            max_concurrent: state.max_concurrent_subagents,
+        },
+    )));
+}
+
+fn handle_modal_click(state: &mut TuiState, target: ClickTarget) -> Vec<TuiCommand> {
+    let mut cmds = Vec::new();
+    match target {
+        ClickTarget::ModalTab(tab_idx) => {
+            if let Some(modal) = &mut state.active_modal {
+                match modal {
+                    ActiveModal::SandboxModal { tab, selected, .. } => {
+                        if let Some(next_tab) = SandboxModalTab::ALL.get(tab_idx).copied() {
+                            *tab = next_tab;
+                            *selected = 0;
+                        }
+                    }
+                    ActiveModal::PermissionsModal { tab, scroll, .. } => {
+                        *tab = tab_idx.min(1);
+                        *scroll = 0;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        ClickTarget::SandboxNeedAction { idx, allow } => {
+            if let Some(ActiveModal::SandboxModal {
+                needs,
+                policy,
+                selected,
+                ..
+            }) = &mut state.active_modal
+                && let Some(need) = needs.get_mut(idx)
+            {
+                *selected = idx;
+                need.allowed = Some(allow);
+                if allow {
+                    policy.allow_need(need.kind, &need.target);
+                    state.sandbox_policy = policy.clone();
+                }
+                let id = need.id;
+                let target_name = need.target.clone();
+                state.pending_access_needs = needs.iter().filter(|n| n.allowed.is_none()).count();
+                state.status_message = Some(format!(
+                    "{} {}",
+                    if allow { "Allowed" } else { "Denied" },
+                    target_name
+                ));
+                cmds.push(TuiCommand::ResolveAccessNeed {
+                    id,
+                    allow,
+                    persist: true,
+                });
+            }
+        }
+        ClickTarget::BackgroundConcurrencyDelta(delta) => {
+            let cur = state.max_concurrent_subagents as isize;
+            let next = (cur + isize::from(delta)).clamp(1, 16) as usize;
+            state.max_concurrent_subagents = next;
+            if let Some(ActiveModal::BackgroundModal(bg)) = &mut state.active_modal {
+                bg.max_concurrent = next;
+            }
+            cmds.push(TuiCommand::SetMaxConcurrentSubagents(next));
+        }
+        ClickTarget::BackgroundAction { idx, action } => {
+            let id_opt = if let Some(ActiveModal::BackgroundModal(bg)) = &mut state.active_modal {
+                bg.selected = idx.min(bg.items.len().saturating_sub(1));
+                bg.items.get(idx).map(|it| (it.id.clone(), it.effort))
+            } else {
+                None
+            };
+            if let Some((id, effort)) = id_opt {
+                match action {
+                    BackgroundActionKind::Pause => cmds.push(TuiCommand::BackgroundPause(id)),
+                    BackgroundActionKind::Stop => cmds.push(TuiCommand::BackgroundStop(id)),
+                    BackgroundActionKind::Resume => {
+                        state.active_modal = None;
+                        cmds.push(TuiCommand::BackgroundResume(id));
+                    }
+                    BackgroundActionKind::SwitchModel => {
+                        let next_effort = next_effort_level(effort);
+                        if let Some(ActiveModal::BackgroundModal(bg)) = &mut state.active_modal
+                            && let Some(item) = bg.items.get_mut(idx)
+                        {
+                            item.effort = next_effort;
+                        }
+                        cmds.push(TuiCommand::BackgroundCycleModel {
+                            id,
+                            model: None,
+                            effort: Some(next_effort),
+                        });
+                    }
+                }
+            }
+        }
+        ClickTarget::ModalOption(idx) => {
+            let mut dispatch_enter = false;
+            if let Some(modal) = &mut state.active_modal {
+                match modal {
+                    ActiveModal::EffortPicker { selected } => {
+                        if let Some(&level) = EffortLevelView::ALL.get(idx) {
+                            *selected = idx;
+                            state.effort = level;
+                            cmds.push(TuiCommand::SelectEffort(level));
+                            state.active_modal = None;
+                        }
+                    }
+                    ActiveModal::PermissionsModal { tab, selected, .. } if *tab == 0 => {
+                        if let Some(&mode) = PermissionModeView::ALL.get(idx) {
+                            *selected = idx;
+                            state.mode = mode;
+                            cmds.push(TuiCommand::SetPermissionMode(mode));
+                            state.active_modal = None;
+                        }
+                    }
+                    ActiveModal::RunNetworkModal {
+                        target,
+                        options,
+                        selected,
+                    } => {
+                        if let Some(network) = options.get(idx).cloned() {
+                            *selected = idx;
+                            cmds.push(TuiCommand::ConfirmRunNetwork {
+                                target: target.clone(),
+                                network,
+                            });
+                            state.active_modal = None;
+                        }
+                    }
+                    ActiveModal::AzciActionModal {
+                        kind,
+                        url,
+                        options,
+                        selected,
+                        retry_target,
+                        is_ci,
+                        network,
+                        ..
+                    } => {
+                        if idx < options.len() {
+                            *selected = idx;
+                            cmds.push(TuiCommand::AzciActionChoice {
+                                kind: *kind,
+                                index: idx,
+                                url: url.clone(),
+                                retry_target: retry_target.clone(),
+                                is_ci: *is_ci,
+                                network: network.clone(),
+                            });
+                            state.active_modal = None;
+                        }
+                    }
+                    ActiveModal::SandboxModal {
+                        tab: SandboxModalTab::Policy,
+                        selected,
+                        policy,
+                        editing,
+                        ..
+                    } => {
+                        if idx < SANDBOX_FIELD_COUNT {
+                            *selected = idx;
+                            if !toggle_sandbox_field(policy, idx)
+                                && let Some(seed) = sandbox_field_edit_seed(policy, idx)
+                            {
+                                *editing = Some((idx, seed));
+                            }
+                        }
+                    }
+                    ActiveModal::SandboxModal {
+                        tab: SandboxModalTab::Needs,
+                        selected,
+                        needs,
+                        ..
+                    } => {
+                        if idx < needs.len() {
+                            *selected = idx;
+                        }
+                    }
+                    ActiveModal::BackgroundModal(bg) => {
+                        if idx < bg.items.len() {
+                            bg.selected = idx;
+                        }
+                    }
+                    ActiveModal::ApiErrorModal { selected, .. }
+                    | ActiveModal::SearchPaymentsModal { selected, .. } => {
+                        *selected = idx;
+                        dispatch_enter = true;
+                    }
+                    _ => {}
+                }
+            }
+            if dispatch_enter {
+                return handle_modal_key(state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            }
+        }
+        _ => {}
+    }
+    cmds
+}
+
+fn next_effort_level(cur: EffortLevelView) -> EffortLevelView {
+    let idx = EffortLevelView::ALL
+        .iter()
+        .position(|e| *e == cur)
+        .unwrap_or(0);
+    EffortLevelView::ALL[(idx + 1) % EffortLevelView::ALL.len()]
 }
 
 fn handle_trust_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
@@ -323,6 +666,9 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
             return Vec::new();
         }
+        KeyCode::Char('v') if ctrl => {
+            return vec![TuiCommand::PasteClipboardImage];
+        }
         KeyCode::PageUp => {
             let page = state.last_viewport_height.saturating_sub(2).max(4);
             scroll_transcript(state, true, page);
@@ -331,6 +677,14 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
         KeyCode::PageDown => {
             let page = state.last_viewport_height.saturating_sub(2).max(4);
             scroll_transcript(state, false, page);
+            return Vec::new();
+        }
+        KeyCode::Home if shift => {
+            state.extend_selection_home();
+            return Vec::new();
+        }
+        KeyCode::End if shift => {
+            state.extend_selection_end();
             return Vec::new();
         }
         KeyCode::End if ctrl || state.input.is_empty() => {
@@ -437,26 +791,52 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             Vec::new()
         }
         KeyCode::Char('u') if ctrl => {
-            state.input.drain(..state.cursor_pos.min(state.input.len()));
-            state.cursor_pos = 0;
+            if !state.delete_selection() {
+                let end = clamp_char_boundary(&state.input, state.cursor_pos);
+                state.input.drain(..end);
+                state.cursor_pos = 0;
+                state.clear_selection();
+            }
             Vec::new()
         }
         KeyCode::Char('k') if ctrl => {
-            state
-                .input
-                .truncate(state.cursor_pos.min(state.input.len()));
+            if !state.delete_selection() {
+                let pos = clamp_char_boundary(&state.input, state.cursor_pos);
+                state.input.truncate(pos);
+                state.clear_selection();
+            }
             Vec::new()
         }
         KeyCode::Delete => {
-            state.delete_forward();
+            if ctrl || alt {
+                state.delete_word_forward();
+            } else {
+                state.delete_forward();
+            }
             Vec::new()
         }
         KeyCode::Left => {
-            state.move_cursor_left();
+            if (ctrl || alt) && shift {
+                state.extend_selection_word_left();
+            } else if shift {
+                state.extend_selection_left();
+            } else if ctrl || alt {
+                state.move_cursor_word_left();
+            } else {
+                state.move_cursor_left();
+            }
             Vec::new()
         }
         KeyCode::Right => {
-            state.move_cursor_right();
+            if (ctrl || alt) && shift {
+                state.extend_selection_word_right();
+            } else if shift {
+                state.extend_selection_right();
+            } else if ctrl || alt {
+                state.move_cursor_word_right();
+            } else {
+                state.move_cursor_right();
+            }
             Vec::new()
         }
         KeyCode::Home => {
@@ -464,7 +844,7 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             Vec::new()
         }
         KeyCode::Char('a') if ctrl => {
-            state.move_cursor_home();
+            state.select_all_input();
             Vec::new()
         }
         KeyCode::End => {
@@ -508,8 +888,13 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     let draft = std::mem::take(&mut state.draft_before_history);
                     state.set_input(draft);
                 }
+                Vec::new()
+            } else if state.input.is_empty() && state.active_background_count() > 0 {
+                open_background_modal(state);
+                vec![TuiCommand::OpenBackgroundManager]
+            } else {
+                Vec::new()
             }
-            Vec::new()
         }
         KeyCode::Char(c) if !ctrl && !alt => {
             state.insert_char(c);
@@ -613,6 +998,10 @@ fn submit_slash(state: &mut TuiState, command: String, args: String) -> Vec<TuiC
                 return cmds;
             }
         }
+        "/bg" | "/agents" | "/tasks" if args.is_empty() => {
+            open_background_modal(state);
+            return vec![TuiCommand::OpenBackgroundManager];
+        }
         "/help" => {
             state.active_modal = Some(ActiveModal::HelpModal {
                 tab: HelpTab::SlashCommands,
@@ -655,8 +1044,14 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
 
     // Ctrl+C closes modal cleanly (rather than killing the app unexpectedly).
     if matches!(key.code, KeyCode::Char('c')) && ctrl {
-        if let ActiveModal::ThemePicker { original_theme, .. } = modal {
-            state.config.theme = original_theme;
+        match modal {
+            ActiveModal::ThemePicker { original_theme, .. } => {
+                state.config.theme = original_theme;
+            }
+            ActiveModal::ApiErrorModal { .. } => {
+                state.dismiss_api_error_pending();
+            }
+            _ => {}
         }
         return Vec::new();
     }
@@ -690,6 +1085,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                                 provider: target_provider,
                                 key: trimmed,
                             });
+                            state.pending_error_for_dismiss = None;
                             close = true;
                         }
                     }
@@ -715,6 +1111,7 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                             false
                         }
                         1 => {
+                            state.pending_error_for_dismiss = None;
                             state.active_modal = Some(ActiveModal::ModelPicker {
                                 filter: String::new(),
                                 selected: 0,
@@ -723,11 +1120,13 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                             true
                         }
                         2 => {
+                            state.pending_error_for_dismiss = None;
                             state.active_modal = Some(ActiveModal::UsageModal);
                             true
                         }
                         3 => {
                             let _ = kind;
+                            state.pending_error_for_dismiss = None;
                             cmds.push(TuiCommand::SubmitSlash {
                                 command: "keys".into(),
                                 args: provider.to_string(),
@@ -735,17 +1134,24 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                             true
                         }
                         4 => {
+                            state.pending_error_for_dismiss = None;
                             cmds.push(TuiCommand::SubmitSlash {
                                 command: "providers".into(),
                                 args: provider.to_string(),
                             });
                             true
                         }
-                        _ => true,
+                        _ => {
+                            state.dismiss_api_error_pending();
+                            true
+                        }
                     }
                 };
                 match key.code {
-                    KeyCode::Esc => close = true,
+                    KeyCode::Esc => {
+                        state.dismiss_api_error_pending();
+                        close = true;
+                    }
                     KeyCode::Up | KeyCode::Char('k') => {
                         *selected = selected.saturating_sub(1);
                     }
@@ -1684,6 +2090,68 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             }
             _ => {}
         },
+        ActiveModal::BackgroundModal(bg) => {
+            let count = bg.items.len();
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => close = true,
+                KeyCode::Up | KeyCode::Char('k') if count > 0 => {
+                    bg.selected = if bg.selected == 0 {
+                        count.saturating_sub(1)
+                    } else {
+                        bg.selected.saturating_sub(1)
+                    };
+                    if bg.selected < bg.scroll {
+                        bg.scroll = bg.selected;
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') if count > 0 => {
+                    bg.selected = (bg.selected + 1) % count;
+                    if bg.selected >= bg.scroll + 10 {
+                        bg.scroll = bg.selected.saturating_sub(9);
+                    }
+                }
+                KeyCode::Char('-') | KeyCode::Char('_') => {
+                    let next = bg.max_concurrent.saturating_sub(1).max(1);
+                    bg.max_concurrent = next;
+                    state.max_concurrent_subagents = next;
+                    cmds.push(TuiCommand::SetMaxConcurrentSubagents(next));
+                }
+                KeyCode::Char('+') | KeyCode::Char('=') => {
+                    let next = (bg.max_concurrent + 1).min(16);
+                    bg.max_concurrent = next;
+                    state.max_concurrent_subagents = next;
+                    cmds.push(TuiCommand::SetMaxConcurrentSubagents(next));
+                }
+                KeyCode::Char('p') => {
+                    if let Some(item) = bg.items.get(bg.selected) {
+                        cmds.push(TuiCommand::BackgroundPause(item.id.clone()));
+                    }
+                }
+                KeyCode::Char('m') => {
+                    if let Some(item) = bg.items.get_mut(bg.selected) {
+                        let next_effort = next_effort_level(item.effort);
+                        item.effort = next_effort;
+                        cmds.push(TuiCommand::BackgroundCycleModel {
+                            id: item.id.clone(),
+                            model: None,
+                            effort: Some(next_effort),
+                        });
+                    }
+                }
+                KeyCode::Char('x') => {
+                    if let Some(item) = bg.items.get(bg.selected) {
+                        cmds.push(TuiCommand::BackgroundStop(item.id.clone()));
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(item) = bg.items.get(bg.selected) {
+                        cmds.push(TuiCommand::BackgroundResume(item.id.clone()));
+                        close = true;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     if !close {

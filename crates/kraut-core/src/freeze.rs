@@ -39,6 +39,14 @@ pub struct FrozenSnapshot {
     pub worktree: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay_root: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     pub frozen_at: DateTime<Utc>,
 }
 
@@ -177,6 +185,37 @@ impl FrozenManager {
         })
     }
 
+    /// Loads the snapshot matching `id`, updates any supplied provider/model/effort fields,
+    /// and saves the updated snapshot atomically.
+    pub fn tune_model_effort(
+        &self,
+        id: &str,
+        provider_id: Option<String>,
+        model: Option<String>,
+        effort: Option<EffortLevel>,
+    ) -> Result<FrozenSnapshot, String> {
+        let mut snapshot = self
+            .find(id)
+            .ok_or_else(|| format!("no frozen snapshot matching '{id}'"))?;
+        if let Some(p) = provider_id {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() {
+                snapshot.provider_id = Some(trimmed.to_string());
+            }
+        }
+        if let Some(m) = model {
+            let trimmed = m.trim();
+            if !trimmed.is_empty() {
+                snapshot.model = Some(trimmed.to_string());
+            }
+        }
+        if let Some(e) = effort {
+            snapshot.effort = Some(e);
+        }
+        self.save(&snapshot)?;
+        Ok(snapshot)
+    }
+
     /// Removes the frozen snapshot matching `id`.
     ///
     /// Rejects path-traversal characters immediately before touching the filesystem.
@@ -293,6 +332,10 @@ mod tests {
             bg_id: None,
             worktree: None,
             overlay_root: None,
+            pause_reason: None,
+            reset_at: None,
+            elapsed_secs: None,
+            status: None,
             frozen_at: Utc::now() + Duration::seconds(offset_secs),
         }
     }
@@ -367,6 +410,75 @@ mod tests {
             assert!(mgr.save(&snap).is_err(), "save should reject {bad:?}");
             assert!(mgr.remove(bad).is_err(), "remove should reject {bad:?}");
         }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tune_model_effort_updates_and_persists() {
+        let base = std::env::temp_dir().join(format!("kraut-freeze-tune-{}", uuid::Uuid::new_v4()));
+        let mgr = FrozenManager::with_dir(base.join("frozen"));
+
+        let mut snap = sample_snapshot("snap-tune", Some("Rate limited"), base.clone(), 0);
+        snap.pause_reason = Some("rate_limit: HTTP 429".to_string());
+        snap.reset_at = Some("Jan 6, 2027 at 2pm".to_string());
+        snap.elapsed_secs = Some(142);
+        snap.status = Some("rate_limited".to_string());
+        mgr.save(&snap).expect("save snapshot");
+
+        let updated = mgr
+            .tune_model_effort(
+                "snap-tune",
+                Some("openai".to_string()),
+                Some("gpt-5".to_string()),
+                Some(EffortLevel::Low),
+            )
+            .expect("tune snapshot");
+
+        assert_eq!(updated.provider_id.as_deref(), Some("openai"));
+        assert_eq!(updated.model.as_deref(), Some("gpt-5"));
+        assert_eq!(updated.effort, Some(EffortLevel::Low));
+        assert_eq!(
+            updated.pause_reason.as_deref(),
+            Some("rate_limit: HTTP 429")
+        );
+        assert_eq!(updated.reset_at.as_deref(), Some("Jan 6, 2027 at 2pm"));
+        assert_eq!(updated.elapsed_secs, Some(142));
+        assert_eq!(updated.status.as_deref(), Some("rate_limited"));
+
+        let reloaded = mgr.find("snap-tune").expect("reload tuned snapshot");
+        assert_eq!(reloaded.provider_id.as_deref(), Some("openai"));
+        assert_eq!(reloaded.model.as_deref(), Some("gpt-5"));
+        assert_eq!(reloaded.effort, Some(EffortLevel::Low));
+
+        // Partial update with empty strings leaves existing values intact.
+        let partial = mgr
+            .tune_model_effort(
+                "snap-tune",
+                Some("   ".to_string()),
+                None,
+                Some(EffortLevel::Max),
+            )
+            .expect("partial tune");
+        assert_eq!(partial.provider_id.as_deref(), Some("openai"));
+        assert_eq!(partial.model.as_deref(), Some("gpt-5"));
+        assert_eq!(partial.effort, Some(EffortLevel::Max));
+
+        assert!(mgr.tune_model_effort("missing", None, None, None).is_err());
+
+        // Legacy JSON without pause metadata still deserializes cleanly.
+        let legacy_json = serde_json::json!({
+            "id": "legacy-1",
+            "cwd": base,
+            "session_id": "sess-legacy",
+            "frozen_at": Utc::now(),
+        });
+        let legacy: FrozenSnapshot =
+            serde_json::from_value(legacy_json).expect("deserialize legacy snapshot");
+        assert!(legacy.pause_reason.is_none());
+        assert!(legacy.reset_at.is_none());
+        assert!(legacy.elapsed_secs.is_none());
+        assert!(legacy.status.is_none());
 
         let _ = fs::remove_dir_all(&base);
     }

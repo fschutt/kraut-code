@@ -53,7 +53,8 @@ pub mod worktree;
 pub mod x402_budget;
 
 pub use agent::{
-    AgentConfig, AgentHandle, build_system_prompt, run_agent_turn, suggest_next_prompt,
+    AgentConfig, AgentHandle, build_system_prompt, extract_rate_limit_reset,
+    format_api_error_one_line, is_rate_limit_error, run_agent_turn, suggest_next_prompt,
 };
 pub use auto_router::{
     AutoRouteDecision, MODEL_RANKINGS, ModelRanking, TaskComplexity, build_accessible_pool,
@@ -72,7 +73,10 @@ pub use azlin_backup::{
     AzlinBackupStatus, KEYRING_AZLIN_SESSION, azlin_backup_status, load_azlin_session,
     resolve_azlin_bucket, resolve_azlin_s3_endpoint, upload_archive_to_azlin_drive,
 };
-pub use bg::{BgAgentRecord, BgManager, BgStatus};
+pub use bg::{
+    BgAgentRecord, BgManager, BgStatus, default_max_concurrent_subagents,
+    resolve_max_concurrent_subagents,
+};
 pub use cactus::{
     ClassifierVerdict, classify_prompt_default, find_cactus_binary, parse_cactus_verdict_json,
 };

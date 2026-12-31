@@ -415,6 +415,8 @@ pub struct Settings {
     pub show_mascot: Option<bool>,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default)]
+    pub max_concurrent_subagents: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<SandboxSettings>,
     #[serde(flatten)]
@@ -898,6 +900,16 @@ mod tests {
         let enabled: Settings =
             serde_json::from_str(r#"{"showMascot": true}"#).expect("showMascot settings");
         assert_eq!(enabled.show_mascot, Some(true));
+    }
+
+    #[test]
+    fn max_concurrent_subagents_defaults_and_deserializes_camel_case() {
+        let empty: Settings = serde_json::from_str("{}").expect("empty settings");
+        assert_eq!(empty.max_concurrent_subagents, None);
+
+        let configured: Settings = serde_json::from_str(r#"{"maxConcurrentSubagents": 8}"#)
+            .expect("maxConcurrentSubagents settings");
+        assert_eq!(configured.max_concurrent_subagents, Some(8));
     }
 
     #[test]

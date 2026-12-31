@@ -48,8 +48,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tui_v2::{
-    ActiveModal, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind, DiffLine,
-    EffortLevelView, HelpTab, ItemStatus, KeyValueItem, OutputStyle as ViewOutputStyle,
+    ActiveModal, ArchiveRow, BackgroundItem, CheckpointItem, ContextStatItem, ContextStatKind,
+    DiffLine, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, OutputStyle as ViewOutputStyle,
     PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
     ProviderModelItem, SessionItem, SlashItem, ToolRunStatus, TranscriptEntry, TuiCommand,
     TuiEvent, TuiExit, TuiState, UsageStats,
@@ -1143,6 +1143,9 @@ async fn run_interactive_tui(
         ask: settings.permissions.ask.clone(),
     };
     initial_state.sessions = build_session_items(&agent_cfg.cwd);
+    initial_state.max_concurrent_subagents =
+        kraut_core::resolve_max_concurrent_subagents(settings.max_concurrent_subagents);
+    initial_state.background_items = build_background_items(&agent_cfg.cwd);
     if let Some(pf) = prefill {
         initial_state.set_input(pf);
     }
@@ -1197,6 +1200,9 @@ async fn run_interactive_tui(
         Arc::new(std::sync::Mutex::new(None));
     let show_mascot = Arc::new(std::sync::atomic::AtomicBool::new(
         initial_state.show_mascot,
+    ));
+    let max_concurrent_subagents = Arc::new(std::sync::atomic::AtomicUsize::new(
+        initial_state.max_concurrent_subagents,
     ));
 
     let initial_cmd_tx = cmd_tx.clone();
@@ -1993,9 +1999,6 @@ async fn run_interactive_tui(
                         Ok(p) => p,
                         Err(e) => {
                             let msg = e.to_string();
-                            let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
-                                format!("{msg} — opening login / key manager."),
-                            )));
                             send_api_error_modal(&ev_tx, &c.provider_id, &msg, None, &settings);
                             let _ = ev_tx.send(TuiEvent::SetBusy(false));
                             continue;
@@ -2015,6 +2018,10 @@ async fn run_interactive_tui(
                     let overlay_for_bridge = Arc::clone(&last_overlay_files);
                     let tx = ev_tx.clone();
                     let settings_clone = settings.clone();
+                    let saw_agent_error = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let rate_limit_err: Arc<std::sync::Mutex<Option<String>>> =
+                        Arc::new(std::sync::Mutex::new(None));
+                    let turn_started = std::time::Instant::now();
 
                     let handle = tokio::spawn(async move {
                         let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<AgentEvent>();
@@ -2025,6 +2032,8 @@ async fn run_interactive_tui(
                         let cwd_for_bridge = c.cwd.clone();
                         let u_arc = Arc::clone(&usage_arc);
                         let t_arc = Arc::clone(&tc_arc);
+                        let saw_err_bridge = Arc::clone(&saw_agent_error);
+                        let rl_err_bridge = Arc::clone(&rate_limit_err);
                         let bridge = tokio::spawn(async move {
                             while let Some(ev) = agent_rx.recv().await {
                                 match ev {
@@ -2095,16 +2104,21 @@ async fn run_interactive_tui(
                                         ));
                                     }
                                     AgentEvent::Error { message } => {
-                                        let _ = ui_tx.send(TuiEvent::AppendEntry(
-                                            TranscriptEntry::Error(message.clone()),
-                                        ));
-                                        send_api_error_modal(
-                                            &ui_tx,
-                                            &provider_for_err,
-                                            &message,
-                                            None,
-                                            &settings_for_err,
-                                        );
+                                        saw_err_bridge
+                                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                                        if kraut_core::is_rate_limit_error(&message) {
+                                            if let Ok(mut g) = rl_err_bridge.lock() {
+                                                *g = Some(message);
+                                            }
+                                        } else {
+                                            send_api_error_modal(
+                                                &ui_tx,
+                                                &provider_for_err,
+                                                &message,
+                                                None,
+                                                &settings_for_err,
+                                            );
+                                        }
                                     }
                                     AgentEvent::TurnComplete { .. } => {
                                         kraut_config::mark_key_healthy(&provider_for_err);
@@ -2146,7 +2160,7 @@ async fn run_interactive_tui(
                         let mut msgs = msgs_arc.lock().await;
                         let mut perms = perms_arc.lock().await;
                         let mut cp = cp_arc.lock().await;
-                        if let Err(e) = run_agent_turn(
+                        let turn_res = run_agent_turn(
                             &provider,
                             &c,
                             &mut msgs,
@@ -2158,18 +2172,173 @@ async fn run_interactive_tui(
                             agent_tx,
                             Some(ask),
                         )
-                        .await
-                        {
+                        .await;
+                        let _ = bridge.await;
+
+                        if let Err(e) = &turn_res {
                             let msg = e.to_string();
-                            let _ =
-                                tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(msg.clone())));
-                            send_api_error_modal(&tx, &c.provider_id, &msg, None, &settings_clone);
+                            if !saw_agent_error.load(std::sync::atomic::Ordering::SeqCst) {
+                                if kraut_core::is_rate_limit_error(&msg) {
+                                    if let Ok(mut g) = rate_limit_err.lock() {
+                                        *g = Some(msg);
+                                    }
+                                } else {
+                                    send_api_error_modal(
+                                        &tx,
+                                        &c.provider_id,
+                                        &msg,
+                                        None,
+                                        &settings_clone,
+                                    );
+                                }
+                            }
+                        }
+
+                        if let Some(rl_msg) = rate_limit_err.lock().ok().and_then(|mut g| g.take())
+                        {
+                            let reset = kraut_core::extract_rate_limit_reset(&rl_msg);
+                            let short_uid: String = uuid::Uuid::new_v4()
+                                .simple()
+                                .to_string()
+                                .chars()
+                                .take(10)
+                                .collect();
+                            let snap = kraut_core::FrozenSnapshot {
+                                id: format!("frz-{short_uid}"),
+                                label: Some(format!("paused: {}", c.model)),
+                                cwd: c.cwd.clone(),
+                                session_id: sess_arc.session_id.clone(),
+                                parent_session_id: None,
+                                provider_id: Some(c.provider_id.clone()),
+                                model: Some(c.model.clone()),
+                                effort: Some(c.effort),
+                                messages: msgs.clone(),
+                                pending_prompt: None,
+                                bg_id: None,
+                                worktree: None,
+                                overlay_root: None,
+                                pause_reason: Some("rate_limit".to_string()),
+                                reset_at: reset.clone(),
+                                elapsed_secs: Some(turn_started.elapsed().as_secs()),
+                                status: Some("paused".to_string()),
+                                frozen_at: chrono::Utc::now(),
+                            };
+                            let _ = kraut_core::FrozenManager::new().save(&snap);
+                            let _ = tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                tui_v2::format_paused_rate_limit_line(&c.model, reset.as_deref()),
+                            )));
+                            let _ = tx
+                                .send(TuiEvent::SetBackgroundItems(build_background_items(&c.cwd)));
+                            let _ = tx.send(TuiEvent::SetBusy(false));
+                        } else if turn_res.is_err() {
                             let _ = tx.send(TuiEvent::SetBusy(false));
                         }
-                        let _ = bridge.await;
                     });
                     *active_turn.lock().await = Some(handle);
                 }
+                TuiCommand::OpenBackgroundManager => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let items = build_background_items(&cwd);
+                    let limit = max_concurrent_subagents.load(std::sync::atomic::Ordering::Relaxed);
+                    let _ = ev_tx.send(TuiEvent::OpenBackgroundModal {
+                        items,
+                        max_concurrent: limit,
+                    });
+                }
+                TuiCommand::BackgroundPause(id) => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let mgr = BgManager::new();
+                    if mgr.find(&id).is_some() {
+                        match mgr.pause(&id, "manual") {
+                            Ok(rec) => {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                                    format!("Paused background agent {} (status=paused).", rec.id),
+                                )));
+                            }
+                            Err(e) => {
+                                let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                    format!("Failed to pause '{id}': {e}"),
+                                )));
+                            }
+                        }
+                    } else if kraut_core::FrozenManager::new().find(&id).is_some() {
+                        let _ = ev_tx.send(TuiEvent::SetStatus(Some(format!(
+                            "Snapshot '{id}' is already paused/frozen."
+                        ))));
+                    }
+                    let items = build_background_items(&cwd);
+                    let limit = max_concurrent_subagents.load(std::sync::atomic::Ordering::Relaxed);
+                    let _ = ev_tx.send(TuiEvent::OpenBackgroundModal {
+                        items,
+                        max_concurrent: limit,
+                    });
+                }
+                TuiCommand::BackgroundStop(id) => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let bg_mgr = BgManager::new();
+                    if bg_mgr.find(&id).is_some() {
+                        let _ = bg_mgr.stop(&id);
+                    } else {
+                        let _ = kraut_core::FrozenManager::new().remove(&id);
+                    }
+                    let items = build_background_items(&cwd);
+                    let limit = max_concurrent_subagents.load(std::sync::atomic::Ordering::Relaxed);
+                    let _ = ev_tx.send(TuiEvent::OpenBackgroundModal {
+                        items,
+                        max_concurrent: limit,
+                    });
+                }
+                TuiCommand::BackgroundResume(id) => {
+                    let bg_mgr = BgManager::new();
+                    let target_id = bg_mgr.find(&id).map(|r| r.session_id).unwrap_or(id);
+                    let _ = initial_cmd_tx.send(TuiCommand::ResumeSession(target_id));
+                }
+                TuiCommand::BackgroundCycleModel { id, model, effort } => {
+                    let cwd = cfg.lock().await.cwd.clone();
+                    let bg_mgr = BgManager::new();
+                    if bg_mgr.find(&id).is_some() {
+                        let _ = bg_mgr.set_model_effort(
+                            &id,
+                            model,
+                            effort.map(|e| e.as_str().to_string()),
+                        );
+                    } else {
+                        let _ = kraut_core::FrozenManager::new().tune_model_effort(
+                            &id,
+                            None,
+                            model,
+                            effort.map(from_effort_view),
+                        );
+                    }
+                    let _ = ev_tx.send(TuiEvent::SetBackgroundItems(build_background_items(&cwd)));
+                }
+                TuiCommand::SetMaxConcurrentSubagents(n) => {
+                    let clamped = n.clamp(1, 16);
+                    max_concurrent_subagents.store(clamped, std::sync::atomic::Ordering::Relaxed);
+                    let _ = kraut_config::save_user_patch(&serde_json::json!({
+                        "maxConcurrentSubagents": clamped
+                    }));
+                    let _ = ev_tx.send(TuiEvent::SetMaxConcurrentSubagents(clamped));
+                }
+                TuiCommand::PasteClipboardImage => match arboard::Clipboard::new() {
+                    Ok(mut cb) => {
+                        if cb.get_image().is_ok() {
+                            let _ = ev_tx.send(TuiEvent::SetStatus(Some(
+                                    "Clipboard image detected — drag & drop the image file into the terminal to attach."
+                                        .to_string(),
+                                )));
+                        } else if let Ok(text) = cb.get_text()
+                            && !text.is_empty()
+                        {
+                            let _ = ev_tx.send(TuiEvent::InsertPromptText(text));
+                        }
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::SetStatus(Some(format!(
+                            "Clipboard unavailable: {e}"
+                        ))));
+                    }
+                },
             }
         }
     });
@@ -3664,6 +3833,10 @@ async fn handle_tui_slash(
                         bg_id: Some(bg_rec.id),
                         worktree: bg_rec.worktree,
                         overlay_root: None,
+                        pause_reason: None,
+                        reset_at: None,
+                        elapsed_secs: None,
+                        status: Some("frozen".to_string()),
                         frozen_at: chrono::Utc::now(),
                     }
                 } else {
@@ -3693,6 +3866,10 @@ async fn handle_tui_slash(
                         bg_id: None,
                         worktree: None,
                         overlay_root,
+                        pause_reason: None,
+                        reset_at: None,
+                        elapsed_secs: None,
+                        status: Some("frozen".to_string()),
                         frozen_at: chrono::Utc::now(),
                     }
                 };
@@ -4355,6 +4532,7 @@ async fn handle_tui_slash(
                         let label = r.name.unwrap_or_else(|| r.id.chars().take(8).collect());
                         let status = match r.status {
                             kraut_core::bg::BgStatus::Running => ItemStatus::Ok,
+                            kraut_core::bg::BgStatus::Paused => ItemStatus::Warning,
                             kraut_core::bg::BgStatus::Stopped => ItemStatus::Warning,
                             kraut_core::bg::BgStatus::Exited => ItemStatus::None,
                         };
@@ -4819,6 +4997,90 @@ fn from_mode_view(m: PermissionModeView) -> PermissionMode {
     }
 }
 
+fn build_background_items(cwd: &Path) -> Vec<BackgroundItem> {
+    let mut items: Vec<BackgroundItem> = Vec::new();
+    let now = chrono::Utc::now();
+    let bg_records = BgManager::new().list();
+    let bg_ids: std::collections::HashSet<&str> =
+        bg_records.iter().map(|r| r.id.as_str()).collect();
+    for r in &bg_records {
+        let elapsed_secs = r.elapsed_secs.unwrap_or_else(|| {
+            u64::try_from(now.signed_duration_since(r.started_at).num_seconds().max(0)).unwrap_or(0)
+        });
+        let depth = usize::from(
+            r.parent_id
+                .as_deref()
+                .is_some_and(|pid| bg_ids.contains(pid)),
+        );
+        let label = r
+            .name
+            .clone()
+            .unwrap_or_else(|| r.prompt.chars().take(48).collect());
+        let status = match r.status {
+            kraut_core::BgStatus::Running => "running",
+            kraut_core::BgStatus::Paused => "paused",
+            kraut_core::BgStatus::Stopped => "stopped",
+            kraut_core::BgStatus::Exited => "exited",
+        };
+        let effort = r
+            .effort
+            .as_deref()
+            .and_then(|s| s.parse::<EffortLevelView>().ok())
+            .unwrap_or(EffortLevelView::High);
+        let detail = r
+            .pause_reason
+            .clone()
+            .unwrap_or_else(|| format!("pid {} · {}", r.pid, r.session_id));
+        items.push(BackgroundItem {
+            id: r.id.clone(),
+            parent_id: r.parent_id.clone(),
+            depth,
+            label,
+            status: status.to_string(),
+            model: r.model.clone().unwrap_or_else(|| "default".to_string()),
+            effort,
+            elapsed: tui_v2::format_duration_compact(elapsed_secs),
+            detail,
+            is_frozen: false,
+            is_bg_process: true,
+        });
+    }
+    for snap in kraut_core::FrozenManager::new().list_for_cwd(cwd) {
+        let elapsed_secs = snap.elapsed_secs.unwrap_or_else(|| {
+            u64::try_from(
+                now.signed_duration_since(snap.frozen_at)
+                    .num_seconds()
+                    .max(0),
+            )
+            .unwrap_or(0)
+        });
+        let label = snap.label.clone().unwrap_or_else(|| snap.id.clone());
+        let status = snap.status.clone().unwrap_or_else(|| "frozen".to_string());
+        let detail = match (&snap.pause_reason, &snap.reset_at) {
+            (Some(reason), Some(reset)) => format!("{reason} · {reset}"),
+            (Some(reason), None) => reason.clone(),
+            _ => format!("{} msgs", snap.messages.len()),
+        };
+        items.push(BackgroundItem {
+            id: snap.id,
+            parent_id: snap.parent_session_id,
+            depth: 0,
+            label,
+            status,
+            model: snap.model.unwrap_or_else(|| "default".to_string()),
+            effort: snap
+                .effort
+                .map(to_effort_view)
+                .unwrap_or(EffortLevelView::High),
+            elapsed: tui_v2::format_duration_compact(elapsed_secs),
+            detail,
+            is_frozen: true,
+            is_bg_process: false,
+        });
+    }
+    items
+}
+
 fn send_api_error_modal(
     tx: &mpsc::UnboundedSender<TuiEvent>,
     provider: &str,
@@ -4826,9 +5088,10 @@ fn send_api_error_modal(
     kind_override: Option<tui_v2::ApiErrorKind>,
     settings: &Settings,
 ) {
-    let kind = kind_override.unwrap_or_else(|| tui_v2::ApiErrorKind::classify(message));
+    let one_line = kraut_core::format_api_error_one_line(provider, message);
+    let kind = kind_override.unwrap_or_else(|| tui_v2::ApiErrorKind::classify(&one_line));
     if kind_override.is_none() && kind == tui_v2::ApiErrorKind::Auth {
-        kraut_config::mark_key_stale(provider, message);
+        kraut_config::mark_key_stale(provider, &one_line);
     }
     let selected = match kind {
         tui_v2::ApiErrorKind::RateLimit => 2,
@@ -4838,7 +5101,7 @@ fn send_api_error_modal(
     let _ = tx.send(TuiEvent::OpenModal(ActiveModal::ApiErrorModal {
         kind,
         provider: provider.to_string(),
-        message: message.to_string(),
+        message: one_line,
         warnings,
         selected,
         key_input: String::new(),

@@ -1,9 +1,10 @@
 use crate::tui_v2::modals::{render_modal, render_pixel_grid_rows};
 use crate::tui_v2::theme::Theme;
 use crate::tui_v2::view_model::{
-    DiffLine, DiffLineKind, EffortLevelView, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT,
-    SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE, ScreenPhase, ToolRunStatus, TranscriptEntry,
-    TuiState, sandbox_field_rows,
+    ClickTarget, DiffLine, DiffLineKind, EffortLevelView, PermissionModeView,
+    SANDBOX_CONFIG_ROW_COUNT, SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE, ScreenPhase,
+    ToolRunStatus, TranscriptEntry, TuiState, byte_idx_at_char, clamp_char_boundary,
+    sandbox_field_rows,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -18,6 +19,8 @@ const HEADER_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-12.grid"
 pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
     let area = frame.area();
     let theme = state.theme().for_terminal();
+    state.click_regions.clear();
+    state.modal_rect = None;
 
     // Paint background cleanly for themes that specify an explicit canvas bg (e.g. Light/Nord/Dracula/Monokai/Solarized).
     if theme.bg != ratatui::style::Color::Reset {
@@ -526,10 +529,15 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
     let wrap_w = area.width.max(1) as usize;
     let max_width = area.width.saturating_sub(4) as usize;
     let mut tool_ranges: Vec<(usize, usize, usize)> = Vec::new();
+    let mut last_user_line: Option<(usize, String)> = None;
 
     for (entry_idx, entry) in state.entries.iter().enumerate() {
         match entry {
             TranscriptEntry::User(text) => {
+                last_user_line = Some((
+                    lines.len(),
+                    sanitize_tui_line(text.lines().next().unwrap_or(text)),
+                ));
                 let text_lines: Vec<&str> = text.split('\n').collect();
                 for (i, line) in text_lines.iter().enumerate() {
                     let cleaned = sanitize_tui_line(line);
@@ -612,7 +620,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                 let (dot, dot_color) = match status {
                     ToolRunStatus::Running => {
                         let sp = SPINNER_FRAMES[state.tick % SPINNER_FRAMES.len()];
-                        (sp, theme.accent)
+                        (sp, theme.info)
                     }
                     ToolRunStatus::Done => ("●", theme.success),
                     ToolRunStatus::Error => ("●", theme.error),
@@ -633,7 +641,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                 )];
                 if expanded {
                     header_spans.push(Span::styled(
-                        "  ▾ ctrl+t to collapse",
+                        "  ▾ click or ctrl+t to collapse",
                         Style::default().fg(theme.fg_dim),
                     ));
                 }
@@ -687,9 +695,9 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
                     if out_lines.len() > show_count {
                         let remaining = out_lines.len() - show_count;
                         let hint = if expanded {
-                            format!("    … +{remaining} more lines (ctrl+t to collapse)")
+                            format!("    … +{remaining} more lines (click or ctrl+t to collapse)")
                         } else {
-                            format!("    … +{remaining} more lines · ctrl+t to expand")
+                            format!("    … +{remaining} more lines (click or ctrl+t to expand)")
                         };
                         lines.push(Line::from(Span::styled(
                             truncate_chars(&hint, wrap_w),
@@ -733,8 +741,13 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
             }
             TranscriptEntry::Error(text) => {
                 let style = Style::default().fg(theme.error);
+                let is_paused_agent = text.starts_with("Agent \"") && text.contains("paused (");
                 for (i, l) in text.lines().enumerate() {
-                    let prefix = if i == 0 { "  ✕ " } else { "    " };
+                    let prefix = if i == 0 {
+                        if is_paused_agent { "  ● " } else { "  ✕ " }
+                    } else {
+                        "    "
+                    };
                     let cleaned = sanitize_tui_line(l);
                     lines.extend(wrap_styled_spans(
                         vec![Span::styled(cleaned, style)],
@@ -787,7 +800,7 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
         }
     }
 
-    // Map tool entry line ranges to screen rows for optional mouse click-to-expand.
+    // Map tool entry line ranges to screen rows for mouse click-to-expand.
     let view_start = state.scroll;
     let view_end = view_start.saturating_add(viewport_h);
     for (start_line, end_line, entry_idx) in tool_ranges {
@@ -796,6 +809,13 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
             let y_end = area.y + (end_line.min(view_end) - view_start) as u16;
             if y_end > y_start {
                 state.tool_hitboxes.push((y_start, y_end, entry_idx));
+                state.push_click_region(
+                    area.x,
+                    y_start,
+                    area.width,
+                    y_end.saturating_sub(y_start),
+                    ClickTarget::ToolEntry(entry_idx),
+                );
             }
         }
     }
@@ -803,6 +823,61 @@ fn render_transcript(frame: &mut Frame, area: Rect, state: &mut TuiState, theme:
     let scroll_y = state.scroll.min(u16::MAX as usize) as u16;
     let paragraph = Paragraph::new(lines).scroll((scroll_y, 0));
     frame.render_widget(paragraph, area);
+
+    // Sticky top user prompt bar when scrolled past the latest user prompt.
+    if let Some((user_line_idx, prompt_preview)) = last_user_line
+        && state.scroll > user_line_idx
+        && area.height >= 4
+        && !prompt_preview.trim().is_empty()
+    {
+        let sticky_area = Rect::new(area.x, area.y, area.width, 1);
+        let sticky_bg = theme.modal_bg;
+        let max_preview = (area.width as usize).saturating_sub(4);
+        let shown = truncate_chars(&prompt_preview, max_preview);
+        let pad = " ".repeat((area.width as usize).saturating_sub(2 + shown.chars().count()));
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    "❯ ",
+                    Style::default()
+                        .fg(theme.info)
+                        .bg(sticky_bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    shown,
+                    Style::default()
+                        .fg(theme.fg_muted)
+                        .bg(sticky_bg)
+                        .add_modifier(Modifier::DIM),
+                ),
+                Span::styled(pad, Style::default().bg(sticky_bg)),
+            ])),
+            sticky_area,
+        );
+    }
+
+    // Clickable `Jump to bottom (click) ↓` pill when scrolled up.
+    if !state.auto_scroll && state.scroll < max_scroll && area.height >= 2 {
+        let label = "  Jump to bottom (click) ↓  ";
+        let pill_w = (label.chars().count() as u16).min(area.width);
+        let pill_x = area.x + area.width.saturating_sub(pill_w) / 2;
+        let pill_y = area.y + area.height.saturating_sub(1);
+        let pill_area = Rect::new(pill_x, pill_y, pill_w, 1);
+        let shown = truncate_chars(label, pill_w as usize);
+        frame.render_widget(Clear, pill_area);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                shown,
+                Style::default()
+                    .fg(theme.info)
+                    .bg(theme.selection_bg)
+                    .add_modifier(Modifier::BOLD),
+            ))),
+            pill_area,
+        );
+        state.push_click_region(pill_x, pill_y, pill_w, 1, ClickTarget::JumpToBottom);
+    }
 }
 
 /// Renders Markdown into pre-wrapped terminal lines with hanging-indent lists,
@@ -817,6 +892,7 @@ pub(crate) fn render_markdown_wrapped(
     let raw_lines: Vec<String> = text.lines().map(sanitize_tui_line).collect();
     let mut in_code_block = false;
     let mut prev_was_blank = false;
+    let mut emitted_assistant_dot = false;
 
     for (idx, raw_line) in raw_lines.iter().enumerate() {
         let trimmed = raw_line.trim_start();
@@ -827,7 +903,11 @@ pub(crate) fn render_markdown_wrapped(
             if in_code_block && !lang.is_empty() {
                 out.push(Line::from(vec![
                     Span::raw("  "),
-                    Span::styled(format!("┌ {lang}"), Style::default().fg(theme.fg_dim)),
+                    Span::styled("┌ ", Style::default().fg(theme.fg_dim)),
+                    Span::styled(
+                        lang.to_string(),
+                        Style::default().fg(theme.info).add_modifier(Modifier::BOLD),
+                    ),
                 ]));
             } else {
                 let marker = if in_code_block { "┌" } else { "└" };
@@ -885,12 +965,12 @@ pub(crate) fn render_markdown_wrapped(
             continue;
         }
 
-        // Heading detection: #, ##, ###...
+        // Heading detection: #, ##, ###... (blue/cyan accent matching Claude Code)
         if let Some((level, heading_text)) = split_heading(trimmed) {
             let heading_color = match level {
-                1 => theme.accent,
+                1 => theme.info,
                 2 => theme.accent_secondary,
-                _ => theme.fg,
+                _ => theme.info,
             };
             let style = Style::default()
                 .fg(heading_color)
@@ -1013,11 +1093,17 @@ pub(crate) fn render_markdown_wrapped(
             continue;
         }
 
-        // Regular paragraph line with consistent 2-space margin & wrapped continuation.
+        // Regular paragraph line with `●` lead dot on first prose line & wrapped continuation.
         let spans = parse_inline_spans(raw_line, base_style, theme);
+        let first_prefix = if !emitted_assistant_dot {
+            emitted_assistant_dot = true;
+            vec![Span::styled("● ", Style::default().fg(theme.fg))]
+        } else {
+            vec![Span::raw("  ")]
+        };
         out.extend(wrap_styled_spans(
             spans,
-            vec![Span::raw("  ")],
+            first_prefix,
             vec![Span::raw("  ")],
             max_width,
         ));
@@ -1439,7 +1525,7 @@ fn styled_diff_lines_wrapped(
 }
 
 /// Renders the right-aligned `◉ <effort> · /effort` status hint row directly above the prompt bar.
-fn render_hint_row(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+fn render_hint_row(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
     let w = area.width as usize;
 
     // Left subtle status badges
@@ -1466,10 +1552,19 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Them
         }
     }
 
-    // Right-aligned exact Claude Code v2.1.358 indicator: `◉ xhigh · /effort`
+    // Right-aligned indicator: optional clipboard hint + `◉ xhigh · /effort`
     let effort_str = state.effort.as_str();
-    let right_text = format!("◉ {effort_str} · /effort ");
-    let right_len = right_text.chars().count();
+    let effort_text = format!("◉ {effort_str} · /effort ");
+    let effort_len = effort_text.chars().count();
+    let clip_hint = "Image in clipboard · ctrl+v to paste  ·  ";
+    let show_clip =
+        state.clipboard_has_image && w > left_len + clip_hint.chars().count() + effort_len + 2;
+    let right_len = effort_len
+        + if show_clip {
+            clip_hint.chars().count()
+        } else {
+            0
+        };
 
     let mut spans = left_spans;
     if left_len + right_len < w {
@@ -1479,6 +1574,11 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Them
         spans.push(Span::raw(" "));
     }
 
+    if show_clip {
+        spans.push(Span::styled(clip_hint, Style::default().fg(theme.fg_dim)));
+    }
+
+    let effort_x = area.x + area.width.saturating_sub(effort_len as u16);
     spans.push(Span::styled(
         "◉ ",
         Style::default().fg(effort_color(state.effort, theme)),
@@ -1493,6 +1593,35 @@ fn render_hint_row(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Them
     ));
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    state.push_click_region(
+        effort_x,
+        area.y,
+        (effort_len as u16).min(area.width),
+        1,
+        ClickTarget::EffortHint,
+    );
+}
+
+fn input_selection_style(theme: &Theme) -> Style {
+    use crate::tui_v2::theme::{ThemeId, rgb_to_ansi256, supports_truecolor};
+    let bg = match theme.id {
+        ThemeId::Ansi => theme.selection_bg,
+        ThemeId::Light => {
+            if supports_truecolor() {
+                ratatui::style::Color::Rgb(190, 218, 250)
+            } else {
+                ratatui::style::Color::Indexed(rgb_to_ansi256(190, 218, 250))
+            }
+        }
+        _ => {
+            if supports_truecolor() {
+                ratatui::style::Color::Rgb(42, 74, 118)
+            } else {
+                ratatui::style::Color::Indexed(rgb_to_ansi256(42, 74, 118))
+            }
+        }
+    };
+    Style::default().fg(theme.selection_fg).bg(bg)
 }
 
 fn render_prompt_input(
@@ -1504,6 +1633,9 @@ fn render_prompt_input(
     let prompt_prefix = "❯ ";
     let prefix_w = 2u16;
     let avail_w = area.width.saturating_sub(prefix_w).max(1) as usize;
+    let sel_range = state.selection_char_range();
+    let sel_style = input_selection_style(theme);
+    let fg_style = Style::default().fg(theme.fg);
 
     let mut lines: Vec<Line<'static>> = Vec::new();
     let input_lines: Vec<&str> = if state.input.is_empty() {
@@ -1512,6 +1644,7 @@ fn render_prompt_input(
         state.input.split('\n').collect()
     };
 
+    let mut char_cursor = 0usize;
     for (idx, part) in input_lines.iter().enumerate() {
         let prefix = if idx == 0 {
             Span::styled(
@@ -1523,14 +1656,37 @@ fn render_prompt_input(
         } else {
             Span::raw("  ")
         };
-        lines.push(Line::from(vec![
-            prefix,
-            Span::styled((*part).to_string(), Style::default().fg(theme.fg)),
-        ]));
+        let part_chars = part.chars().count();
+        let line_start = char_cursor;
+        let line_end = line_start + part_chars;
+        char_cursor = line_end + 1; // account for '\n'
+
+        let mut spans = vec![prefix];
+        if let Some((ss, se)) = sel_range {
+            let ov_start = ss.max(line_start);
+            let ov_end = se.min(line_end);
+            if ov_start < ov_end {
+                let b_start = byte_idx_at_char(part, ov_start - line_start);
+                let b_end = byte_idx_at_char(part, ov_end - line_start);
+                if b_start > 0 {
+                    spans.push(Span::styled(part[..b_start].to_string(), fg_style));
+                }
+                spans.push(Span::styled(part[b_start..b_end].to_string(), sel_style));
+                if b_end < part.len() {
+                    spans.push(Span::styled(part[b_end..].to_string(), fg_style));
+                }
+            } else {
+                spans.push(Span::styled((*part).to_string(), fg_style));
+            }
+        } else {
+            spans.push(Span::styled((*part).to_string(), fg_style));
+        }
+        lines.push(Line::from(spans));
     }
 
     // Scroll vertically within prompt area if > 6 lines
-    let before_cursor = &state.input[..state.cursor_pos.min(state.input.len())];
+    let clamped_cursor = clamp_char_boundary(&state.input, state.cursor_pos);
+    let before_cursor = &state.input[..clamped_cursor];
     let (cur_row, cur_col) = compute_cursor_row_col(before_cursor, avail_w);
     let visible_h = area.height as usize;
     let scroll_y = cur_row.saturating_sub(visible_h.saturating_sub(1));
@@ -1550,7 +1706,7 @@ fn render_prompt_input(
     }
 }
 
-fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
+fn render_footer(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -1559,16 +1715,35 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
     let (icon, label) = state.mode.footer_label();
     let mode_color = mode_color(state.mode, theme);
 
+    let bg_count = state.active_background_count();
     let left = format!("  {icon} {label} ");
-    let cycle_hint = "(shift+tab to cycle)";
+    let mut line0 = vec![Span::styled(left.clone(), Style::default().fg(mode_color))];
+    let mut left_len = left.chars().count();
+    let mut bg_click_rect: Option<(u16, u16)> = None;
 
-    let mut line0 = vec![
-        Span::styled(left.clone(), Style::default().fg(mode_color)),
-        Span::styled(cycle_hint, Style::default().fg(theme.fg_dim)),
-    ];
+    if bg_count > 0 {
+        let noun = if bg_count == 1 { "shell" } else { "shells" };
+        let bg_text = format!("· {bg_count} {noun} · ↓ to manage");
+        let bg_x = area.x + left_len as u16;
+        let bg_w = bg_text.chars().count() as u16;
+        left_len += bg_text.chars().count();
+        line0.push(Span::styled("· ", Style::default().fg(theme.rule)));
+        line0.push(Span::styled(
+            format!("{bg_count} {noun}"),
+            Style::default().fg(theme.info).add_modifier(Modifier::BOLD),
+        ));
+        line0.push(Span::styled(
+            " · ↓ to manage",
+            Style::default().fg(theme.fg_muted),
+        ));
+        bg_click_rect = Some((bg_x, bg_w));
+    } else {
+        let cycle_hint = "(shift+tab to cycle)";
+        left_len += cycle_hint.len();
+        line0.push(Span::styled(cycle_hint, Style::default().fg(theme.fg_dim)));
+    }
 
     // If the terminal is too short for the second footer line, keep a compact pending badge here.
-    let mut left_len = left.chars().count() + cycle_hint.len();
     if area.height < 2 && state.pending_access_needs > 0 {
         let badge = format!(" · sb:{}", state.pending_access_needs);
         left_len += badge.chars().count();
@@ -1598,6 +1773,25 @@ fn render_footer(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
     }
 
     frame.render_widget(Paragraph::new(lines), area);
+
+    if let Some((bg_x, bg_w)) = bg_click_rect {
+        state.push_click_region(
+            bg_x,
+            area.y,
+            bg_w.min(area.width.saturating_sub(bg_x.saturating_sub(area.x))),
+            1,
+            ClickTarget::FooterBackground,
+        );
+    }
+    if area.height >= 2 {
+        state.push_click_region(
+            area.x,
+            area.y + 1,
+            area.width,
+            1,
+            ClickTarget::FooterSandbox,
+        );
+    }
 }
 
 fn clamp_styled_spans(parts: Vec<(String, Style)>, max_w: usize) -> Line<'static> {
@@ -1745,15 +1939,19 @@ fn build_sandbox_footer_line(state: &TuiState, w: usize, theme: &Theme) -> Line<
     clamp_styled_spans(tier4, w)
 }
 
-/// Floating `/` autocomplete popup rendered directly above the prompt bar.
+/// Full-width floating `/` autocomplete popup rendered directly above the prompt bar.
 fn render_slash_popup(
     frame: &mut Frame,
     convo_area: Rect,
     hint_area: Rect,
-    state: &TuiState,
+    state: &mut TuiState,
     theme: &Theme,
 ) {
-    let matches = state.filtered_slash_commands();
+    let matches: Vec<(String, String, String)> = state
+        .filtered_slash_commands()
+        .into_iter()
+        .map(|it| (it.command.clone(), it.args.clone(), it.description.clone()))
+        .collect();
     if matches.is_empty() || convo_area.height < 3 {
         return;
     }
@@ -1768,15 +1966,8 @@ fn render_slash_popup(
     };
     let shown = (total - start).min(max_visible);
     let popup_h = ((shown as u16) + 2).min(convo_area.height);
-    let popup_w = hint_area
-        .width
-        .saturating_sub(2)
-        .min(100)
-        .max(hint_area.width.min(24));
-    let x = hint_area
-        .x
-        .saturating_add(1)
-        .min(hint_area.x + hint_area.width.saturating_sub(popup_w));
+    let popup_w = hint_area.width;
+    let x = hint_area.x;
     let y = hint_area.y.saturating_sub(popup_h).max(convo_area.y);
 
     let popup_area = Rect::new(x, y, popup_w, popup_h);
@@ -1795,9 +1986,7 @@ fn render_slash_popup(
         .style(Style::default().bg(theme.modal_bg))
         .title(Span::styled(
             title,
-            Style::default()
-                .fg(theme.fg_muted)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(theme.info).add_modifier(Modifier::BOLD),
         ));
 
     let inner = block.inner(popup_area);
@@ -1806,7 +1995,8 @@ fn render_slash_popup(
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(shown);
     let inner_w = inner.width as usize;
 
-    for (offset, item) in matches.iter().skip(start).take(shown).enumerate() {
+    for (offset, (command, args, description)) in matches.iter().skip(start).take(shown).enumerate()
+    {
         let is_sel = start + offset == selected;
         let row_bg = if is_sel {
             theme.selection_bg
@@ -1814,18 +2004,18 @@ fn render_slash_popup(
             theme.modal_bg
         };
 
-        let cmd_col = if item.args.is_empty() {
-            item.command.clone()
+        let cmd_col = if args.is_empty() {
+            command.clone()
         } else {
-            format!("{} {}", item.command, item.args)
+            format!("{command} {args}")
         };
-        let cmd_width = 28.min(inner_w / 2).max(inner_w.min(12));
+        let cmd_width = 30.min(inner_w / 2).max(inner_w.min(12));
         let cmd_display = pad_or_truncate(&cmd_col, cmd_width);
         let desc_max = inner_w.saturating_sub(cmd_width + 4);
-        let desc_display = truncate_chars(&item.description, desc_max);
+        let desc_display = truncate_chars(description, desc_max);
 
         let prefix = if is_sel { " ❯ " } else { "   " };
-        let cmd_fg = if is_sel { theme.accent } else { theme.fg };
+        let cmd_fg = if is_sel { theme.accent } else { theme.info };
         let desc_fg = if is_sel {
             theme.selection_fg
         } else {
@@ -1855,6 +2045,13 @@ fn render_slash_popup(
             Span::styled(desc_display, Style::default().fg(desc_fg).bg(row_bg)),
             Span::styled(pad_tail, Style::default().bg(row_bg)),
         ]));
+        state.push_click_region(
+            inner.x,
+            inner.y + offset as u16,
+            inner.width,
+            1,
+            ClickTarget::SlashOption(start + offset),
+        );
     }
 
     frame.render_widget(Paragraph::new(lines), inner);

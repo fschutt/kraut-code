@@ -2,6 +2,7 @@ pub mod input;
 pub mod modals;
 pub mod render;
 pub mod script;
+pub mod term_ext;
 pub mod theme;
 pub mod view_model;
 
@@ -18,21 +19,25 @@ pub use render::{render_app, render_main_screen, render_trust_dialog};
 pub use theme::{Theme, ThemeId};
 #[allow(unused_imports)]
 pub use view_model::{
-    ActiveModal, ApiErrorKind, ArchiveRow, CheckpointItem, ContextStatItem, ContextStatKind,
-    DiffLine, DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem, KeybindingsPreset,
-    OutputStyle, PermissionChoice, PermissionModeView, PermissionPromptState, PermissionRules,
-    ProviderModelItem, SandboxModalTab, ScreenPhase, SessionItem, SlashItem, ToolRunStatus,
-    TranscriptEntry, TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit, TuiState,
-    UiConfig, UsageStats, default_slash_commands,
+    ActiveModal, ApiErrorKind, ArchiveRow, BackgroundActionKind, BackgroundItem,
+    BackgroundModalState, CheckpointItem, ClickRegion, ClickTarget, ContextStatItem,
+    ContextStatKind, DiffLine, DiffLineKind, EffortLevelView, HelpTab, ItemStatus, KeyValueItem,
+    KeybindingsPreset, OutputStyle, PermissionChoice, PermissionModeView, PermissionPromptState,
+    PermissionRules, ProviderModelItem, SandboxModalTab, ScreenPhase, SessionItem, SlashItem,
+    ToolRunStatus, TranscriptEntry, TrustScreenState, TuiCallback, TuiCommand, TuiEvent, TuiExit,
+    TuiState, UiConfig, UsageStats, default_slash_commands, format_duration_compact,
+    format_paused_rate_limit_line,
 };
 
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
-    EventStream,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event, EventStream, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
+    disable_raw_mode, enable_raw_mode,
 };
 use futures::StreamExt;
 use ratatui::Terminal;
@@ -54,22 +59,62 @@ pub async fn run_tui_v2(
 ) -> anyhow::Result<TuiExit> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+    let pushed_kkp = term_ext::should_push_kitty_keyboard();
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableBracketedPaste,
+        EnableFocusChange
+    )?;
+    if pushed_kkp {
+        let _ = execute!(
+            stdout,
+            PushKeyboardEnhancementFlags(
+                KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+            )
+        );
+    }
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
     let res = event_loop(&mut terminal, &mut state, &cmd_tx, &mut event_rx).await;
 
+    let _ = term_ext::write_progress(terminal.backend_mut(), term_ext::TermProgress::Clear);
+    if pushed_kkp {
+        let _ = execute!(terminal.backend_mut(), PopKeyboardEnhancementFlags);
+    }
     let _ = disable_raw_mode();
     let _ = execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
         DisableBracketedPaste,
+        DisableFocusChange,
         DisableMouseCapture
     );
     let _ = terminal.show_cursor();
 
     res
+}
+
+fn draw_sync(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    state: &mut TuiState,
+) -> io::Result<()> {
+    let _ = execute!(terminal.backend_mut(), BeginSynchronizedUpdate);
+    let res = terminal.draw(|f| render_app(f, state));
+    let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
+    res.map(|_| ())
+}
+
+fn current_term_progress(state: &TuiState) -> term_ext::TermProgress {
+    match state.active_modal.as_ref() {
+        Some(ActiveModal::ApiErrorModal { .. }) => term_ext::TermProgress::Error,
+        Some(ActiveModal::PermissionPromptModal(_)) => term_ext::TermProgress::Paused,
+        _ if state.busy => term_ext::TermProgress::Indeterminate,
+        _ => term_ext::TermProgress::Clear,
+    }
 }
 
 async fn event_loop(
@@ -85,15 +130,53 @@ async fn event_loop(
     if active_mouse_capture {
         let _ = execute!(terminal.backend_mut(), EnableMouseCapture);
     }
+    let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<bool>();
+    let mut clip_in_flight = false;
+    let mut last_progress = term_ext::TermProgress::Clear;
+    let mut focused = true;
+    let mut was_busy = state.busy;
 
-    terminal.draw(|f| render_app(f, state))?;
+    draw_sync(terminal, state)?;
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
+                let mut needs_draw = false;
                 if state.busy {
                     state.tick = state.tick.wrapping_add(1);
-                    terminal.draw(|f| render_app(f, state))?;
+                    needs_draw = true;
+                }
+                if !state.busy
+                    && !clip_in_flight
+                    && state.phase == ScreenPhase::Main
+                    && state
+                        .last_clipboard_check
+                        .is_none_or(|t| t.elapsed() >= Duration::from_secs(3))
+                {
+                    let can_probe_clipboard = cfg!(any(target_os = "macos", target_os = "windows"))
+                        || std::env::var_os("DISPLAY").is_some()
+                        || std::env::var_os("WAYLAND_DISPLAY").is_some();
+                    state.last_clipboard_check = Some(std::time::Instant::now());
+                    if can_probe_clipboard {
+                        clip_in_flight = true;
+                        let tx = clip_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let has_img = arboard::Clipboard::new()
+                                .and_then(|mut cb| cb.get_image())
+                                .is_ok();
+                            let _ = tx.send(has_img);
+                        });
+                    }
+                }
+                if needs_draw {
+                    draw_sync(terminal, state)?;
+                }
+            }
+            Some(has_img) = clip_rx.recv() => {
+                clip_in_flight = false;
+                if state.clipboard_has_image != has_img {
+                    state.clipboard_has_image = has_img;
+                    draw_sync(terminal, state)?;
                 }
             }
             maybe_ev = event_rx.recv() => {
@@ -115,7 +198,20 @@ async fn event_loop(
                                 let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
                             }
                         }
-                        terminal.draw(|f| render_app(f, state))?;
+                        let next_progress = current_term_progress(state);
+                        if next_progress != last_progress {
+                            last_progress = next_progress;
+                            let _ = term_ext::write_progress(terminal.backend_mut(), next_progress);
+                        }
+                        if was_busy && !state.busy && !focused {
+                            let _ = term_ext::write_notification(
+                                terminal.backend_mut(),
+                                "Kraut Code",
+                                "Turn finished",
+                            );
+                        }
+                        was_busy = state.busy;
+                        draw_sync(terminal, state)?;
                     }
                     None => {
                         return Ok(TuiExit::ChannelClosed);
@@ -140,22 +236,28 @@ async fn event_loop(
                                 let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
                             }
                         }
-                        terminal.draw(|f| render_app(f, state))?;
+                        draw_sync(terminal, state)?;
                     }
                     Some(Ok(Event::Mouse(mouse))) => {
                         let cmds = handle_mouse_event(state, mouse);
                         for cmd in cmds {
                             let _ = cmd_tx.send(cmd);
                         }
-                        terminal.draw(|f| render_app(f, state))?;
+                        draw_sync(terminal, state)?;
                     }
                     Some(Ok(Event::Paste(text))) => {
                         handle_paste_event(state, &text);
-                        terminal.draw(|f| render_app(f, state))?;
+                        draw_sync(terminal, state)?;
+                    }
+                    Some(Ok(Event::FocusGained)) => {
+                        focused = true;
+                    }
+                    Some(Ok(Event::FocusLost)) => {
+                        focused = false;
                     }
                     Some(Ok(Event::Resize(_, _))) => {
                         let _ = terminal.clear();
-                        terminal.draw(|f| render_app(f, state))?;
+                        draw_sync(terminal, state)?;
                     }
                     Some(Ok(_)) => {}
                     Some(Err(err)) => {
@@ -219,14 +321,10 @@ pub(crate) fn handle_paste_event(state: &mut TuiState, text: &str) {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     if let Some(dropped) = normalize_dropped_path(&normalized) {
         let formatted = format!("@{dropped} ");
-        for ch in formatted.chars() {
-            state.insert_char(ch);
-        }
+        state.replace_selection_or_insert_str(&formatted);
         return;
     }
-    for ch in normalized.chars() {
-        state.insert_char(ch);
-    }
+    state.replace_selection_or_insert_str(&normalized);
 }
 
 /// Parse a terminal drag-and-drop paste payload into a clean existing filesystem path.

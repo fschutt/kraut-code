@@ -652,3 +652,317 @@ pub async fn suggest_next_prompt(
         Some(trimmed)
     }
 }
+
+/// Returns `true` when an API error message indicates rate limiting or usage/quota exhaustion.
+pub fn is_rate_limit_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    [
+        "429",
+        "rate_limit",
+        "rate limit",
+        "weekly limit",
+        "usage limit",
+        "quota exceeded",
+        "too many requests",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+/// Extracts a `resets ...` hint clause from a rate-limit error message, stopping cleanly at an
+/// unmatched `)`, newline, literal `\n`, or closing double quote.
+pub fn extract_rate_limit_reset(msg: &str) -> Option<String> {
+    let bytes = msg.as_bytes();
+    let needle = b"resets";
+    let mut search_from = 0;
+
+    while search_from + needle.len() <= bytes.len() {
+        let Some(rel) = bytes[search_from..]
+            .windows(needle.len())
+            .position(|w| w.eq_ignore_ascii_case(needle))
+        else {
+            break;
+        };
+        let start = search_from + rel;
+        let after = start + needle.len();
+        search_from = after;
+
+        let valid_before = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        if !valid_before || after >= bytes.len() {
+            continue;
+        }
+        let next = bytes[after];
+        if !matches!(next, b' ' | b'\t' | b':') {
+            continue;
+        }
+
+        let mut rest = &msg[after..];
+        rest = rest.trim_start_matches([' ', '\t', ':']);
+        if rest.is_empty() {
+            continue;
+        }
+
+        let mut end = rest.len();
+        let mut paren_depth: usize = 0;
+        let mut chars = rest.char_indices().peekable();
+        while let Some((idx, ch)) = chars.next() {
+            match ch {
+                '\n' | '\r' | '"' => {
+                    end = idx;
+                    break;
+                }
+                '\\' if matches!(chars.peek(), Some((_, 'n' | 'r'))) => {
+                    end = idx;
+                    break;
+                }
+                '(' => paren_depth = paren_depth.saturating_add(1),
+                ')' => {
+                    if paren_depth == 0 {
+                        end = idx;
+                        break;
+                    }
+                    paren_depth -= 1;
+                }
+                _ => {}
+            }
+        }
+
+        let extracted = rest[..end].trim().trim_end_matches(['.', ',', ';']).trim();
+        if !extracted.is_empty() {
+            return Some(extracted.to_string());
+        }
+    }
+
+    None
+}
+
+/// Formats a raw provider/API error (including multi-line Anthropic/OpenAI/Gemini JSON error
+/// bodies) into a concise single-line summary.
+pub fn format_api_error_one_line(provider: &str, raw: &str) -> String {
+    const MAX_MSG_CHARS: usize = 240;
+
+    let prefix_http = extract_http_status_code(raw);
+    let prefix_provider = extract_prefix_provider(raw);
+    let prov = {
+        let p = provider.trim();
+        if !p.is_empty() {
+            p
+        } else {
+            prefix_provider.unwrap_or("")
+        }
+    };
+
+    let (json_http, err_type, err_msg) = parse_json_error_fields(raw);
+    let http_code = prefix_http.or(json_http);
+
+    let message = match err_msg {
+        Some(m) => collapse_one_line(&m),
+        None => collapse_one_line(raw),
+    };
+    let message = truncate_chars(&message, MAX_MSG_CHARS);
+
+    let mut header = String::new();
+    if !prov.is_empty() {
+        header.push_str(prov);
+    }
+    if let Some(code) = http_code {
+        if !header.is_empty() {
+            header.push(' ');
+        }
+        header.push_str(&format!("HTTP {code}"));
+    }
+    if let Some(kind) = err_type {
+        let kind_clean = collapse_one_line(&kind);
+        if !kind_clean.is_empty() {
+            if !header.is_empty() {
+                header.push(' ');
+            }
+            header.push_str(&format!("({kind_clean})"));
+        }
+    }
+
+    if header.is_empty() {
+        message
+    } else if message.is_empty() {
+        header
+    } else {
+        format!("{header}: {message}")
+    }
+}
+
+fn extract_http_status_code(raw: &str) -> Option<u16> {
+    for prefix in ["API error ", "HTTP "] {
+        let mut offset = 0;
+        while let Some(rel) = raw[offset..].find(prefix) {
+            let start = offset + rel + prefix.len();
+            let rest = &raw[start..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() == 3
+                && let Ok(code) = digits.parse::<u16>()
+                && (100..=599).contains(&code)
+            {
+                return Some(code);
+            }
+            offset = start;
+        }
+    }
+    None
+}
+
+fn extract_prefix_provider(raw: &str) -> Option<&str> {
+    let rest = raw.strip_prefix("API error ")?;
+    let after_code = rest
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .trim_start();
+    let inside = after_code.strip_prefix('(')?;
+    let end = inside.find(')')?;
+    let prov = inside[..end].trim();
+    if prov.is_empty() { None } else { Some(prov) }
+}
+
+fn parse_json_error_fields(raw: &str) -> (Option<u16>, Option<String>, Option<String>) {
+    let (Some(start), Some(end)) = (raw.find('{'), raw.rfind('}')) else {
+        return (None, None, None);
+    };
+    if end <= start {
+        return (None, None, None);
+    }
+    let slice = &raw[start..=end];
+    let Ok(val) = serde_json::from_str::<Value>(slice) else {
+        return (None, None, None);
+    };
+
+    let err_obj = val.get("error").filter(|v| v.is_object());
+    let json_http = err_obj
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_u64)
+        .or_else(|| val.get("status").and_then(Value::as_u64))
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|code| (100..=599).contains(code));
+
+    let err_type = err_obj
+        .and_then(|e| {
+            e.get("type")
+                .or_else(|| e.get("status"))
+                .or_else(|| e.get("code"))
+                .and_then(Value::as_str)
+        })
+        .or_else(|| {
+            val.get("type")
+                .and_then(Value::as_str)
+                .filter(|t| !t.eq_ignore_ascii_case("error"))
+        })
+        .map(str::to_string);
+
+    let err_msg = err_obj
+        .and_then(|e| e.get("message").and_then(Value::as_str))
+        .or_else(|| val.get("error").and_then(Value::as_str))
+        .or_else(|| val.get("message").and_then(Value::as_str))
+        .map(str::to_string)
+        .filter(|s| !s.trim().is_empty());
+
+    (json_http, err_type, err_msg)
+}
+
+fn collapse_one_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_space = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !out.is_empty() && !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s.to_string();
+    }
+    let keep = max_chars.saturating_sub(3);
+    let mut out: String = s.chars().take(keep).collect();
+    out.push_str("...");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rate_limit_error_detection() {
+        assert!(is_rate_limit_error("API error 429 (anthropic): limit"));
+        assert!(is_rate_limit_error("error: rate_limit_error"));
+        assert!(is_rate_limit_error("Rate limit reached"));
+        assert!(is_rate_limit_error("You hit your weekly limit."));
+        assert!(is_rate_limit_error("Monthly usage limit exceeded"));
+        assert!(is_rate_limit_error("Quota exceeded for project"));
+        assert!(is_rate_limit_error("Too many requests, slow down"));
+        assert!(!is_rate_limit_error("API error 500: internal server error"));
+        assert!(!is_rate_limit_error("connection timed out"));
+    }
+
+    #[test]
+    fn extract_rate_limit_reset_parses_clauses() {
+        assert_eq!(
+            extract_rate_limit_reset(
+                "You've hit your limit (resets Jan 6, 2027 at 2pm). Try later."
+            )
+            .as_deref(),
+            Some("Jan 6, 2027 at 2pm")
+        );
+        assert_eq!(
+            extract_rate_limit_reset(
+                "Weekly limit reached · resets Jan 6, 2027 at 2pm (UTC)\nDetails..."
+            )
+            .as_deref(),
+            Some("Jan 6, 2027 at 2pm (UTC)")
+        );
+        assert_eq!(
+            extract_rate_limit_reset(
+                r#"{"error":{"message":"Usage limit reached, resets: 2027-01-06T14:00Z.\nPlease wait"}}"#
+            )
+            .as_deref(),
+            Some("2027-01-06T14:00Z")
+        );
+        assert_eq!(extract_rate_limit_reset("presets are invalid"), None);
+        assert_eq!(extract_rate_limit_reset("HTTP 429 rate limited"), None);
+    }
+
+    #[test]
+    fn format_api_error_one_line_compacts_json_and_multiline() {
+        let anthropic_raw = "API error 429 (anthropic): {\n  \"type\": \"error\",\n  \"error\": {\n    \"type\": \"rate_limit_error\",\n    \"message\": \"This request would exceed your account's rate limit.\"\n  }\n}";
+        let formatted = format_api_error_one_line("anthropic", anthropic_raw);
+        assert_eq!(
+            formatted,
+            "anthropic HTTP 429 (rate_limit_error): This request would exceed your account's rate limit."
+        );
+        assert!(!formatted.contains('\n'));
+
+        let openai_raw = r#"API error 429 (openai): {"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}"#;
+        assert_eq!(
+            format_api_error_one_line("openai", openai_raw),
+            "openai HTTP 429 (insufficient_quota): You exceeded your current quota."
+        );
+
+        let gemini_raw = r#"{"error":{"code":429,"message":"Resource exhausted","status":"RESOURCE_EXHAUSTED"}}"#;
+        assert_eq!(
+            format_api_error_one_line("gemini", gemini_raw),
+            "gemini HTTP 429 (RESOURCE_EXHAUSTED): Resource exhausted"
+        );
+
+        let multiline = "connection reset\n  by peer\n  while reading";
+        let plain = format_api_error_one_line("ollama", multiline);
+        assert_eq!(plain, "ollama: connection reset by peer while reading");
+        assert!(!plain.contains('\n'));
+    }
+}

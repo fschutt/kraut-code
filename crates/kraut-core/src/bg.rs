@@ -7,11 +7,29 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use uuid::Uuid;
 
+/// Default cap for concurrently running background subagents.
+pub const DEFAULT_MAX_CONCURRENT_SUBAGENTS: usize = 4;
+/// Upper bound enforced when clamping configured concurrent subagent limits.
+pub const MAX_CONCURRENT_SUBAGENTS_LIMIT: usize = 64;
+
+/// Returns the default maximum number of concurrently running subagents (`4`).
+pub fn default_max_concurrent_subagents() -> usize {
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS
+}
+
+/// Resolves an optional configured concurrency limit, defaulting to `4` and clamping to `1..=64`.
+pub fn resolve_max_concurrent_subagents(configured: Option<usize>) -> usize {
+    configured
+        .unwrap_or(DEFAULT_MAX_CONCURRENT_SUBAGENTS)
+        .clamp(1, MAX_CONCURRENT_SUBAGENTS_LIMIT)
+}
+
 /// Lifecycle state of a detached background agent process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BgStatus {
     Running,
+    Paused,
     Exited,
     Stopped,
 }
@@ -20,6 +38,7 @@ impl fmt::Display for BgStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let label = match self {
             Self::Running => "running",
+            Self::Paused => "paused",
             Self::Exited => "exited",
             Self::Stopped => "stopped",
         };
@@ -38,6 +57,14 @@ pub struct BgAgentRecord {
     pub session_id: String,
     pub prompt: String,
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
     pub log_path: PathBuf,
     pub started_at: DateTime<Utc>,
     pub status: BgStatus,
@@ -47,6 +74,7 @@ pub struct BgAgentRecord {
 #[derive(Debug, Clone)]
 pub struct BgManager {
     dir: PathBuf,
+    pub max_concurrent_subagents: usize,
 }
 
 impl Default for BgManager {
@@ -62,12 +90,24 @@ impl BgManager {
             .unwrap_or_else(|| PathBuf::from("."))
             .join(".kraut")
             .join("bg");
-        Self { dir }
+        Self {
+            dir,
+            max_concurrent_subagents: default_max_concurrent_subagents(),
+        }
     }
 
     /// Creates a manager backed by an explicit storage directory (useful for tests).
     pub fn with_dir(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            max_concurrent_subagents: default_max_concurrent_subagents(),
+        }
+    }
+
+    /// Sets `max_concurrent_subagents`, clamped to `1..=64`.
+    pub fn with_max_concurrent_subagents(mut self, limit: usize) -> Self {
+        self.max_concurrent_subagents = resolve_max_concurrent_subagents(Some(limit));
+        self
     }
 
     /// Returns the storage directory used by this manager.
@@ -137,6 +177,10 @@ impl BgManager {
             session_id: session_id.to_string(),
             prompt: prompt.to_string(),
             model: model.map(str::to_string),
+            effort: None,
+            pause_reason: None,
+            elapsed_secs: None,
+            parent_id: None,
             log_path,
             started_at: Utc::now(),
             status: BgStatus::Running,
@@ -257,6 +301,64 @@ impl BgManager {
 
         record.status = BgStatus::Stopped;
         self.save_record(&record)?;
+        Ok(record)
+    }
+
+    /// Stops a running background agent safely, marks its status as `"paused"`, records the
+    /// pause reason and elapsed runtime, and preserves session/worktree metadata for resuming.
+    pub fn pause(&self, id: &str, reason: &str) -> Result<BgAgentRecord, String> {
+        let mut record = self
+            .find(id)
+            .ok_or_else(|| format!("no background agent matching '{id}'"))?;
+
+        if record.status == BgStatus::Running && is_pid_alive(record.pid) {
+            terminate_pid(record.pid).map_err(|e| {
+                format!(
+                    "failed to pause background agent '{}' (pid {}): {e:#}",
+                    record.id, record.pid
+                )
+            })?;
+        }
+
+        let elapsed = Utc::now()
+            .signed_duration_since(record.started_at)
+            .num_seconds();
+        record.elapsed_secs = Some(u64::try_from(elapsed.max(0)).unwrap_or(0));
+        record.status = BgStatus::Paused;
+        let trimmed_reason = reason.trim();
+        record.pause_reason = Some(if trimmed_reason.is_empty() {
+            "manual".to_string()
+        } else {
+            trimmed_reason.to_string()
+        });
+        self.save_record(&record).map_err(|e| format!("{e:#}"))?;
+        Ok(record)
+    }
+
+    /// Updates the stored model and/or effort on a background agent record atomically.
+    pub fn set_model_effort(
+        &self,
+        id: &str,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<BgAgentRecord, String> {
+        let mut record = self
+            .find(id)
+            .ok_or_else(|| format!("no background agent matching '{id}'"))?;
+
+        if let Some(m) = model {
+            let trimmed = m.trim();
+            if !trimmed.is_empty() {
+                record.model = Some(trimmed.to_string());
+            }
+        }
+        if let Some(e) = effort {
+            let trimmed = e.trim();
+            if !trimmed.is_empty() {
+                record.effort = Some(trimmed.to_string());
+            }
+        }
+        self.save_record(&record).map_err(|e| format!("{e:#}"))?;
         Ok(record)
     }
 
@@ -440,8 +542,23 @@ mod tests {
     #[test]
     fn bg_status_display() {
         assert_eq!(BgStatus::Running.to_string(), "running");
+        assert_eq!(BgStatus::Paused.to_string(), "paused");
         assert_eq!(BgStatus::Exited.to_string(), "exited");
         assert_eq!(BgStatus::Stopped.to_string(), "stopped");
+    }
+
+    #[test]
+    fn max_concurrent_subagents_defaults_and_clamps() {
+        assert_eq!(default_max_concurrent_subagents(), 4);
+        assert_eq!(resolve_max_concurrent_subagents(None), 4);
+        assert_eq!(resolve_max_concurrent_subagents(Some(0)), 1);
+        assert_eq!(resolve_max_concurrent_subagents(Some(12)), 12);
+        assert_eq!(resolve_max_concurrent_subagents(Some(999)), 64);
+
+        let mgr = BgManager::with_dir(std::env::temp_dir()).with_max_concurrent_subagents(0);
+        assert_eq!(mgr.max_concurrent_subagents, 1);
+        let mgr2 = mgr.with_max_concurrent_subagents(100);
+        assert_eq!(mgr2.max_concurrent_subagents, 64);
     }
 
     #[cfg(unix)]
@@ -584,6 +701,58 @@ mod tests {
         assert_eq!(removed2.id, rec2.id);
         assert!(manager.list().is_empty());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pause_and_set_model_effort_preserve_metadata() {
+        let dir = unique_temp_dir("pause");
+        let manager = BgManager::with_dir(dir.clone());
+        let args = vec!["-c".to_string(), "echo ready; sleep 30".to_string()];
+
+        let rec = manager
+            .spawn(
+                Path::new("sh"),
+                &args,
+                &dir,
+                "sess-pause",
+                Some("worker-p"),
+                "do work",
+                Some("claude-sonnet-4-6"),
+                Some(Path::new("/tmp/wt-pause")),
+            )
+            .expect("spawn pausable worker");
+
+        wait_for_log_contains(&manager, &rec.id, "ready", Duration::from_secs(3));
+
+        let paused = manager
+            .pause("worker-p", "rate_limit: HTTP 429")
+            .expect("pause worker");
+        assert_eq!(paused.status, BgStatus::Paused);
+        assert_eq!(paused.pause_reason.as_deref(), Some("rate_limit: HTTP 429"));
+        assert!(paused.elapsed_secs.is_some());
+        assert_eq!(paused.session_id, "sess-pause");
+        assert_eq!(paused.worktree, Some(PathBuf::from("/tmp/wt-pause")));
+
+        let tuned = manager
+            .set_model_effort(
+                &rec.id,
+                Some("claude-haiku-4-5-20251001".to_string()),
+                Some("low".to_string()),
+            )
+            .expect("tune bg worker");
+        assert_eq!(tuned.model.as_deref(), Some("claude-haiku-4-5-20251001"));
+        assert_eq!(tuned.effort.as_deref(), Some("low"));
+        assert_eq!(tuned.status, BgStatus::Paused);
+
+        // Status stays Paused after list() refreshes liveness.
+        let listed = manager.list();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].status, BgStatus::Paused);
+        assert_eq!(listed[0].effort.as_deref(), Some("low"));
+
+        let _ = manager.remove(&rec.id, true);
         let _ = fs::remove_dir_all(&dir);
     }
 }

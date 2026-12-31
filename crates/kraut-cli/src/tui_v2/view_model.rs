@@ -1,10 +1,86 @@
 #![allow(dead_code)]
 
 use crate::tui_v2::theme::{Theme, ThemeId};
+use chrono::Timelike;
 use kraut_core::{AccessNeed, AzciActionKind, NetworkAccess, SandboxPolicy};
 use std::fmt;
 use std::path::PathBuf;
 use std::str::FromStr;
+
+/// Interactive target mapped to a rendered viewport rectangle for mouse clicks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClickTarget {
+    EffortHint,
+    FooterBackground,
+    FooterSandbox,
+    JumpToBottom,
+    ToolEntry(usize),
+    SlashOption(usize),
+    ModalOption(usize),
+    ModalTab(usize),
+    SandboxNeedAction {
+        idx: usize,
+        allow: bool,
+    },
+    BackgroundAction {
+        idx: usize,
+        action: BackgroundActionKind,
+    },
+    BackgroundConcurrencyDelta(i8),
+}
+
+/// Lightweight clickable screen region cleared and repopulated on every render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClickRegion {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub target: ClickTarget,
+}
+
+impl ClickRegion {
+    pub fn contains(&self, col: u16, row: u16) -> bool {
+        col >= self.x
+            && col < self.x.saturating_add(self.width)
+            && row >= self.y
+            && row < self.y.saturating_add(self.height)
+    }
+}
+
+/// Single-key / clickable action on an entry in `BackgroundModal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundActionKind {
+    Pause,
+    SwitchModel,
+    Stop,
+    Resume,
+}
+
+/// Unified view row for running/paused/frozen background shells and subagents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundItem {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub depth: usize,
+    pub label: String,
+    pub status: String,
+    pub model: String,
+    pub effort: EffortLevelView,
+    pub elapsed: String,
+    pub detail: String,
+    pub is_frozen: bool,
+    pub is_bg_process: bool,
+}
+
+/// Boxed payload for `ActiveModal::BackgroundModal` to keep enum size small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundModalState {
+    pub items: Vec<BackgroundItem>,
+    pub selected: usize,
+    pub scroll: usize,
+    pub max_concurrent: usize,
+}
 
 /// Self-contained effort level view enum (zero coupling to unmerged crates).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1273,6 +1349,7 @@ pub enum ActiveModal {
         is_ci: bool,
         network: Option<String>,
     },
+    BackgroundModal(Box<BackgroundModalState>),
 }
 
 /// Commands emitted by the TUI to the host application.
@@ -1339,6 +1416,17 @@ pub enum TuiCommand {
         is_ci: bool,
         network: Option<String>,
     },
+    OpenBackgroundManager,
+    BackgroundPause(String),
+    BackgroundStop(String),
+    BackgroundResume(String),
+    BackgroundCycleModel {
+        id: String,
+        model: Option<String>,
+        effort: Option<EffortLevelView>,
+    },
+    SetMaxConcurrentSubagents(usize),
+    PasteClipboardImage,
     Quit,
 }
 
@@ -1421,6 +1509,14 @@ pub enum TuiEvent {
         options: Vec<String>,
     },
     SetPendingAccessNeeds(usize),
+    SetBackgroundItems(Vec<BackgroundItem>),
+    OpenBackgroundModal {
+        items: Vec<BackgroundItem>,
+        max_concurrent: usize,
+    },
+    SetMaxConcurrentSubagents(usize),
+    SetPendingErrorForDismiss(Option<String>),
+    InsertPromptText(String),
     ClearTranscript,
     Quit,
 }
@@ -1468,10 +1564,16 @@ pub struct TuiState {
     pub expanded_tools: std::collections::HashSet<usize>,
     /// Viewport row hitboxes `(y_start, y_end, entry_idx)` for click-to-expand tool headers.
     pub tool_hitboxes: Vec<(u16, u16, usize)>,
+    /// Lightweight hit-region table cleared and repopulated on every render.
+    pub click_regions: Vec<ClickRegion>,
+    /// Bounds `(x, y, w, h)` of the currently rendered modal for outside-click dismissal.
+    pub modal_rect: Option<(u16, u16, u16, u16)>,
 
     // Prompt input & history
     pub input: String,
     pub cursor_pos: usize, // byte offset (always on char boundary)
+    /// Optional selection anchor as a UTF-8 char index into `input`.
+    pub input_selection_anchor: Option<usize>,
     pub history: Vec<String>,
     pub history_idx: Option<usize>,
     pub draft_before_history: String,
@@ -1499,6 +1601,13 @@ pub struct TuiState {
     // Runtime UI state
     pub active_modal: Option<ActiveModal>,
     pub busy: bool,
+    pub turn_started_at: Option<std::time::Instant>,
+    pub timing_verb_idx: usize,
+    pub pending_error_for_dismiss: Option<String>,
+    pub background_items: Vec<BackgroundItem>,
+    pub max_concurrent_subagents: usize,
+    pub clipboard_has_image: bool,
+    pub last_clipboard_check: Option<std::time::Instant>,
     pub status_message: Option<String>,
     pub sandbox_policy: SandboxPolicy,
     pub detected_secrets_stores: Vec<String>,
@@ -1553,8 +1662,11 @@ impl TuiState {
             tools_expanded: false,
             expanded_tools: std::collections::HashSet::new(),
             tool_hitboxes: Vec::new(),
+            click_regions: Vec::new(),
+            modal_rect: None,
             input: String::new(),
             cursor_pos: 0,
+            input_selection_anchor: None,
             history: Vec::new(),
             history_idx: None,
             draft_before_history: String::new(),
@@ -1576,6 +1688,13 @@ impl TuiState {
             providers_help: default_providers_help(),
             active_modal: None,
             busy: false,
+            turn_started_at: None,
+            timing_verb_idx: 0,
+            pending_error_for_dismiss: None,
+            background_items: Vec::new(),
+            max_concurrent_subagents: kraut_core::default_max_concurrent_subagents(),
+            clipboard_has_image: false,
+            last_clipboard_check: None,
             status_message: None,
             sandbox_policy,
             detected_secrets_stores: Vec::new(),
@@ -1594,6 +1713,45 @@ impl TuiState {
 
     pub fn is_tool_expanded(&self, entry_idx: usize) -> bool {
         self.tools_expanded ^ self.expanded_tools.contains(&entry_idx)
+    }
+
+    pub fn push_click_region(
+        &mut self,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+        target: ClickTarget,
+    ) {
+        if width > 0 && height > 0 {
+            self.click_regions.push(ClickRegion {
+                x,
+                y,
+                width,
+                height,
+                target,
+            });
+        }
+    }
+
+    pub fn active_background_count(&self) -> usize {
+        self.background_items
+            .iter()
+            .filter(|b| b.status != "exited")
+            .count()
+    }
+
+    pub fn latest_user_prompt(&self) -> Option<&str> {
+        self.entries.iter().rev().find_map(|e| match e {
+            TranscriptEntry::User(s) => Some(s.as_str()),
+            _ => None,
+        })
+    }
+
+    pub fn dismiss_api_error_pending(&mut self) {
+        if let Some(line) = self.pending_error_for_dismiss.take() {
+            self.entries.push(TranscriptEntry::Error(line));
+        }
     }
 
     /// Returns slash commands matching the current prompt input when it starts with `/`.
@@ -1663,56 +1821,214 @@ impl TuiState {
             .collect()
     }
 
-    /// Insert a character at `self.cursor_pos`.
+    /// Current cursor position expressed as a UTF-8 char index into `self.input`.
+    pub fn input_cursor_chars(&self) -> usize {
+        char_idx_at_byte(&self.input, self.cursor_pos)
+    }
+
+    /// Ordered active selection range `(start_char, end_char)`, if non-empty.
+    pub fn selection_char_range(&self) -> Option<(usize, usize)> {
+        let anchor = self.input_selection_anchor?;
+        let total = char_count(&self.input);
+        let a = anchor.min(total);
+        let c = self.input_cursor_chars().min(total);
+        if a == c {
+            None
+        } else if a < c {
+            Some((a, c))
+        } else {
+            Some((c, a))
+        }
+    }
+
+    /// Ordered active selection range `(start_byte, end_byte)`, if non-empty.
+    pub fn selection_byte_range(&self) -> Option<(usize, usize)> {
+        let (sc, ec) = self.selection_char_range()?;
+        Some((
+            byte_idx_at_char(&self.input, sc),
+            byte_idx_at_char(&self.input, ec),
+        ))
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.input_selection_anchor = None;
+    }
+
+    /// Deletes the active selection if non-empty, leaving the cursor at selection start.
+    pub fn delete_selection(&mut self) -> bool {
+        let Some((sb, eb)) = self.selection_byte_range() else {
+            self.input_selection_anchor = None;
+            return false;
+        };
+        if sb < eb && eb <= self.input.len() {
+            self.input.drain(sb..eb);
+            self.cursor_pos = sb;
+            self.input_selection_anchor = None;
+            self.slash_dismissed = false;
+            self.slash_selected = 0;
+            true
+        } else {
+            self.input_selection_anchor = None;
+            false
+        }
+    }
+
+    /// Selects all text in the prompt input.
+    pub fn select_all_input(&mut self) {
+        if self.input.is_empty() {
+            self.cursor_pos = 0;
+            self.input_selection_anchor = None;
+        } else {
+            self.input_selection_anchor = Some(0);
+            self.cursor_pos = self.input.len();
+        }
+    }
+
+    /// Replaces the active selection (or inserts at cursor) with `text`.
+    pub fn replace_selection_or_insert_str(&mut self, text: &str) {
+        let _ = self.delete_selection();
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        self.input.insert_str(pos, text);
+        self.cursor_pos = pos + text.len();
+        self.slash_dismissed = false;
+        self.slash_selected = 0;
+    }
+
+    /// Insert a character at `self.cursor_pos`, replacing any active selection.
     pub fn insert_char(&mut self, c: char) {
-        self.cursor_pos = self.cursor_pos.min(self.input.len());
+        let _ = self.delete_selection();
+        self.cursor_pos = clamp_char_boundary(&self.input, self.cursor_pos);
         self.input.insert(self.cursor_pos, c);
         self.cursor_pos += c.len_utf8();
         self.slash_dismissed = false;
         self.slash_selected = 0;
     }
 
-    /// Delete the character immediately before `self.cursor_pos`.
+    /// Delete the active selection, or the character immediately before `self.cursor_pos`.
     pub fn backspace(&mut self) {
-        if self.cursor_pos == 0 {
+        if self.delete_selection() {
             return;
         }
-        let prev = prev_char_boundary(&self.input, self.cursor_pos);
-        self.input.drain(prev..self.cursor_pos);
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        if pos == 0 {
+            self.cursor_pos = 0;
+            return;
+        }
+        let prev = prev_char_boundary(&self.input, pos);
+        self.input.drain(prev..pos);
         self.cursor_pos = prev;
         self.slash_dismissed = false;
         self.slash_selected = 0;
     }
 
-    /// Delete the character immediately at `self.cursor_pos`.
+    /// Delete the active selection, or the character immediately at `self.cursor_pos`.
     pub fn delete_forward(&mut self) {
-        if self.cursor_pos >= self.input.len() {
+        if self.delete_selection() {
             return;
         }
-        let next = next_char_boundary(&self.input, self.cursor_pos);
-        self.input.drain(self.cursor_pos..next);
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        if pos >= self.input.len() {
+            self.cursor_pos = self.input.len();
+            return;
+        }
+        let next = next_char_boundary(&self.input, pos);
+        self.input.drain(pos..next);
+        self.cursor_pos = pos;
         self.slash_selected = 0;
     }
 
     pub fn move_cursor_left(&mut self) {
+        if let Some((sb, _)) = self.selection_byte_range() {
+            self.cursor_pos = sb;
+            self.input_selection_anchor = None;
+            return;
+        }
+        self.input_selection_anchor = None;
         self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
     }
 
     pub fn move_cursor_right(&mut self) {
+        if let Some((_, eb)) = self.selection_byte_range() {
+            self.cursor_pos = eb;
+            self.input_selection_anchor = None;
+            return;
+        }
+        self.input_selection_anchor = None;
         self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
     }
 
     pub fn move_cursor_home(&mut self) {
+        self.input_selection_anchor = None;
         self.cursor_pos = 0;
     }
 
     pub fn move_cursor_end(&mut self) {
+        self.input_selection_anchor = None;
         self.cursor_pos = self.input.len();
+    }
+
+    pub fn move_cursor_word_left(&mut self) {
+        self.input_selection_anchor = None;
+        self.cursor_pos = prev_word_boundary(&self.input, self.cursor_pos);
+    }
+
+    pub fn move_cursor_word_right(&mut self) {
+        self.input_selection_anchor = None;
+        self.cursor_pos = next_word_boundary(&self.input, self.cursor_pos);
+    }
+
+    fn ensure_selection_anchor(&mut self) {
+        if self.input_selection_anchor.is_none() {
+            self.input_selection_anchor = Some(self.input_cursor_chars());
+        }
+    }
+
+    fn normalize_selection_after_move(&mut self) {
+        if self.input_selection_anchor == Some(self.input_cursor_chars()) {
+            self.input_selection_anchor = None;
+        }
+    }
+
+    pub fn extend_selection_left(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
+        self.normalize_selection_after_move();
+    }
+
+    pub fn extend_selection_right(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
+        self.normalize_selection_after_move();
+    }
+
+    pub fn extend_selection_home(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = 0;
+        self.normalize_selection_after_move();
+    }
+
+    pub fn extend_selection_end(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = self.input.len();
+        self.normalize_selection_after_move();
+    }
+
+    pub fn extend_selection_word_left(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = prev_word_boundary(&self.input, self.cursor_pos);
+        self.normalize_selection_after_move();
+    }
+
+    pub fn extend_selection_word_right(&mut self) {
+        self.ensure_selection_anchor();
+        self.cursor_pos = next_word_boundary(&self.input, self.cursor_pos);
+        self.normalize_selection_after_move();
     }
 
     pub fn clear_input(&mut self) {
         self.input.clear();
         self.cursor_pos = 0;
+        self.input_selection_anchor = None;
         self.slash_selected = 0;
         self.slash_dismissed = false;
         self.history_idx = None;
@@ -1721,30 +2037,40 @@ impl TuiState {
     pub fn set_input(&mut self, text: String) {
         self.cursor_pos = text.len();
         self.input = text;
+        self.input_selection_anchor = None;
         self.slash_selected = 0;
     }
 
     pub fn delete_word_back(&mut self) {
-        if self.cursor_pos == 0 {
+        if self.delete_selection() {
             return;
         }
-        let mut idx = self.cursor_pos;
-        while idx > 0 {
-            let p = prev_char_boundary(&self.input, idx);
-            if !self.input[p..idx].chars().all(char::is_whitespace) {
-                break;
-            }
-            idx = p;
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        if pos == 0 {
+            self.cursor_pos = 0;
+            return;
         }
-        while idx > 0 {
-            let p = prev_char_boundary(&self.input, idx);
-            if self.input[p..idx].chars().all(char::is_whitespace) {
-                break;
-            }
-            idx = p;
-        }
-        self.input.drain(idx..self.cursor_pos);
+        let idx = prev_word_boundary(&self.input, pos);
+        self.input.drain(idx..pos);
         self.cursor_pos = idx;
+        self.slash_dismissed = false;
+        self.slash_selected = 0;
+    }
+
+    pub fn delete_word_forward(&mut self) {
+        if self.delete_selection() {
+            return;
+        }
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        if pos >= self.input.len() {
+            self.cursor_pos = self.input.len();
+            return;
+        }
+        let end = next_word_boundary(&self.input, pos);
+        self.input.drain(pos..end);
+        self.cursor_pos = pos;
+        self.slash_dismissed = false;
+        self.slash_selected = 0;
     }
 
     /// Apply a `TuiEvent` coming from the host/agent runtime.
@@ -1794,7 +2120,37 @@ impl TuiState {
                     }
                 }
             }
-            TuiEvent::SetBusy(busy) => self.busy = busy,
+            TuiEvent::SetBusy(busy) => {
+                if busy {
+                    if self.turn_started_at.is_none() {
+                        self.turn_started_at = Some(std::time::Instant::now());
+                    }
+                } else if let Some(started) = self.turn_started_at.take() {
+                    let secs = started.elapsed().as_secs();
+                    let should_emit = secs >= 1
+                        || matches!(
+                            self.entries.last(),
+                            Some(TranscriptEntry::Assistant(_) | TranscriptEntry::Tool { .. })
+                        );
+                    if should_emit {
+                        const VERBS: &[&str] =
+                            &["Worked", "Baked", "Crunched", "Brewed", "Crafted"];
+                        let verb = VERBS[self.timing_verb_idx % VERBS.len()];
+                        self.timing_verb_idx = self.timing_verb_idx.wrapping_add(1);
+                        let dur = format_duration_compact(secs.max(1));
+                        let now = chrono::Local::now();
+                        let h12 = match now.hour() % 12 {
+                            0 => 12,
+                            h => h,
+                        };
+                        let done = format!("{h12}:{:02}", now.minute());
+                        self.entries.push(TranscriptEntry::System(format!(
+                            "* {verb} for {dur} · done {done}"
+                        )));
+                    }
+                }
+                self.busy = busy;
+            }
             TuiEvent::SetStatus(msg) => self.status_message = msg,
             TuiEvent::SetModel {
                 display_name,
@@ -1840,7 +2196,19 @@ impl TuiState {
                     scroll: 0,
                 });
             }
-            TuiEvent::OpenModal(modal) => {
+            TuiEvent::OpenModal(mut modal) => {
+                if let ActiveModal::ApiErrorModal {
+                    ref provider,
+                    ref mut message,
+                    ..
+                } = modal
+                {
+                    let one_line = kraut_core::format_api_error_one_line(provider, message);
+                    *message = one_line.clone();
+                    if self.pending_error_for_dismiss.is_none() {
+                        self.pending_error_for_dismiss = Some(one_line);
+                    }
+                }
                 self.active_modal = Some(modal);
             }
             TuiEvent::SetBtwResponse { answer, streaming } => {
@@ -1996,12 +2364,49 @@ impl TuiState {
             TuiEvent::SetPendingAccessNeeds(count) => {
                 self.pending_access_needs = count;
             }
+            TuiEvent::SetBackgroundItems(items) => {
+                self.background_items = items;
+            }
+            TuiEvent::OpenBackgroundModal {
+                items,
+                max_concurrent,
+            } => {
+                let clamped = max_concurrent.clamp(1, 16);
+                self.background_items = items.clone();
+                self.max_concurrent_subagents = clamped;
+                self.active_modal = Some(ActiveModal::BackgroundModal(Box::new(
+                    BackgroundModalState {
+                        items,
+                        selected: 0,
+                        scroll: 0,
+                        max_concurrent: clamped,
+                    },
+                )));
+            }
+            TuiEvent::SetMaxConcurrentSubagents(n) => {
+                let clamped = n.clamp(1, 16);
+                self.max_concurrent_subagents = clamped;
+                if let Some(ActiveModal::BackgroundModal(bg)) = &mut self.active_modal {
+                    bg.max_concurrent = clamped;
+                }
+            }
+            TuiEvent::SetPendingErrorForDismiss(opt) => {
+                self.pending_error_for_dismiss = opt;
+            }
+            TuiEvent::InsertPromptText(text) => {
+                if self.active_modal.is_none() && self.phase == ScreenPhase::Main {
+                    self.replace_selection_or_insert_str(&text);
+                }
+            }
             TuiEvent::ClearTranscript => {
                 self.entries.clear();
                 self.scroll = 0;
                 self.auto_scroll = true;
                 self.expanded_tools.clear();
                 self.tool_hitboxes.clear();
+                self.click_regions.clear();
+                self.modal_rect = None;
+                self.pending_error_for_dismiss = None;
             }
             TuiEvent::Quit => {
                 self.quit_exit = Some(TuiExit::Quit);
@@ -2011,8 +2416,31 @@ impl TuiState {
     }
 }
 
-pub fn prev_char_boundary(s: &str, idx: usize) -> usize {
+pub fn char_count(s: &str) -> usize {
+    s.chars().count()
+}
+
+pub fn clamp_char_boundary(s: &str, idx: usize) -> usize {
     let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+pub fn byte_idx_at_char(s: &str, char_idx: usize) -> usize {
+    s.char_indices()
+        .nth(char_idx)
+        .map_or(s.len(), |(byte_idx, _)| byte_idx)
+}
+
+pub fn char_idx_at_byte(s: &str, byte_idx: usize) -> usize {
+    let clamped = clamp_char_boundary(s, byte_idx);
+    s[..clamped].chars().count()
+}
+
+pub fn prev_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = clamp_char_boundary(s, idx);
     if i == 0 {
         return 0;
     }
@@ -2024,7 +2452,7 @@ pub fn prev_char_boundary(s: &str, idx: usize) -> usize {
 }
 
 pub fn next_char_boundary(s: &str, idx: usize) -> usize {
-    let mut i = idx.min(s.len());
+    let mut i = clamp_char_boundary(s, idx);
     if i >= s.len() {
         return s.len();
     }
@@ -2033,6 +2461,69 @@ pub fn next_char_boundary(s: &str, idx: usize) -> usize {
         i += 1;
     }
     i
+}
+
+pub fn prev_word_boundary(s: &str, byte_idx: usize) -> usize {
+    let mut idx = clamp_char_boundary(s, byte_idx);
+    while idx > 0 {
+        let p = prev_char_boundary(s, idx);
+        if !s[p..idx].chars().all(char::is_whitespace) {
+            break;
+        }
+        idx = p;
+    }
+    while idx > 0 {
+        let p = prev_char_boundary(s, idx);
+        if s[p..idx].chars().all(char::is_whitespace) {
+            break;
+        }
+        idx = p;
+    }
+    idx
+}
+
+pub fn next_word_boundary(s: &str, byte_idx: usize) -> usize {
+    let mut idx = clamp_char_boundary(s, byte_idx);
+    while idx < s.len() {
+        let n = next_char_boundary(s, idx);
+        if s[idx..n].chars().all(char::is_whitespace) {
+            break;
+        }
+        idx = n;
+    }
+    while idx < s.len() {
+        let n = next_char_boundary(s, idx);
+        if !s[idx..n].chars().all(char::is_whitespace) {
+            break;
+        }
+        idx = n;
+    }
+    idx
+}
+
+/// Formats seconds compactly (`11s`, `2m 05s`, `1h 12m 16s`).
+pub fn format_duration_compact(secs: u64) -> String {
+    if secs >= 3600 {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        format!("{h}h {m}m {s}s")
+    } else if secs >= 60 {
+        let m = secs / 60;
+        let s = secs % 60;
+        format!("{m}m {s:02}s")
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// Formats a crisp 1-line paused status for a rate-limited turn or agent.
+pub fn format_paused_rate_limit_line(label: &str, reset_hint: Option<&str>) -> String {
+    let reason = match reset_hint {
+        Some(r) if !r.trim().is_empty() => format!("rate limit · {}", r.trim()),
+        _ => "rate limit".to_string(),
+    };
+    format!("Agent \"{label}\" paused ({reason})")
 }
 
 /// Default built-in slash commands matching Kraut Code & Claude Code ergonomics.
@@ -2098,6 +2589,12 @@ pub fn default_slash_commands() -> Vec<SlashItem> {
         SlashItem::new("/skills", "", "List loaded skills", "Extensions"),
         SlashItem::new("/plugin", "", "Manage plugins", "Extensions"),
         SlashItem::new("/tasks", "", "View background tasks", "Runtime"),
+        SlashItem::new(
+            "/bg",
+            "[prompt]",
+            "Manage background shells & subagents",
+            "Runtime",
+        ),
         SlashItem::new("/agents", "", "Inspect subagents", "Runtime"),
         SlashItem::new("/workflows", "", "Inspect workflows", "Runtime"),
         SlashItem::new("/providers", "", "Show provider auth & models", "Runtime"),
