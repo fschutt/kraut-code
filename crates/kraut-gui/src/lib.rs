@@ -379,6 +379,7 @@ extern "C" fn on_click_session(mut data: RefAny, _: CallbackInfo) -> Update {
 }
 
 extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
+    let data_handle = data_handle.clone();
     let Some(state) = data.downcast_ref::<AppState>() else {
         return Dom::create_body();
     };
@@ -434,7 +435,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         let active = state.filter == src;
         let bg = if active { "#2d4c32" } else { "#1a241c" };
         let fg = if active { "#c7f5bf" } else { "#9cb29f" };
-        filters.add_child(action_btn(lbl, bg, fg, data.clone(), cb));
+        filters.add_child(action_btn(lbl, bg, fg, data_handle.clone(), cb));
     }
     sidebar.add_child(filters);
 
@@ -448,14 +449,14 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         "Archive Selected (.zip)",
         "#2f5c35",
         "#e8f7e6",
-        data.clone(),
+        data_handle.clone(),
         on_archive_selected,
     ));
     actions.add_child(action_btn(
         "Backup Visible",
         "#223828",
         "#cde8cb",
-        data.clone(),
+        data_handle.clone(),
         on_archive_all,
     ));
     if let Some(h) = state.git_hosts.first() {
@@ -463,7 +464,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             format!("Backup -> Private {} & Clean", h.host.cli_name()).as_str(),
             "#3c4a6b",
             "#e8f0ff",
-            data.clone(),
+            data_handle.clone(),
             on_backup_git_cleanup,
         ));
     }
@@ -471,28 +472,28 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         "Crypto Top-Up (PPQ)",
         "#4a3b1f",
         "#ffe7b8",
-        data.clone(),
+        data_handle.clone(),
         on_open_ppq_popup,
     ));
     actions.add_child(action_btn(
         "Venice Web3 Keys",
         "#382f52",
         "#e2d8ff",
-        data.clone(),
+        data_handle.clone(),
         on_open_venice_popup,
     ));
     actions.add_child(action_btn(
         "Web Search",
         "#1f3e4a",
         "#c8f0ff",
-        data.clone(),
+        data_handle.clone(),
         on_open_search_popup,
     ));
     actions.add_child(action_btn(
         "Refresh",
         "#1b261e",
         "#9cb29f",
-        data.clone(),
+        data_handle.clone(),
         on_refresh,
     ));
     sidebar.add_child(actions);
@@ -537,7 +538,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         row.add_callback(
             EventFilter::Hover(HoverEventFilter::MouseUp),
             RefAny::new(RowSelection {
-                app: data.clone(),
+                app: data_handle.clone(),
                 idx,
             }),
             on_click_session,
@@ -618,7 +619,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             "Close Popup",
             "#4f2424",
             "#ffd6d6",
-            data.clone(),
+            data_handle.clone(),
             on_close_popup,
         ));
         main_pane.add_child(popup_bar);
@@ -627,7 +628,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         webview.set_css("flex-grow: 1; width: 100%; min-height: 360px;");
         webview.add_callback(
             EventFilter::Component(ComponentEventFilter::WebViewNavigationRequested),
-            data.clone(),
+            data_handle.clone(),
             on_popup_nav,
         );
         main_pane.add_child(webview);
