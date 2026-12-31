@@ -715,11 +715,69 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             rows,
             selected,
             scroll,
+            date_from,
+            date_to,
+            editing_date,
+            progress,
             status,
         } => {
-            let count = rows.len();
+            if let Some(field) = *editing_date {
+                let target = if field == 0 {
+                    &mut *date_from
+                } else {
+                    &mut *date_to
+                };
+                match key.code {
+                    KeyCode::Esc | KeyCode::Enter => {
+                        *editing_date = None;
+                        *selected = 0;
+                        *scroll = 0;
+                    }
+                    KeyCode::Tab | KeyCode::BackTab => {
+                        *editing_date = Some(1 - field);
+                    }
+                    KeyCode::Backspace => {
+                        target.pop();
+                        *selected = 0;
+                        *scroll = 0;
+                    }
+                    KeyCode::Char(c) if (c.is_ascii_digit() || c == '-') && target.len() < 10 => {
+                        target.push(c);
+                        *selected = 0;
+                        *scroll = 0;
+                    }
+                    _ => {}
+                }
+                return cmds;
+            }
+
+            let visible_idxs: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| {
+                    (date_from.is_empty() || r.modified_date.as_str() >= date_from.as_str())
+                        && (date_to.is_empty() || r.modified_date.as_str() <= date_to.as_str())
+                })
+                .map(|(i, _)| i)
+                .collect();
+            let count = visible_idxs.len();
             match key.code {
                 KeyCode::Esc => close = true,
+                KeyCode::Char('f') => {
+                    *editing_date = Some(0);
+                    *status = Some("Editing From date (YYYY-MM-DD) · Tab To · Enter done".into());
+                }
+                KeyCode::Char('t') => {
+                    *editing_date = Some(1);
+                    *status = Some("Editing To date (YYYY-MM-DD) · Tab From · Enter done".into());
+                }
+                KeyCode::Char('c') => {
+                    date_from.clear();
+                    date_to.clear();
+                    *selected = 0;
+                    *scroll = 0;
+                    *status = Some("Cleared date range filter (showing oldest first).".into());
+                }
                 KeyCode::Up | KeyCode::Char('k') if count > 0 => {
                     *selected = selected.saturating_sub(1);
                     if *selected < *scroll {
@@ -734,31 +792,41 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                     }
                 }
                 KeyCode::Char(' ') => {
-                    if let Some(row) = rows.get_mut(*selected) {
+                    if let Some(&real_idx) = visible_idxs.get(*selected)
+                        && let Some(row) = rows.get_mut(real_idx)
+                    {
                         row.selected_for_archive = !row.selected_for_archive;
                         *status = None;
                     }
                 }
                 KeyCode::Char('a') => {
-                    let all_selected =
-                        !rows.is_empty() && rows.iter().all(|r| r.selected_for_archive);
-                    for row in rows.iter_mut() {
-                        row.selected_for_archive = !all_selected;
+                    let all_selected = !visible_idxs.is_empty()
+                        && visible_idxs
+                            .iter()
+                            .all(|&i| rows.get(i).is_some_and(|r| r.selected_for_archive));
+                    for &i in &visible_idxs {
+                        if let Some(row) = rows.get_mut(i) {
+                            row.selected_for_archive = !all_selected;
+                        }
                     }
                     *status = None;
                 }
                 KeyCode::Enter => {
-                    let ids: Vec<String> = rows
+                    let ids: Vec<String> = visible_idxs
                         .iter()
+                        .filter_map(|&i| rows.get(i))
                         .filter(|r| r.selected_for_archive)
                         .map(|r| r.id.clone())
                         .collect();
                     if ids.is_empty() {
                         *status = Some(
-                            "No sessions selected — press Space to toggle or 'a' for all.".into(),
+                            "No sessions selected in range — press Space to toggle or 'a' for all."
+                                .into(),
                         );
                     } else {
-                        *status = Some(format!("Archiving {} session(s)…", ids.len()));
+                        let msg = format!("Archiving {} session(s) (oldest first)…", ids.len());
+                        *progress = Some((0, ids.len(), msg.clone()));
+                        *status = Some(msg);
                         cmds.push(TuiCommand::ArchiveSessions(ids));
                     }
                 }

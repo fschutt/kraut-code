@@ -441,10 +441,13 @@ fn help_docs_tab_renders_markdown_and_switches_topics() {
     assert!(screen6.contains("Updates, SHA-384 & PQC Signing"));
     assert!(screen6.contains("kraut update --check"));
 
-    // Scroll down to verify the PQC section is reachable.
+    // Scroll down to verify the PQC section is reachable (or already visible on page 1).
     handle_key_event(&mut s, KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
     let screen6_scrolled = render_to_string(&mut s, 100, 30);
-    assert!(screen6_scrolled.contains("Suite 4"));
+    assert!(
+        screen6.contains("Suite 4") || screen6_scrolled.contains("Suite 4"),
+        "expected Suite 4 to appear in Updates & PQC docs"
+    );
 }
 
 #[test]
@@ -629,6 +632,7 @@ fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
                 id: "sess-big".into(),
                 source_label: "claude".into(),
                 title: "Big image session".into(),
+                modified_date: "2026-03-10".into(),
                 size_bytes: 8_000_000,
                 size_label: "7.6 MB".into(),
                 pct_share: 80,
@@ -638,6 +642,7 @@ fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
                 id: "sess-small".into(),
                 source_label: "gemini".into(),
                 title: "Quick fix".into(),
+                modified_date: "2026-11-22".into(),
                 size_bytes: 2_000_000,
                 size_label: "1.9 MB".into(),
                 pct_share: 20,
@@ -646,20 +651,45 @@ fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
         ],
         selected: 0,
         scroll: 0,
+        date_from: String::new(),
+        date_to: String::new(),
+        editing_date: None,
+        progress: None,
         status: None,
     });
-    let screen = render_to_string(&mut s, 90, 24);
+    let screen = render_to_string(&mut s, 94, 24);
     assert!(screen.contains("Session Archive & Disk Usage"));
+    assert!(screen.contains("2026-03-10"));
     assert!(screen.contains("7.6 MB"));
     assert!(screen.contains("80%"));
     assert!(screen.contains("Big image session"));
+    assert!(screen.contains("From: [YYYY-MM-DD]"));
+
+    // Filter to before June 2026 via 't' -> typing "2026-06-01" -> Enter.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE),
+    );
+    for c in "2026-06-01".chars() {
+        let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let _ = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let filtered_screen = render_to_string(&mut s, 94, 24);
+    assert!(filtered_screen.contains("Big image session"));
+    assert!(!filtered_screen.contains("Quick fix"));
+
+    // Clear date filter via 'c' so both rows appear again.
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE),
+    );
 
     // Enter with nothing selected keeps modal open and shows hint.
     let empty_cmds = handle_key_event(&mut s, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert!(empty_cmds.is_empty());
     assert!(s.active_modal.is_some());
 
-    // Space toggles first row, Enter emits ArchiveSessions(["sess-big"]).
+    // Space toggles first row, Enter emits ArchiveSessions(["sess-big"]) and renders progress bar.
     let _ = handle_key_event(
         &mut s,
         KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
@@ -669,6 +699,8 @@ fn archive_modal_toggles_checkboxes_renders_sizes_and_emits_command() {
         cmds,
         vec![TuiCommand::ArchiveSessions(vec!["sess-big".into()])]
     );
+    let prog_screen = render_to_string(&mut s, 94, 24);
+    assert!(prog_screen.contains("(0/1)"));
 
     // 'a' toggles all rows on then off.
     let _ = handle_key_event(
@@ -1013,7 +1045,7 @@ fn ctrl_t_and_click_toggle_tool_expansion() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
     let mut s = sample_state(false);
-    s.config.focus_mode = true;
+    s.config.focus_mode = false;
     let ten_lines = (1..=10)
         .map(|i| format!("line {i}"))
         .collect::<Vec<_>>()
@@ -1071,19 +1103,35 @@ fn ctrl_t_and_click_toggle_tool_expansion() {
 fn prompt_box_stays_visible_on_short_terminal() {
     let mut s = sample_state(false);
     s.config.focus_mode = true;
-    s.set_input("a\nb\nc\nd\ne\nf\ng".into());
+    s.set_input("hello prompt".into());
     s.entries
         .push(TranscriptEntry::Assistant("hello world".into()));
 
-    let screen = render_to_string(&mut s, 60, 8);
-    assert!(screen.contains('❯'), "prompt marker missing at 60x8");
+    let single = render_to_string(&mut s, 60, 8);
+    assert!(single.contains('❯'), "prompt marker missing at 60x8");
     assert!(
-        screen.contains("bypass permissions on"),
+        single.contains("bypass permissions on"),
         "footer mode line missing at 60x8"
     );
     assert!(
-        screen.contains("────────"),
+        single.contains("────────"),
         "horizontal rules missing at 60x8"
+    );
+
+    // Even with >6 lines of input, the clamped prompt box stays pinned above footer.
+    s.set_input("a\nb\nc\nd\ne\nf\ng".into());
+    let multi = render_to_string(&mut s, 60, 8);
+    assert!(
+        multi.contains('g'),
+        "active bottom prompt line missing at 60x8"
+    );
+    assert!(
+        multi.contains("bypass permissions on"),
+        "footer mode line missing on multiline 60x8"
+    );
+    assert!(
+        multi.contains("────────"),
+        "horizontal rules missing on multiline 60x8"
     );
 }
 

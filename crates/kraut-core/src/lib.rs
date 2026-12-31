@@ -76,8 +76,8 @@ pub use decision::{
 pub use dedup::ReadDedupCache;
 pub use docs::{BUILTIN_DOCS, BuiltinDoc, find_builtin_doc};
 pub use git_backup::{
-    DetectedGitHost, GitBackupReport, GitHost, backup_sessions_to_git, detect_git_hosts,
-    ensure_private_backup_repo,
+    DetectedGitHost, GitBackupProgress, GitBackupReport, GitHost, backup_sessions_to_git,
+    backup_sessions_to_git_with_progress, detect_git_hosts, ensure_private_backup_repo,
 };
 pub use local_engine::{
     DiscoveredLocalModel, EngineProgress, HardwareInfo, LocalServerState, detect_hardware,
@@ -137,8 +137,9 @@ pub use sandbox::{
 pub use session::{SessionEntry, SessionMeta, SessionStore, SessionSummary};
 pub use sessions_hub::{
     ArchiveReport, DiskOverview, SessionSource, UnifiedSession, archive_sessions_to_zip,
-    archive_sessions_with_report, compute_disk_overview, default_archive_dir, format_bytes,
-    path_disk_usage, read_session_preview, scan_all_sessions,
+    archive_sessions_with_report, compute_disk_overview, default_archive_dir,
+    filter_and_sort_oldest_first, format_bytes, parse_iso_date_utc, path_disk_usage,
+    read_session_preview, scan_all_sessions,
 };
 pub use slash::{
     ModalKind, SlashAction, SlashCategory, SlashCommandDef, all_commands, complete_commands,

@@ -1101,7 +1101,6 @@ fn wrap_styled_spans(
                         out.push(Line::from(cur_line));
                         cur_line = cont_prefix.clone();
                         cur_w = cont_w;
-                        line_has_content = false;
                     }
                     seg.push(ch);
                     cur_w += cw;

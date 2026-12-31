@@ -1268,22 +1268,33 @@ async fn run_interactive_tui(
                 TuiCommand::ArchiveSessions(ids) => {
                     let id_set: std::collections::HashSet<&str> =
                         ids.iter().map(String::as_str).collect();
-                    let chosen: Vec<_> = kraut_core::scan_all_sessions()
+                    let mut chosen: Vec<_> = kraut_core::scan_all_sessions()
                         .into_iter()
                         .filter(|s| id_set.contains(s.id.as_str()))
                         .collect();
+                    // Always archive oldest first.
+                    chosen.sort_by_key(|s| (s.modified, s.id.clone()));
                     if chosen.is_empty() {
                         let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
                             message: "Selected sessions were not found on disk.".into(),
                         });
                     } else {
+                        let total = chosen.len();
                         let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
                         let dest_zip = kraut_core::default_archive_dir()
                             .join(format!("kraut-archive-{stamp}.zip"));
+                        let _ = ev_tx.send(TuiEvent::SetArchiveProgress {
+                            done: 0,
+                            total,
+                            message: format!(
+                                "Archiving {total} session(s) oldest-first -> {} (local copies kept)",
+                                dest_zip.display()
+                            ),
+                        });
                         match kraut_core::archive_sessions_with_report(&chosen, &dest_zip, true) {
                             Ok(rep) => {
                                 let msg = format!(
-                                    "Archived {} session(s): {} -> {} ({} img extracted, {} deduped) at {}",
+                                    "Archived {} session(s) (oldest first): {} -> {} ({} img extracted, {} deduped) at {} (local kept)",
                                     rep.sessions_archived,
                                     kraut_core::format_bytes(rep.raw_bytes),
                                     kraut_core::format_bytes(rep.zip_bytes),
@@ -1291,14 +1302,16 @@ async fn run_interactive_tui(
                                     rep.duplicate_images_deduped,
                                     rep.zip_path.display(),
                                 );
-                                let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
+                                let _ = ev_tx.send(TuiEvent::SetArchiveProgress {
+                                    done: total,
+                                    total,
                                     message: msg.clone(),
                                 });
                                 let _ =
                                     ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(msg)));
                             }
                             Err(e) => {
-                                let msg = format!("Archive failed: {e}");
+                                let msg = format!("Archive failed (local kept): {e}");
                                 let _ = ev_tx.send(TuiEvent::SetArchiveStatus {
                                     message: msg.clone(),
                                 });
@@ -1953,7 +1966,8 @@ async fn handle_tui_slash(
         }
         "archive" | "backup" => {
             let mut sessions = kraut_core::scan_all_sessions();
-            sessions.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
+            // Always show oldest first so archiving drains the oldest chats first.
+            sessions.sort_by_key(|s| (s.modified, s.id.clone()));
             let total: u64 = sessions.iter().map(|s| s.size_bytes).sum();
             let rows: Vec<ArchiveRow> = sessions
                 .into_iter()
@@ -1968,6 +1982,7 @@ async fn handle_tui_slash(
                         id: s.id,
                         source_label: s.source.slug().to_string(),
                         title: s.title,
+                        modified_date: s.modified.format("%Y-%m-%d").to_string(),
                         size_bytes: s.size_bytes,
                         size_label: kraut_core::format_bytes(s.size_bytes),
                         pct_share: pct,
@@ -1979,6 +1994,10 @@ async fn handle_tui_slash(
                 rows,
                 selected: 0,
                 scroll: 0,
+                date_from: String::new(),
+                date_to: String::new(),
+                editing_date: None,
+                progress: None,
                 status: None,
             }));
         }

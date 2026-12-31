@@ -651,6 +651,7 @@ pub struct ArchiveRow {
     pub id: String,
     pub source_label: String,
     pub title: String,
+    pub modified_date: String,
     pub size_bytes: u64,
     pub size_label: String,
     pub pct_share: u8,
@@ -680,6 +681,12 @@ pub enum ActiveModal {
         rows: Vec<ArchiveRow>,
         selected: usize,
         scroll: usize,
+        date_from: String,
+        date_to: String,
+        /// `Some(0)` = editing `date_from`, `Some(1)` = editing `date_to`.
+        editing_date: Option<u8>,
+        /// `(done, total, detail)` progress indicator shown while archiving.
+        progress: Option<(usize, usize, String)>,
         status: Option<String>,
     },
     KevOptInModal {
@@ -842,6 +849,11 @@ pub enum TuiEvent {
     },
     AppendBtwDelta(String),
     SetArchiveStatus {
+        message: String,
+    },
+    SetArchiveProgress {
+        done: usize,
+        total: usize,
         message: String,
     },
     SetSessionId(String),
@@ -1282,6 +1294,19 @@ impl TuiState {
             }
             TuiEvent::SetArchiveStatus { message } => {
                 if let Some(ActiveModal::ArchiveModal { status, .. }) = &mut self.active_modal {
+                    *status = Some(message);
+                }
+            }
+            TuiEvent::SetArchiveProgress {
+                done,
+                total,
+                message,
+            } => {
+                if let Some(ActiveModal::ArchiveModal {
+                    progress, status, ..
+                }) = &mut self.active_modal
+                {
+                    *progress = Some((done, total, message.clone()));
                     *status = Some(message);
                 }
             }

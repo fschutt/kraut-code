@@ -67,6 +67,10 @@ pub fn render_modal(
             rows,
             selected,
             scroll,
+            date_from,
+            date_to,
+            editing_date,
+            progress,
             status,
         } => {
             render_archive_modal(
@@ -75,6 +79,10 @@ pub fn render_modal(
                 rows,
                 *selected,
                 *scroll,
+                date_from,
+                date_to,
+                *editing_date,
+                progress.as_ref().map(|(d, t, m)| (*d, *t, m.as_str())),
                 status.as_deref(),
                 theme,
             );
@@ -2391,65 +2399,109 @@ fn render_search_payments_modal(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn render_archive_modal(
     frame: &mut Frame,
     area: Rect,
     rows: &[ArchiveRow],
     selected: usize,
     scroll: usize,
+    date_from: &str,
+    date_to: &str,
+    editing_date: Option<u8>,
+    progress: Option<(usize, usize, &str)>,
     status: Option<&str>,
     theme: &Theme,
 ) {
-    let rect = centered_modal_rect(area, 90, 82, 80, 24);
+    let rect = centered_modal_rect(area, 92, 84, 88, 26);
     frame.render_widget(Clear, rect);
     let block = modal_block(
-        "Session Archive & Disk Usage (/archive)",
-        "↑/↓ navigate · space toggle · a all/none · enter archive · esc close",
+        "Session Archive & Disk Usage (/archive · oldest first)",
+        "↑/↓ nav · space toggle · a all · f/t dates · c clear · enter archive · esc close",
         theme,
     );
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
-    if inner.height < 3 || inner.width < 12 {
+    if inner.height < 4 || inner.width < 12 {
         return;
     }
     let max_w = inner.width.saturating_sub(2) as usize;
-    let total_bytes: u64 = rows.iter().map(|r| r.size_bytes).sum();
-    let sel_count = rows.iter().filter(|r| r.selected_for_archive).count();
-    let sel_bytes: u64 = rows
+    let visible: Vec<&ArchiveRow> = rows
+        .iter()
+        .filter(|r| {
+            (date_from.is_empty() || r.modified_date.as_str() >= date_from)
+                && (date_to.is_empty() || r.modified_date.as_str() <= date_to)
+        })
+        .collect();
+    let total_bytes: u64 = visible.iter().map(|r| r.size_bytes).sum();
+    let sel_count = visible.iter().filter(|r| r.selected_for_archive).count();
+    let sel_bytes: u64 = visible
         .iter()
         .filter(|r| r.selected_for_archive)
         .map(|r| r.size_bytes)
         .sum();
     let summary = format!(
-        "{} session(s) · total {} · selected {sel_count} ({})",
+        "{}/{} session(s) · total {} · selected {sel_count} ({}) · oldest first",
+        visible.len(),
         rows.len(),
         kraut_core::format_bytes(total_bytes),
         kraut_core::format_bytes(sel_bytes),
     );
+    let from_disp = if date_from.is_empty() {
+        "YYYY-MM-DD"
+    } else {
+        date_from
+    };
+    let to_disp = if date_to.is_empty() {
+        "YYYY-MM-DD"
+    } else {
+        date_to
+    };
+    let from_style = if editing_date == Some(0) {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    } else {
+        Style::default().fg(theme.fg)
+    };
+    let to_style = if editing_date == Some(1) {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    } else {
+        Style::default().fg(theme.fg)
+    };
 
     let mut lines: Vec<Line<'static>> = vec![
         Line::from(Span::styled(
             truncate_chars(&summary, max_w),
             Style::default().fg(theme.fg_muted),
         )),
+        Line::from(vec![
+            Span::styled("From: ", Style::default().fg(theme.fg_dim)),
+            Span::styled(format!("[{from_disp}]"), from_style),
+            Span::styled("   To: ", Style::default().fg(theme.fg_dim)),
+            Span::styled(format!("[{to_disp}]"), to_style),
+            Span::styled("   (f/t edit · c clear)", Style::default().fg(theme.fg_dim)),
+        ]),
         Line::from(Span::styled(
             "─".repeat(inner.width as usize),
             Style::default().fg(theme.rule),
         )),
     ];
 
-    let footer_rows = usize::from(status.is_some());
+    let footer_rows = usize::from(progress.is_some()) + usize::from(status.is_some());
     let visible_rows = (inner.height as usize)
-        .saturating_sub(2 + footer_rows)
+        .saturating_sub(3 + footer_rows)
         .max(1);
-    if rows.is_empty() {
+    if visible.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  No local sessions found.",
+            "  No sessions match the current date range.",
             Style::default().fg(theme.fg_dim),
         )));
     } else {
-        for (i, row) in rows.iter().enumerate().skip(scroll).take(visible_rows) {
+        for (i, row) in visible.iter().enumerate().skip(scroll).take(visible_rows) {
             let is_cur = i == selected;
             let cursor = if is_cur { "❯" } else { " " };
             let check = if row.selected_for_archive {
@@ -2458,10 +2510,14 @@ fn render_archive_modal(
                 "[ ]"
             };
             let src_color = theme.provider_color(&row.source_label);
+            let date_part = format!("{}  ", row.modified_date);
             let size_part = format!("{:>8} {:>3}%  ", row.size_label, row.pct_share);
-            let src_part = format!("● {:<12} ", row.source_label);
-            let title_budget =
-                max_w.saturating_sub(7 + size_part.chars().count() + src_part.chars().count());
+            let src_part = format!("● {:<11} ", row.source_label);
+            let title_budget = max_w.saturating_sub(
+                7 + date_part.chars().count()
+                    + size_part.chars().count()
+                    + src_part.chars().count(),
+            );
             let fg = if is_cur {
                 theme.accent
             } else if row.selected_for_archive {
@@ -2476,6 +2532,7 @@ fn render_archive_modal(
             };
             lines.push(Line::from(vec![
                 Span::styled(format!("{cursor} {check} "), style),
+                Span::styled(date_part, Style::default().fg(theme.fg_dim)),
                 Span::styled(size_part, Style::default().fg(theme.accent_secondary)),
                 Span::styled(
                     src_part,
@@ -2484,6 +2541,24 @@ fn render_archive_modal(
                 Span::styled(truncate_chars(&row.title, title_budget), style),
             ]));
         }
+    }
+
+    if let Some((done, total, _)) = progress {
+        let bar_w = 24.min(max_w.saturating_sub(18)).max(8);
+        let pct = if total == 0 {
+            100
+        } else {
+            ((done.saturating_mul(100)) / total).min(100)
+        };
+        let filled = (bar_w.saturating_mul(pct)) / 100;
+        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(bar_w - filled));
+        lines.push(Line::from(vec![
+            Span::styled(bar, Style::default().fg(theme.accent_secondary)),
+            Span::styled(
+                format!(" {pct:>3}% ({done}/{total})"),
+                Style::default().fg(theme.fg),
+            ),
+        ]));
     }
 
     if let Some(msg) = status {

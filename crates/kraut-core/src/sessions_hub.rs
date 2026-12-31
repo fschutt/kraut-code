@@ -151,6 +151,41 @@ pub fn scan_all_sessions() -> Vec<UnifiedSession> {
     out
 }
 
+/// Parses an ISO calendar date (`YYYY-MM-DD`) into UTC start- or end-of-day.
+pub fn parse_iso_date_utc(s: &str, end_of_day: bool) -> Option<DateTime<Utc>> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let date = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").ok()?;
+    let time = if end_of_day {
+        chrono::NaiveTime::from_hms_opt(23, 59, 59)?
+    } else {
+        chrono::NaiveTime::from_hms_opt(0, 0, 0)?
+    };
+    Some(DateTime::<Utc>::from_naive_utc_and_offset(
+        date.and_time(time),
+        Utc,
+    ))
+}
+
+/// Filters sessions by optional inclusive UTC date bounds and sorts **oldest first**
+/// so archiving always drains the oldest conversations before newer ones.
+pub fn filter_and_sort_oldest_first(
+    sessions: &[UnifiedSession],
+    from_date: Option<DateTime<Utc>>,
+    to_date: Option<DateTime<Utc>>,
+) -> Vec<UnifiedSession> {
+    let mut out: Vec<UnifiedSession> = sessions
+        .iter()
+        .filter(|s| from_date.is_none_or(|f| s.modified >= f))
+        .filter(|s| to_date.is_none_or(|t| s.modified <= t))
+        .cloned()
+        .collect();
+    out.sort_by_key(|s| (s.modified, s.id.clone()));
+    out
+}
+
 pub fn compute_disk_overview(sessions: &[UnifiedSession]) -> DiskOverview {
     let mut ov = DiskOverview::default();
     for s in sessions {
@@ -222,7 +257,7 @@ fn scan_antigravity(root: &Path, out: &mut Vec<UnifiedSession>) {
             continue;
         }
         let id = entry.file_name().to_string_lossy().to_string();
-        if id.starts_with('.') {
+        if id.starts_with('.') || id == "tempmediaStorage" {
             continue;
         }
         let (size, files) = path_disk_usage(&p);

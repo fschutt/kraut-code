@@ -23,17 +23,23 @@ use azul::{
         Duration, SystemTimeDiff, Thread, ThreadId, ThreadReceiveMsg, ThreadReceiver, ThreadSender,
         ThreadWriteBackMsg, Timer, TimerId,
     },
+    widgets::{
+        DatePickerState, DateRangePicker, DateRangePickerEvent, DateRangePickerView,
+        OptionDateRange, ProgressBar,
+    },
     window::HwAcceleration,
 };
 use azul_review_link::iroh_link::{IrohLink, IrohOptions};
 use azul_review_link::link::Link;
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use kraut_core::{
-    CompanionHostEvent, CompanionHostState, DetectedGitHost, DiskOverview, KRAUT_ALPN, QrCode,
-    RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession, archive_sessions_to_zip,
-    azlin_backup_status, backup_sessions_to_git, companion_state_path, compute_disk_overview,
-    default_archive_dir, detect_git_hosts, format_bytes, generate_pairing_offer,
-    read_office_as_markdown, read_session_preview, save_pairing_offer, scan_all_sessions,
+    CompanionHostEvent, CompanionHostState, DetectedGitHost, DiskOverview, GitBackupProgress,
+    GitHost, KRAUT_ALPN, QrCode, RelaySpec, RemoteSessionSummary, SessionSource, UnifiedSession,
+    archive_sessions_to_zip, archive_sessions_with_report, azlin_backup_status,
+    backup_sessions_to_git, backup_sessions_to_git_with_progress, companion_state_path,
+    compute_disk_overview, default_archive_dir, detect_git_hosts, filter_and_sort_oldest_first,
+    format_bytes, generate_pairing_offer, parse_iso_date_utc, read_office_as_markdown,
+    read_session_preview, save_pairing_offer, scan_all_sessions,
 };
 
 const ALLOWED_POPUP_HOSTS: &[&str] = &[
@@ -124,6 +130,16 @@ struct AppState {
     pairing_qr: Option<QrCode>,
     show_qr_dialog: bool,
     pending_action: Option<PendingAction>,
+    show_date_picker: bool,
+    date_picker_view: DateRangePickerView,
+    date_from: Option<chrono::DateTime<Utc>>,
+    date_to: Option<chrono::DateTime<Utc>>,
+    date_range_label: Option<String>,
+    job_running: bool,
+    job_progress_pct: f32,
+    job_stage: String,
+    job_destination: String,
+    job_log: Vec<String>,
 }
 
 impl AppState {
@@ -137,6 +153,8 @@ impl AppState {
             .map(|s| read_session_preview(s, 16_000))
             .unwrap_or_else(|| "No sessions found on this computer yet.".to_string());
         let archive_dir = default_archive_dir();
+        let today = Utc::now().date_naive();
+        let date_picker_view = DateRangePickerView::create(today.year() as u32, today.month());
         let status_message = if let Some(h) = git_hosts.first() {
             format!(
                 "Detected {} ({}) · Archive target: {}",
@@ -179,16 +197,40 @@ impl AppState {
             pairing_qr: None,
             show_qr_dialog: false,
             pending_action: None,
+            show_date_picker: false,
+            date_picker_view,
+            date_from: None,
+            date_to: None,
+            date_range_label: None,
+            job_running: false,
+            job_progress_pct: 0.0,
+            job_stage: String::new(),
+            job_destination: String::new(),
+            job_log: Vec::new(),
         }
     }
 
     fn filtered_indices(&self) -> Vec<usize> {
-        self.sessions
+        let mut idxs: Vec<usize> = self
+            .sessions
             .iter()
             .enumerate()
             .filter(|(_, s)| self.filter.is_none_or(|f| s.source == f))
+            .filter(|(_, s)| self.date_from.is_none_or(|f| s.modified >= f))
+            .filter(|(_, s)| self.date_to.is_none_or(|t| s.modified <= t))
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        // Always order oldest first so archiving drains oldest sessions before newer ones.
+        idxs.sort_by_key(|&i| (self.sessions[i].modified, self.sessions[i].id.as_str()));
+        idxs
+    }
+
+    fn push_job_log(&mut self, line: String) {
+        self.job_log.push(line);
+        if self.job_log.len() > 14 {
+            let drain = self.job_log.len() - 14;
+            self.job_log.drain(..drain);
+        }
     }
 
     fn refresh(&mut self) {
@@ -694,86 +736,341 @@ extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
     Update::DoNothing
 }
 
-fn execute_pending_git(d: &mut AppState, delete_local: bool) {
-    let Some(PendingAction::GitBackupAndClean {
-        host_idx,
-        repo_name,
-        sessions,
-        ..
-    }) = d.pending_action.take()
+fn picker_state_to_iso(d: DatePickerState) -> String {
+    format!("{:04}-{:02}-{:02}", d.year, d.month, d.day)
+}
+
+extern "C" fn on_toggle_date_picker(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.show_date_picker = !d.show_date_picker;
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_clear_dates(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        let today = Utc::now().date_naive();
+        d.date_from = None;
+        d.date_to = None;
+        d.date_range_label = None;
+        d.date_picker_view = DateRangePickerView::create(today.year() as u32, today.month());
+        d.status_message = "Cleared date range filter (showing oldest first).".to_string();
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_date_range_event(
+    mut data: RefAny,
+    _: CallbackInfo,
+    ev: DateRangePickerEvent,
+) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.date_picker_view = ev.view;
+        if let OptionDateRange::Some(r) = ev.view.range {
+            let from_s = picker_state_to_iso(r.start);
+            let to_s = picker_state_to_iso(r.end);
+            d.date_from = parse_iso_date_utc(&from_s, false);
+            d.date_to = parse_iso_date_utc(&to_s, true);
+            d.date_range_label = Some(format!("{from_s} → {to_s}"));
+            let count = d.filtered_indices().len();
+            d.status_message =
+                format!("Date filter: {from_s} → {to_s} ({count} session(s), oldest first)");
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+struct GitBackupJob {
+    host: GitHost,
+    repo_name: String,
+    sessions: Vec<UnifiedSession>,
+    delete_local: bool,
+    on_progress: WriteBackCallbackType,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct GitJobFinished {
+    delete_local: bool,
+    result: Result<kraut_core::GitBackupReport, String>,
+}
+
+extern "C" fn git_backup_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    _receiver: ThreadReceiver,
+) {
+    let Some((host, repo_name, sessions, delete_local, on_progress, on_done)) =
+        init.downcast_ref::<GitBackupJob>().map(|j| {
+            (
+                j.host,
+                j.repo_name.clone(),
+                j.sessions.clone(),
+                j.delete_local,
+                j.on_progress,
+                j.on_done,
+            )
+        })
     else {
         return;
     };
-    let Some(host) = d.git_hosts.get(host_idx).map(|h| h.host) else {
-        d.status_message = "Git host no longer available (nothing deleted).".to_string();
-        return;
-    };
-    match backup_sessions_to_git(host, &repo_name, &sessions, delete_local, false) {
-        Ok(rep) => {
-            if delete_local {
-                d.refresh();
-            }
-            let suffix = if delete_local {
-                format!("{} freed", format_bytes(rep.bytes_freed))
-            } else {
-                "local copies kept".to_string()
-            };
-            d.status_message = format!(
-                "Backed up {} session(s) to private repo '{}' · {} · {} unique / {} dedup images",
-                rep.sessions_pushed,
-                rep.repo,
-                suffix,
-                rep.unique_images_extracted,
-                rep.duplicate_images_deduped
-            );
-        }
-        Err(e) => {
-            d.status_message = format!("Git backup error (nothing deleted): {e}");
-        }
-    }
+    let res = backup_sessions_to_git_with_progress(
+        host,
+        &repo_name,
+        &sessions,
+        delete_local,
+        false,
+        |ev: GitBackupProgress| {
+            let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+                on_progress,
+                RefAny::new(ev),
+            )));
+        },
+    )
+    .map_err(|e| e.to_string());
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(GitJobFinished {
+            delete_local,
+            result: res,
+        }),
+    )));
 }
 
-extern "C" fn on_confirm_pending(mut data: RefAny, _: CallbackInfo) -> Update {
+extern "C" fn on_backup_progress(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+    let Some(ev) = msg.downcast_ref::<GitBackupProgress>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
     if let Some(mut d) = data.downcast_mut::<AppState>() {
-        match d.pending_action.clone() {
-            Some(PendingAction::GitBackupAndClean { .. }) => {
-                execute_pending_git(&mut d, true);
+        d.job_running = ev.stage != "done" || ev.current < ev.total;
+        d.job_progress_pct = ev.percent;
+        d.job_stage = ev.stage.to_ascii_uppercase();
+        d.job_destination = ev.destination.clone();
+        d.status_message = ev.message.clone();
+        d.push_job_log(ev.message);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_git_job_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+    let Some(fin) = msg.downcast_ref::<GitJobFinished>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.job_running = false;
+        d.job_progress_pct = 100.0;
+        match fin.result {
+            Ok(rep) => {
+                if fin.delete_local {
+                    d.refresh();
+                }
+                d.job_stage = "DONE".to_string();
+                let suffix = if fin.delete_local {
+                    format!("{} deleted/freed", format_bytes(rep.bytes_freed))
+                } else {
+                    "local copies kept".to_string()
+                };
+                let summary = format!(
+                    "Done: {} pushed to '{}' · {suffix} · {} unique / {} dedup images · {} failed",
+                    rep.sessions_pushed,
+                    rep.repo,
+                    rep.unique_images_extracted,
+                    rep.duplicate_images_deduped,
+                    rep.failed_sessions.len()
+                );
+                d.status_message = summary.clone();
+                d.push_job_log(summary);
             }
-            Some(PendingAction::ArchiveZipAll {
+            Err(e) => {
+                d.job_stage = "ERROR".to_string();
+                let msg = format!("Git backup error (nothing deleted): {e}");
+                d.status_message = msg.clone();
+                d.push_job_log(msg);
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+struct ZipBackupJob {
+    dest: std::path::PathBuf,
+    sessions: Vec<UnifiedSession>,
+    total_bytes: u64,
+    on_done: WriteBackCallbackType,
+}
+
+#[derive(Debug, Clone)]
+struct ZipJobFinished {
+    total_bytes: u64,
+    result: Result<kraut_core::ArchiveReport, String>,
+}
+
+extern "C" fn zip_backup_worker(
+    mut init: RefAny,
+    mut sender: ThreadSender,
+    _receiver: ThreadReceiver,
+) {
+    let Some((dest, sessions, total_bytes, on_done)) = init
+        .downcast_ref::<ZipBackupJob>()
+        .map(|j| (j.dest.clone(), j.sessions.clone(), j.total_bytes, j.on_done))
+    else {
+        return;
+    };
+    let ordered = filter_and_sort_oldest_first(&sessions, None, None);
+    let res = archive_sessions_with_report(&ordered, &dest, true).map_err(|e| e.to_string());
+    let _ = sender.send(ThreadReceiveMsg::WriteBack(ThreadWriteBackMsg::create(
+        on_done,
+        RefAny::new(ZipJobFinished {
+            total_bytes,
+            result: res,
+        }),
+    )));
+}
+
+extern "C" fn on_zip_job_done(mut data: RefAny, mut msg: RefAny, _info: CallbackInfo) -> Update {
+    let Some(fin) = msg.downcast_ref::<ZipJobFinished>().map(Clone::clone) else {
+        return Update::DoNothing;
+    };
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.job_running = false;
+        d.job_progress_pct = 100.0;
+        match fin.result {
+            Ok(rep) => {
+                d.job_stage = "DONE".to_string();
+                let msg = format!(
+                    "Archived {} session(s) ({} -> {}) to {} (local copies kept)",
+                    rep.sessions_archived,
+                    format_bytes(fin.total_bytes),
+                    format_bytes(rep.zip_bytes),
+                    rep.zip_path.display()
+                );
+                d.status_message = msg.clone();
+                d.push_job_log(msg);
+            }
+            Err(e) => {
+                d.job_stage = "ERROR".to_string();
+                let msg = format!("Zip backup error (local copies kept): {e}");
+                d.status_message = msg.clone();
+                d.push_job_log(msg);
+            }
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+fn spawn_pending_git(mut data: RefAny, mut info: CallbackInfo, delete_local: bool) -> Update {
+    let job_spec = {
+        let Some(mut d) = data.downcast_mut::<AppState>() else {
+            return Update::DoNothing;
+        };
+        if d.job_running {
+            d.status_message = "Another archive job is already running.".to_string();
+            return Update::RefreshDom;
+        }
+        let Some(PendingAction::GitBackupAndClean {
+            host_idx,
+            repo_name,
+            sessions,
+            ..
+        }) = d.pending_action.take()
+        else {
+            return Update::DoNothing;
+        };
+        let Some(host) = d.git_hosts.get(host_idx).map(|h| h.host) else {
+            d.status_message = "Git host no longer available (nothing deleted).".to_string();
+            return Update::RefreshDom;
+        };
+        let ordered = filter_and_sort_oldest_first(&sessions, None, None);
+        d.job_running = true;
+        d.job_progress_pct = 0.0;
+        d.job_stage = "PREPARING".to_string();
+        d.job_destination = format!("private repo '{repo_name}'");
+        d.job_log.clear();
+        let mode = if delete_local {
+            "push + verify + DELETE local"
+        } else {
+            "push + verify (keep local)"
+        };
+        let start_msg = format!(
+            "Starting {} session(s) oldest-first -> '{repo_name}' ({mode})",
+            ordered.len()
+        );
+        d.status_message = start_msg.clone();
+        d.push_job_log(start_msg);
+        (host, repo_name, ordered)
+    };
+    let (host, repo_name, sessions) = job_spec;
+    let job = GitBackupJob {
+        host,
+        repo_name,
+        sessions,
+        delete_local,
+        on_progress: on_backup_progress,
+        on_done: on_git_job_done,
+    };
+    info.add_thread(
+        ThreadId::unique(),
+        Thread::create(RefAny::new(job), data, git_backup_worker),
+    );
+    Update::RefreshDom
+}
+
+extern "C" fn on_confirm_pending(mut data: RefAny, mut info: CallbackInfo) -> Update {
+    let kind = data
+        .downcast_ref::<AppState>()
+        .and_then(|d| d.pending_action.clone());
+    match kind {
+        Some(PendingAction::GitBackupAndClean { .. }) => spawn_pending_git(data, info, true),
+        Some(PendingAction::ArchiveZipAll {
+            dest,
+            sessions,
+            total_bytes,
+            ..
+        }) => {
+            if let Some(mut d) = data.downcast_mut::<AppState>() {
+                if d.job_running {
+                    d.status_message = "Another archive job is already running.".to_string();
+                    return Update::RefreshDom;
+                }
+                d.pending_action = None;
+                d.job_running = true;
+                d.job_progress_pct = 20.0;
+                d.job_stage = "ZIPPING".to_string();
+                d.job_destination = dest.display().to_string();
+                d.job_log.clear();
+                let msg = format!(
+                    "Archiving {} session(s) ({}) oldest-first -> {} (local copies kept)",
+                    sessions.len(),
+                    format_bytes(total_bytes),
+                    dest.display()
+                );
+                d.status_message = msg.clone();
+                d.push_job_log(msg);
+            }
+            let job = ZipBackupJob {
                 dest,
                 sessions,
                 total_bytes,
-                ..
-            }) => {
-                d.pending_action = None;
-                match archive_sessions_to_zip(&sessions, &dest) {
-                    Ok((path, zip_bytes)) => {
-                        d.status_message = format!(
-                            "Backed up {} session(s) ({}) -> {} ({})",
-                            sessions.len(),
-                            format_bytes(total_bytes),
-                            path.display(),
-                            format_bytes(zip_bytes)
-                        );
-                    }
-                    Err(e) => {
-                        d.status_message = format!("Backup error: {e}");
-                    }
-                }
-            }
-            None => {}
+                on_done: on_zip_job_done,
+            };
+            info.add_thread(
+                ThreadId::unique(),
+                Thread::create(RefAny::new(job), data, zip_backup_worker),
+            );
+            Update::RefreshDom
         }
-        return Update::RefreshDom;
+        None => Update::DoNothing,
     }
-    Update::DoNothing
 }
 
-extern "C" fn on_confirm_git_keep_local(mut data: RefAny, _: CallbackInfo) -> Update {
-    if let Some(mut d) = data.downcast_mut::<AppState>() {
-        execute_pending_git(&mut d, false);
-        return Update::RefreshDom;
-    }
-    Update::DoNothing
+extern "C" fn on_confirm_git_keep_local(data: RefAny, info: CallbackInfo) -> Update {
+    spawn_pending_git(data, info, false)
 }
 
 extern "C" fn on_cancel_pending(mut data: RefAny, _: CallbackInfo) -> Update {
@@ -958,6 +1255,32 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         "display: flex; flex-direction: row; flex-wrap: wrap; \
          padding: 8px 10px 2px 10px; border-bottom: 1px solid #263529;",
     );
+    actions.add_child(action_btn(
+        if state.show_date_picker {
+            "Hide Date Range"
+        } else if state.date_range_label.is_some() {
+            "Date Range ●"
+        } else {
+            "Date Range"
+        },
+        if state.date_range_label.is_some() {
+            "#2d4c32"
+        } else {
+            "#1f2e28"
+        },
+        "#d8f4db",
+        data_handle.clone(),
+        on_toggle_date_picker,
+    ));
+    if state.date_range_label.is_some() {
+        actions.add_child(action_btn(
+            "Clear Dates",
+            "#3a2626",
+            "#ffd0d0",
+            data_handle.clone(),
+            on_clear_dates,
+        ));
+    }
     actions.add_child(action_btn(
         "Archive Selected (.zip)",
         "#2f5c35",
@@ -1163,6 +1486,82 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     }
     main_pane.add_child(overview_bar);
 
+    // Azul DateRangePicker widget (filters sessions by date, always ordered oldest first)
+    if state.show_date_picker {
+        let mut dp_card = Dom::create_div();
+        dp_card.set_css(
+            "display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; \
+             margin: 12px 16px 0 16px; background-color: #141f17; \
+             border: 1px solid #35543c; border-radius: 8px;",
+        );
+        let mut dp_title = Dom::create_p_with_text(
+            format!(
+                "Archive Date Range (oldest first)  ·  {}",
+                state.date_range_label.as_deref().unwrap_or("all dates")
+            )
+            .as_str(),
+        );
+        dp_title.set_css("font-size: 12px; font-weight: bold; color: #8de08b; margin: 0;");
+        dp_card.add_child(dp_title);
+        let today_naive = Utc::now().date_naive();
+        let today_state = DatePickerState {
+            year: today_naive.year() as u32,
+            month: today_naive.month(),
+            day: today_naive.day(),
+        };
+        dp_card.add_child(
+            DateRangePicker::create(state.date_picker_view, today_state)
+                .with_on_event(data_handle.clone(), on_date_range_event)
+                .dom(),
+        );
+        main_pane.add_child(dp_card);
+    }
+
+    // Live backup/cleanup progress card (reuses Azul's native ProgressBar widget)
+    if state.job_running || !state.job_log.is_empty() {
+        let mut job_card = Dom::create_div();
+        job_card.set_css(
+            "display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; \
+             margin: 12px 16px 0 16px; background-color: #121c16; \
+             border: 1px solid #396144; border-radius: 8px;",
+        );
+        let mut job_hdr = Dom::create_p_with_text(
+            format!(
+                "{}  ·  {:.0}%  ·  {}",
+                if state.job_stage.is_empty() {
+                    "RUNNING"
+                } else {
+                    state.job_stage.as_str()
+                },
+                state.job_progress_pct,
+                state.job_destination
+            )
+            .as_str(),
+        );
+        job_hdr.set_css("font-size: 12px; font-weight: bold; color: #9de8a0; margin: 0;");
+        job_card.add_child(job_hdr);
+        job_card.add_child(ProgressBar::create(state.job_progress_pct).dom());
+        for line in state.job_log.iter().rev().take(8).rev() {
+            let color = if line.contains("Deleting local") {
+                "#ff9e9e"
+            } else if line.contains("FAILED") || line.contains("error") {
+                "#ffb38a"
+            } else {
+                "#cde3cf"
+            };
+            let mut log_row = Dom::create_p_with_text(line.as_str());
+            log_row.set_css(
+                format!(
+                    "font-family: monospace; font-size: 11px; line-height: 1.35; \
+                     color: {color}; margin: 0;"
+                )
+                .as_str(),
+            );
+            job_card.add_child(log_row);
+        }
+        main_pane.add_child(job_card);
+    }
+
     // Dry-run confirmation banner (never deletes or writes batch backups without explicit approval)
     if let Some(ref pending) = state.pending_action {
         let mut card = Dom::create_div();
@@ -1213,7 +1612,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         h.set_css("font-size: 13px; font-weight: bold; color: #ffb38a; margin: 0;");
         card.add_child(h);
 
-        let mut tgt = Dom::create_p_with_text(target_line.as_str());
+        let mut tgt = Dom::create_p_with_text(
+            format!(
+                "{target_line}  ·  Order: oldest first  ·  Range: {}",
+                state.date_range_label.as_deref().unwrap_or("all dates")
+            )
+            .as_str(),
+        );
         tgt.set_css("font-size: 11px; color: #f4e6dc; margin: 0; font-family: monospace;");
         card.add_child(tgt);
 
@@ -1226,12 +1631,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         bd.set_css("font-size: 11px; color: #e2c5b5; margin: 0;");
         card.add_child(bd);
 
-        let mut sorted: Vec<&UnifiedSession> = sessions_ref.iter().collect();
-        sorted.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
-        for s in sorted.iter().take(6) {
+        let mut ordered_preview: Vec<&UnifiedSession> = sessions_ref.iter().collect();
+        ordered_preview.sort_by_key(|s| (s.modified, s.id.as_str()));
+        for s in ordered_preview.iter().take(6) {
             let mut row = Dom::create_p_with_text(
                 format!(
-                    "  • [{}] {} — {}",
+                    "  • {} [{}] {} — {}",
+                    s.modified.format("%Y-%m-%d"),
                     s.source.label(),
                     format_bytes(s.size_bytes),
                     s.title
@@ -1241,9 +1647,13 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             row.set_css("font-size: 11px; color: #e8dcd4; margin: 0; line-height: 1.35;");
             card.add_child(row);
         }
-        if sorted.len() > 6 {
+        if ordered_preview.len() > 6 {
             let mut more = Dom::create_p_with_text(
-                format!("  … and {} more session(s)", sorted.len() - 6).as_str(),
+                format!(
+                    "  … and {} more newer session(s)",
+                    ordered_preview.len() - 6
+                )
+                .as_str(),
             );
             more.set_css("font-size: 11px; color: #c7a999; margin: 0;");
             card.add_child(more);

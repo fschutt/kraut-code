@@ -46,6 +46,23 @@ pub struct GitBackupReport {
     pub failed_sessions: Vec<(String, String)>,
 }
 
+/// Live step-by-step progress event emitted while archiving sessions to a private Git repo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitBackupProgress {
+    pub current: usize,
+    pub total: usize,
+    pub percent: f32,
+    /// One of `"preparing"`, `"unpacking"`, `"committing"`, `"pushing"`, `"verifying"`, `"deleting"`, `"done"`, `"error"`.
+    pub stage: String,
+    pub session_id: String,
+    pub session_date: String,
+    pub source: String,
+    pub destination: String,
+    pub bytes: u64,
+    pub deleted_path: Option<String>,
+    pub message: String,
+}
+
 /// Detect whether the user is signed in with `gh` (GitHub) or `glab` (GitLab).
 pub fn detect_git_hosts() -> Vec<DetectedGitHost> {
     let mut found = Vec::new();
@@ -196,6 +213,32 @@ pub fn backup_sessions_to_git(
     delete_local_after_verify: bool,
     dry_run: bool,
 ) -> anyhow::Result<GitBackupReport> {
+    backup_sessions_to_git_with_progress(
+        host,
+        repo_name,
+        sessions,
+        delete_local_after_verify,
+        dry_run,
+        |_| {},
+    )
+}
+
+/// Same as [`backup_sessions_to_git`], always processing **oldest first** and invoking
+/// `on_progress` at every stage (unpacking, committing, pushing, verifying, deleting).
+pub fn backup_sessions_to_git_with_progress<F>(
+    host: GitHost,
+    repo_name: &str,
+    sessions: &[UnifiedSession],
+    delete_local_after_verify: bool,
+    dry_run: bool,
+    mut on_progress: F,
+) -> anyhow::Result<GitBackupReport>
+where
+    F: FnMut(GitBackupProgress),
+{
+    let mut ordered = sessions.to_vec();
+    ordered.sort_by_key(|s| (s.modified, s.id.clone()));
+
     let mut report = GitBackupReport {
         host: host.label().to_string(),
         repo: repo_name.to_string(),
@@ -203,34 +246,97 @@ pub fn backup_sessions_to_git(
     };
 
     if dry_run {
-        report.sessions_pushed = sessions.len();
+        report.sessions_pushed = ordered.len();
         if delete_local_after_verify {
-            report.bytes_freed = sessions.iter().map(|s| s.size_bytes).sum();
+            report.bytes_freed = ordered.iter().map(|s| s.size_bytes).sum();
         }
         return Ok(report);
     }
 
+    let total = ordered.len();
+    on_progress(GitBackupProgress {
+        current: 0,
+        total,
+        percent: 0.0,
+        stage: "preparing".to_string(),
+        session_id: String::new(),
+        session_date: String::new(),
+        source: host.label().to_string(),
+        destination: format!("private repo '{repo_name}'"),
+        bytes: 0,
+        deleted_path: None,
+        message: format!(
+            "Preparing private repo '{repo_name}' on {} ({total} session(s), oldest first)…",
+            host.label()
+        ),
+    });
+
     let repo_dir = ensure_private_backup_repo(host, repo_name)?;
     let mut seen_media = load_existing_media_set(&repo_dir.join("media"));
 
-    for session in sessions {
+    for (idx, session) in ordered.iter().enumerate() {
+        let current = idx + 1;
         match backup_one_session(
             &repo_dir,
+            repo_name,
             session,
+            current,
+            total,
             &mut seen_media,
             &mut report,
             delete_local_after_verify,
+            &mut on_progress,
         ) {
             Ok(()) => {
                 report.sessions_pushed += 1;
             }
             Err(e) => {
-                report
-                    .failed_sessions
-                    .push((session.id.clone(), e.to_string()));
+                let err_msg = e.to_string();
+                let pct = if total == 0 {
+                    100.0
+                } else {
+                    (current as f32 / total as f32) * 100.0
+                };
+                on_progress(GitBackupProgress {
+                    current,
+                    total,
+                    percent: pct,
+                    stage: "error".to_string(),
+                    session_id: session.id.clone(),
+                    session_date: session.modified.format("%Y-%m-%d").to_string(),
+                    source: session.source.label().to_string(),
+                    destination: format!("{repo_name}/{}/{}", session.source.slug(), session.id),
+                    bytes: session.size_bytes,
+                    deleted_path: None,
+                    message: format!(
+                        "[{current}/{total}] FAILED {} (local copy KEPT): {err_msg}",
+                        session.id.chars().take(12).collect::<String>()
+                    ),
+                });
+                report.failed_sessions.push((session.id.clone(), err_msg));
             }
         }
     }
+
+    on_progress(GitBackupProgress {
+        current: total,
+        total,
+        percent: 100.0,
+        stage: "done".to_string(),
+        session_id: String::new(),
+        session_date: String::new(),
+        source: host.label().to_string(),
+        destination: format!("private repo '{repo_name}'"),
+        bytes: report.bytes_freed,
+        deleted_path: None,
+        message: format!(
+            "Done: {} pushed, {} deleted locally ({} freed), {} failed",
+            report.sessions_pushed,
+            report.sessions_deleted_locally,
+            format_bytes(report.bytes_freed),
+            report.failed_sessions.len()
+        ),
+    });
 
     Ok(report)
 }
@@ -246,13 +352,66 @@ fn load_existing_media_set(media_dir: &Path) -> HashSet<String> {
     set
 }
 
-fn backup_one_session(
+#[allow(clippy::too_many_arguments)]
+fn backup_one_session<F>(
     repo_dir: &Path,
+    repo_name: &str,
     session: &UnifiedSession,
+    current: usize,
+    total: usize,
     seen_media: &mut HashSet<String>,
     report: &mut GitBackupReport,
     delete_local: bool,
-) -> anyhow::Result<()> {
+    on_progress: &mut F,
+) -> anyhow::Result<()>
+where
+    F: FnMut(GitBackupProgress),
+{
+    let short_id: String = session.id.chars().take(12).collect();
+    let date_str = session.modified.format("%Y-%m-%d").to_string();
+    let dest_rel = format!("{repo_name}/{}/{}", session.source.slug(), session.id);
+    let base_pct = if total == 0 {
+        0.0
+    } else {
+        ((current - 1) as f32 / total as f32) * 100.0
+    };
+    let step_pct = if total == 0 {
+        100.0
+    } else {
+        100.0 / total as f32
+    };
+    let emit = |on_progress: &mut F,
+                frac: f32,
+                stage: &str,
+                deleted_path: Option<String>,
+                message: String| {
+        on_progress(GitBackupProgress {
+            current,
+            total,
+            percent: (base_pct + step_pct * frac).clamp(0.0, 100.0),
+            stage: stage.to_string(),
+            session_id: session.id.clone(),
+            session_date: date_str.clone(),
+            source: session.source.label().to_string(),
+            destination: dest_rel.clone(),
+            bytes: session.size_bytes,
+            deleted_path,
+            message,
+        });
+    };
+
+    emit(
+        on_progress,
+        0.1,
+        "unpacking",
+        None,
+        format!(
+            "[{current}/{total}] Unpacking {date_str} {} ({}) -> {dest_rel}",
+            short_id,
+            format_bytes(session.size_bytes)
+        ),
+    );
+
     let dest_dir = repo_dir.join(session.source.slug()).join(&session.id);
     std::fs::create_dir_all(&dest_dir)?;
     let media_dir = repo_dir.join("media");
@@ -309,14 +468,37 @@ fn backup_one_session(
         let msg = format!(
             "archive({}): {} ({})",
             session.source.slug(),
-            session.id.chars().take(12).collect::<String>(),
+            short_id,
             format_bytes(session.size_bytes)
+        );
+        emit(
+            on_progress,
+            0.4,
+            "committing",
+            None,
+            format!("[{current}/{total}] Committing {date_str} {short_id} -> {dest_rel}"),
         );
         run_git(repo_dir, &["commit", "-m", &msg])?;
     }
 
     // Push & strictly verify remote HEAD matches local HEAD before any deletion!
+    emit(
+        on_progress,
+        0.65,
+        "pushing",
+        None,
+        format!("[{current}/{total}] Pushing {date_str} {short_id} to private repo '{repo_name}'"),
+    );
     run_git(repo_dir, &["push", "-u", "origin", "HEAD"])?;
+    emit(
+        on_progress,
+        0.8,
+        "verifying",
+        None,
+        format!(
+            "[{current}/{total}] Verifying remote HEAD for {date_str} {short_id} before delete"
+        ),
+    );
     let local_head = git_stdout(repo_dir, &["rev-parse", "HEAD"])?;
     let remote_line = git_stdout(repo_dir, &["ls-remote", "origin", "HEAD"])?;
     let remote_head = remote_line.split_whitespace().next().unwrap_or("");
@@ -327,6 +509,17 @@ fn backup_one_session(
     }
 
     if delete_local {
+        let target_path = session.path.display().to_string();
+        emit(
+            on_progress,
+            0.9,
+            "deleting",
+            Some(target_path.clone()),
+            format!(
+                "[{current}/{total}] Verified! Deleting local {target_path} ({})",
+                format_bytes(session.size_bytes)
+            ),
+        );
         if session.path.is_file() {
             std::fs::remove_file(&session.path)?;
             let sibling_dir = session.path.with_extension("");
@@ -340,6 +533,20 @@ fn backup_one_session(
         report.bytes_freed = report.bytes_freed.saturating_add(session.size_bytes);
     }
 
+    emit(
+        on_progress,
+        1.0,
+        "done",
+        None,
+        format!(
+            "[{current}/{total}] Archived {date_str} {short_id} -> {dest_rel}{}",
+            if delete_local {
+                " (local deleted)"
+            } else {
+                " (local kept)"
+            }
+        ),
+    );
     Ok(())
 }
 
