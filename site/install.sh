@@ -40,7 +40,7 @@ ARCHIVE="kraut-${TARGET}.tar.gz"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-if [ "${KRAUT_NO_GUI:-0}" != "1" ] && curl -fsSL "$BASE/$GUI_ARCHIVE" -o "$TMP/$GUI_ARCHIVE" 2>/dev/null; then
+if curl -fsSL "$BASE/$GUI_ARCHIVE" -o "$TMP/$GUI_ARCHIVE" 2>/dev/null; then
   SELECTED_ARCHIVE="$GUI_ARCHIVE"
   echo "Downloading kraut with GUI ($TARGET)..."
 else

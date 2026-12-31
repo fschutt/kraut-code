@@ -108,7 +108,7 @@
       <div class="fl-m-group">
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
-          <li><a href="/releases/#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="/releases/#gui-binaries">CLI + GUI</a></li>
           <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
           <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>
@@ -149,7 +149,7 @@
             <nav class="release-jump" aria-label="Release sections">
               <strong class="docs-jump-label">Jump to:</strong>
               <ul>
-                <li><a href="#gui-binaries">Unified CLI + GUI</a></li>
+                <li><a href="#gui-binaries">CLI + GUI</a></li>
                 <li><a href="#cli-binaries">CLI Binaries</a></li>
                 <li><a href="#verification">Verification &amp; Docs</a></li>
                 <li><a href="/releases/changelog/">Changelog</a></li>
@@ -157,8 +157,7 @@
               </ul>
             </nav>
 
-            <h2 id="gui-binaries" class="release-section-title">Unified CLI + Static Azul CPU GUI</h2>
-            <p class="release-note">Single binary containing both the terminal agent (<code>kraut</code>) and the pure-CPU desktop workspace (<code>kraut gui</code> — no GPU driver required).</p>
+            <h2 id="gui-binaries" class="release-section-title">CLI + GUI</h2>
             <div class="docs-card-grid">
               <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-apple-darwin.tar.gz">
                 <h4>macOS (Apple Silicon)</h4>
@@ -171,7 +170,6 @@
             </div>
 
             <h2 id="cli-binaries" class="release-section-title">CLI-Only Binaries</h2>
-            <p class="release-note">Set <code>KRAUT_NO_GUI=1</code> when running <code>install.sh</code> to fetch the smaller binary without GUI.</p>
             <h3>macOS</h3>
             <div class="docs-card-grid">
               <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-apple-darwin.tar.gz">
@@ -207,10 +205,6 @@
               <a class="docs-card" href="/docs/updates-and-signing">
                 <h4>SHA-384 &amp; PQC Signing</h4>
                 <p>azlin-crypto Suite 4 → Suite 3</p>
-              </a>
-              <a class="docs-card" href="/docs/">
-                <h4>Online Documentation</h4>
-                <p>Built into <code>kraut docs</code> too</p>
               </a>
               <a class="docs-card" href="/releases/changelog/">
                 <h4>Full Changelog</h4>

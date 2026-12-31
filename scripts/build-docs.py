@@ -635,7 +635,6 @@ Prefer storing API keys in your OS keyring with `kraut auth` or `/keys` rather t
 | Variable | Purpose |
 | --- | --- |
 | `DISABLE_AUTOUPDATER=1` / `KRAUT_NO_AUTO_UPDATE=1` / `CLAUDE_CODE_DISABLE_AUTO_UPDATE=1` | Disable background release checks |
-| `KRAUT_NO_GUI=1` | Fetch the CLI-only binary when running `install.sh` |
 | `NO_COLOR=1` | Disable ANSI colors in CLI output |
 """,
     ),
@@ -1426,7 +1425,7 @@ def page_shell(
       <div class="fl-m-group">
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
-          <li><a href="/releases/#gui-binaries">Unified CLI + GUI</a></li>
+          <li><a href="/releases/#gui-binaries">CLI + GUI</a></li>
           <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
           <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>

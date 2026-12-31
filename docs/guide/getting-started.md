@@ -10,8 +10,6 @@ curl -fsSL https://krautcode.app/install.sh | sh
 
 On macOS ARM64 and Linux x86_64, `install.sh` downloads the unified binary (terminal TUI + desktop GUI), verifies its SHA-384 checksum, and installs it into `~/.local/bin/kraut`.
 
-Set `KRAUT_NO_GUI=1` to install the smaller CLI-only binary.
-
 ## First Run
 
 ```sh
