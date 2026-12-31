@@ -17,6 +17,7 @@ pub mod auto_router;
 pub mod bg;
 pub mod cactus;
 pub mod checkpoint;
+pub mod decision;
 pub mod dedup;
 pub mod git_backup;
 pub mod hooks;
@@ -30,6 +31,7 @@ pub mod plugins;
 pub mod pricing;
 pub mod pricing_cache;
 pub mod providers;
+pub mod sandbox;
 pub mod session;
 pub mod sessions_hub;
 pub mod slash;
@@ -55,6 +57,11 @@ pub use cactus::{
     ClassifierVerdict, classify_prompt_default, find_cactus_binary, parse_cactus_verdict_json,
 };
 pub use checkpoint::{CheckpointManager, FileSnapshot, TurnCheckpoint};
+pub use decision::{
+    DecisionScore, KEV_06B_COMMIT, KEV_06B_Q4_FILES, KEV_06B_Q4F16_FILES, KEV_06B_REPO,
+    KEV_MAX_STATE_CHARS, PinnedModelFile, RoutingProfile, ask_kev_binary, check_command_risk,
+    check_prompt_injection_risk, find_kev_binary, format_kev_examples_first, routing_profile_path,
+};
 pub use dedup::ReadDedupCache;
 pub use git_backup::{
     DetectedGitHost, GitBackupReport, GitHost, backup_sessions_to_git, detect_git_hosts,
@@ -90,6 +97,11 @@ pub use pricing_cache::{
 pub use providers::{
     AnyProvider, ProviderError, ProviderInfo, ProviderRegistry, StreamDelta, StreamRequest,
     StreamResponse,
+};
+pub use sandbox::{
+    SandboxBackend, SandboxMode, SandboxStatus, build_sandboxed_shell, build_seatbelt_profile,
+    current_sandbox_mode, detect_backend, secret_env_vars, secret_paths_to_hide, set_sandbox_mode,
+    status as sandbox_status,
 };
 pub use session::{SessionEntry, SessionMeta, SessionStore, SessionSummary};
 pub use sessions_hub::{

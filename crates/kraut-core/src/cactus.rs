@@ -79,11 +79,48 @@ pub async fn classify_prompt_default(prompt: &str) -> ClassifierVerdict {
         return verdict;
     }
 
+    // Consult optional local Kev-0.6B/0.8B decision model for security/complexity check.
+    if let Some(p_complex) = crate::decision::ask_kev_binary(
+        prompt,
+        "Does this coding request require deep architectural reasoning or a security review?",
+    )
+    .await
+    {
+        let tier = if heuristic == TaskComplexity::SecurityOrReview {
+            TaskComplexity::SecurityOrReview
+        } else if p_complex >= 0.72 {
+            TaskComplexity::Complex
+        } else if p_complex >= 0.35 {
+            TaskComplexity::Medium
+        } else {
+            TaskComplexity::Simple
+        };
+        return ClassifierVerdict {
+            complexity: tier,
+            effort: default_effort_for(tier),
+            source: "kev",
+            note: format!("Kev decision model p={p_complex:.2}"),
+        };
+    }
+
+    // Apply learned local routing profile from past `.jsonl` retro scans (never downgrades security).
+    if heuristic != TaskComplexity::SecurityOrReview
+        && let Some(profile) = crate::decision::RoutingProfile::load_default()
+        && let Some((learned, reason)) = profile.suggest_complexity(prompt)
+    {
+        return ClassifierVerdict {
+            complexity: learned,
+            effort: default_effort_for(learned),
+            source: "jsonl-profile",
+            note: reason,
+        };
+    }
+
     ClassifierVerdict {
         complexity: heuristic,
         effort: heuristic_effort,
         source: "heuristic-fallback",
-        note: "Cactus classifier not installed; using deterministic fallback".to_string(),
+        note: "Cactus/Kev classifier not installed; using deterministic fallback".to_string(),
     }
 }
 

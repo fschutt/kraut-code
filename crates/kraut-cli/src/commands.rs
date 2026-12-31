@@ -62,6 +62,8 @@ pub async fn handle_subcommand(
             let log = kraut_core::UsageLog::new();
             if *retro {
                 let report = kraut_core::analyze_retro_sessions(*max_sessions);
+                let profile = kraut_core::RoutingProfile::from_retro(&report);
+                let _ = profile.save_default();
                 if *json {
                     println!(
                         "{}",
@@ -443,6 +445,14 @@ fn cmd_doctor(
     println!("MCP servers configured: {}", mcp.mcp_servers.len());
     let sessions = SessionStore::list_for_cwd(cwd);
     println!("Sessions for this directory: {}", sessions.len());
+    let sb = kraut_core::sandbox_status();
+    println!(
+        "Sandbox: {} (mode: {}, {} secret path(s) hidden, {} env var(s) scrubbed)",
+        sb.backend.label(),
+        sb.mode.as_str(),
+        sb.hidden_paths.len(),
+        sb.scrubbed_env_vars.len()
+    );
     Ok(())
 }
 

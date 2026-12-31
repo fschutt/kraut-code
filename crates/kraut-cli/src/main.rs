@@ -90,6 +90,17 @@ async fn main() -> anyhow::Result<()> {
     {
         kraut_core::tools::set_search_provider(mode);
     }
+    if let Some(sb_mode) = settings
+        .extra
+        .get("sandbox")
+        .and_then(|v| v.get("mode"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<kraut_core::SandboxMode>().ok())
+    {
+        kraut_core::set_sandbox_mode(sb_mode);
+    } else if cli.restricted {
+        kraut_core::set_sandbox_mode(kraut_core::SandboxMode::Strict);
+    }
 
     if let Some(ref cmd) = cli.command {
         return commands::handle_subcommand(cmd, &initial_cwd, &settings, &loaded_paths, &cli)
@@ -1992,6 +2003,68 @@ async fn handle_tui_slash(
                 subtitle: Some("Configured in settings.json".into()),
                 items,
             });
+        }
+        "sandbox" => {
+            if !args.trim().is_empty() {
+                match args.trim().parse::<kraut_core::SandboxMode>() {
+                    Ok(m) => {
+                        kraut_core::set_sandbox_mode(m);
+                        let _ = kraut_config::save_user_patch(&serde_json::json!({
+                            "sandbox": { "mode": m.as_str() }
+                        }));
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            format!("Sandbox mode set to '{}' (saved).", m.as_str()),
+                        )));
+                    }
+                    Err(e) => {
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(e)));
+                    }
+                }
+            } else {
+                let sb = kraut_core::sandbox_status();
+                let mut items = vec![
+                    KeyValueItem::new("Mode", sb.mode.as_str().to_string()).with_status(
+                        if sb.mode == kraut_core::SandboxMode::Off {
+                            ItemStatus::Warning
+                        } else {
+                            ItemStatus::Ok
+                        },
+                    ),
+                    KeyValueItem::new("Backend", sb.backend.label().to_string()).with_status(
+                        match sb.backend {
+                            kraut_core::SandboxBackend::EnvScrubOnly => ItemStatus::Warning,
+                            _ => ItemStatus::Ok,
+                        },
+                    ),
+                    KeyValueItem::new(
+                        "Scrubbed Env Vars",
+                        format!("{} provider/API secret var(s)", sb.scrubbed_env_vars.len()),
+                    )
+                    .with_status(ItemStatus::Ok),
+                ];
+                if let Some(yama) = sb.yama_ptrace_scope {
+                    items.push(
+                        KeyValueItem::new("Yama ptrace_scope", yama.to_string()).with_status(
+                            if yama >= 1 {
+                                ItemStatus::Ok
+                            } else {
+                                ItemStatus::Warning
+                            },
+                        ),
+                    );
+                }
+                for hp in &sb.hidden_paths {
+                    items.push(
+                        KeyValueItem::new("Hidden Secret", hp.display().to_string())
+                            .with_status(ItemStatus::Ok),
+                    );
+                }
+                let _ = ev_tx.send(TuiEvent::OpenInspector {
+                    title: "OS Sandbox (Seatbelt / Bubblewrap)".into(),
+                    subtitle: Some("Usage: /sandbox off | auto | strict".into()),
+                    items,
+                });
+            }
         }
         "login" => {
             let provider = cfg.lock().await.provider_id.clone();
