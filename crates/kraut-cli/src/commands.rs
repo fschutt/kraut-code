@@ -2248,15 +2248,11 @@ fn print_sessions_table(
             return Ok(false);
         }
     }
-    if show < sessions.len()
+    Ok(!(show < sessions.len()
         && !out_ln!(
             "  ... and {} more (omit --limit to show all)",
             sessions.len() - show
-        )
-    {
-        return Ok(false);
-    }
-    Ok(true)
+        )))
 }
 
 fn parse_selection(

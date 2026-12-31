@@ -347,6 +347,7 @@ fn choice_line(label: &str, selected: bool, theme: &Theme) -> Line<'static> {
 }
 
 /// Renders the clean, spacious main interactive screen matching Claude Code v2.1.358.
+#[allow(dead_code)]
 pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
     render_main_screen_with_images(frame, area, state, theme, None);
 }
@@ -438,7 +439,7 @@ fn render_main_screen_with_images(
 
     // 2b. Compact inline PNG attachment preview strip right above the hint row
     if preview_height > 0
-        && let Some(cache) = images.as_deref_mut()
+        && let Some(cache) = images
     {
         let count = cached_preview_paths.len().min(MAX_PREVIEW_IMAGES);
         if count > 0 && preview_area.width > 0 && preview_area.height > 0 {

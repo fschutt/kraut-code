@@ -281,14 +281,33 @@ fn all_14_modals_render_without_panic() {
             s.active_modal = Some(modal.clone());
             let small = render_to_string(&mut s, 88, 24);
             let large = render_to_string(&mut s, 120, 40);
-            assert!(
-                small.contains('╭') && small.contains('╰'),
-                "modal {modal:?} did not render border at 88x24 ({theme_id:?})"
+            let is_half_popover = matches!(
+                modal,
+                ActiveModal::EffortPicker { .. }
+                    | ActiveModal::RunNetworkModal { .. }
+                    | ActiveModal::AzciActionModal { .. }
+                    | ActiveModal::BackgroundModal(_)
+                    | ActiveModal::ExitConfirmModal { .. }
             );
-            assert!(
-                large.contains('╭') && large.contains('╰'),
-                "modal {modal:?} did not render border at 120x40 ({theme_id:?})"
-            );
+            if is_half_popover {
+                assert!(
+                    small.contains("───"),
+                    "half-popover {modal:?} did not render top rule at 88x24 ({theme_id:?})"
+                );
+                assert!(
+                    large.contains("───"),
+                    "half-popover {modal:?} did not render top rule at 120x40 ({theme_id:?})"
+                );
+            } else {
+                assert!(
+                    small.contains('╭') && small.contains('╰'),
+                    "modal {modal:?} did not render border at 88x24 ({theme_id:?})"
+                );
+                assert!(
+                    large.contains('╭') && large.contains('╰'),
+                    "modal {modal:?} did not render border at 120x40 ({theme_id:?})"
+                );
+            }
         }
     }
 }
