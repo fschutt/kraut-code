@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Documentation — Kraut Code Docs</title>
+  <meta name="description" content="Complete documentation for Kraut Code." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Kraut Code Documentation</h1><p>Mirrored and rewritten for Kraut Code — compatible with Claude Code workflows, plus 32 providers, OS keyring auth, sandboxing, session archiving, PQC signing, and direct LAN iroh QR pairing. Browse offline anytime via <code>kraut docs</code> or <code>/help</code> → <strong>Docs</strong>.</p><div class="features-grid"><a class="feature-card doc-card" href="/docs/setup"><h3>Setup &amp; Install</h3><p>Install Kraut Code, verify SHA-384, and run your first session.</p></a>
+<a class="feature-card doc-card" href="/docs/providers"><h3>Providers &amp; Keyring</h3><p>32 built-in providers, OS keyring storage, --model auto, and local models.</p></a>
+<a class="feature-card doc-card" href="/docs/sessions-and-archive"><h3>Sessions &amp; Archive</h3><p>Resume, fork, export, OpenCode/Kimi scanning, base64 deduplication, and GUI hub.</p></a>
+<a class="feature-card doc-card" href="/docs/costs"><h3>Costs &amp; Usage</h3><p>Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis.</p></a>
+<a class="feature-card doc-card" href="/docs/sandboxing"><h3>Sandboxing &amp; Search</h3><p>macOS Seatbelt, Linux Bubblewrap, secret scrubbing, Brave/x402/CDP search.</p></a>
+<a class="feature-card doc-card" href="/docs/updates-and-signing"><h3>Updates &amp; PQC Signing</h3><p>Auto-update, rollback, SHA-384 verification, and azlin-crypto Suite 4/3 signing.</p></a>
+<a class="feature-card doc-card" href="/docs/remote-control"><h3>Remote Control &amp; QR Pairing</h3><p>Direct LAN iroh pairing (kraut/companion/1), configurable relay, QR dialog, and Android APK.</p></a>
+<a class="feature-card doc-card" href="/docs/permissions"><h3>Permissions &amp; Folder Trust</h3><p>How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust.</p></a>
+<a class="feature-card doc-card" href="/docs/permission-modes"><h3>Permission Modes</h3><p>Compare manual, acceptEdits, plan, auto, and bypassPermissions modes.</p></a>
+<a class="feature-card doc-card" href="/docs/settings"><h3>Settings &amp; Configuration</h3><p>Compatible ~/.claude/settings.json layering, --settings, and /config.</p></a>
+<a class="feature-card doc-card" href="/docs/cli-reference"><h3>CLI Reference</h3><p>Flags, subcommands, aliases, and examples for kraut.</p></a>
+<a class="feature-card doc-card" href="/docs/commands"><h3>Slash Commands</h3><p>All 110 visible + 8 hidden slash commands inside Kraut Code.</p></a>
+<a class="feature-card doc-card" href="/docs/headless"><h3>Headless &amp; SDK Print Mode</h3><p>Using kraut -p, --output-format json/stream-json, and --json-schema in CI.</p></a>
+<a class="feature-card doc-card" href="/docs/hooks"><h3>Hooks</h3><p>Automate shell checks around tool calls and session lifecycle events.</p></a>
+<a class="feature-card doc-card" href="/docs/mcp"><h3>MCP Servers</h3><p>Connect Model Context Protocol servers across Claude, OMP, and Pi configs.</p></a>
+<a class="feature-card doc-card" href="/docs/memory"><h3>Memory &amp; Context Files</h3><p>CLAUDE.md, AGENTS.md, and workspace instruction discovery.</p></a>
+<a class="feature-card doc-card" href="/docs/model-config"><h3>Model Configuration &amp; Auto Routing</h3><p>Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing.</p></a>
+<a class="feature-card doc-card" href="/docs/plugins"><h3>Plugins &amp; Skills</h3><p>Load Claude, OMP, and Pi plugins, SKILL.md files, and custom commands.</p></a>
+<a class="feature-card doc-card" href="/docs/env-vars"><h3>Environment Variables</h3><p>Environment variables controlling auth, relays, search, updates, and debugging.</p></a>
+<a class="feature-card doc-card" href="/docs/keybindings"><h3>Keybindings</h3><p>Keyboard shortcuts for transcript scrolling, modals, and mode switching.</p></a>
+<a class="feature-card doc-card" href="/docs/interactive-mode"><h3>Interactive TUI Mode</h3><p>Scrolling welcome header, markdown rendering, drag-and-drop, and focus mode.</p></a>
+<a class="feature-card doc-card" href="/docs/output-styles"><h3>Output Styles</h3><p>Switch between default, concise, explanatory, and learning response styles.</p></a>
+<a class="feature-card doc-card" href="/docs/security"><h3>Security Posture</h3><p>Zero unsafe Rust, zero non-test panics, OS keyring, sandboxing, and PQC signing.</p></a>
+<a class="feature-card doc-card" href="/docs/data-usage"><h3>Data Usage &amp; Privacy</h3><p>100% local-first: zero telemetry, local JSONL sessions, and user-controlled archiving.</p></a>
+<a class="feature-card doc-card" href="/docs/errors"><h3>API Errors &amp; Recovery</h3><p>Interactive API error modal, automatic key detection, and rate-limit guidance.</p></a>
+<a class="feature-card doc-card" href="/docs/changelog"><h3>Changelog &amp; Releases</h3><p>Release history, SHA-384 sidecars, and upgrade instructions.</p></a></div>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

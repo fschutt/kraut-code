@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Model Configuration &amp; Auto Routing — Kraut Code Docs</title>
+  <meta name="description" content="Aliases, provider prefixes, effort levels, caching, and Kev-0.6B auto routing." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Model Configuration &amp; Auto Routing</h1>
+<p>Select any model with <code>--model</code> or <code>/model</code>:</p>
+<ul>
+<li>Claude aliases: <code>haiku</code>, <code>sonnet</code>, <code>opus</code></li>
+<li>OpenCode-style prefixes: <code>anthropic:...</code>, <code>openrouter:...</code>, <code>groq:...</code>, <code>venice:...</code>, <code>zai:...</code>, <code>hetzner:...</code>, <code>ollama:...</code>, <code>hf:...</code></li>
+<li>Auto pool: <code>--model auto</code> or <code>--model ant:auto:opus-4-6,sonnet-4-6</code> (uses Kev-0.6B opt-in classifier with deterministic fallback; security/review tasks always escalate to the strongest model)</li>
+<li>Extended caching: <code>--cache-ttl 1h</code></li>
+</ul>
+<p>See <code>/docs/providers</code> for all 32 supported providers.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

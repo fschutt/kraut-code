@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Setup &amp; Install — Kraut Code Docs</title>
+  <meta name="description" content="Install Kraut Code, verify SHA-384, and run your first session." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Getting Started</h1>
+<p>Kraut Code (<code>kraut</code>) is a single-binary Rust coding agent compatible with Claude Code settings, hooks, <code>CLAUDE.md</code>, MCP configs, OMP/Pi skills, and JSONL sessions.</p>
+<h2>Install</h2>
+<pre class="snippet"><code>curl -fsSL https://krautcode.app/install.sh | sh</code></pre>
+<p>On macOS ARM64 and Linux x86_64, <code>install.sh</code> downloads the unified binary (CLI + static CPU-only Azul GUI), verifies its <strong>SHA-384</strong> checksum sidecar (matching <code>tools.azlin.io</code> / <code>azci</code>), and swaps atomically into <code>~/.local/bin/kraut</code>.</p>
+<p>Set <code>KRAUT_NO_GUI=1</code> to install the CLI-only binary.</p>
+<h2>First Run</h2>
+<pre class="snippet"><code># Interactive TUI (prompts for folder trust first)
+kraut
+
+# Single-shot non-interactive prompt
+kraut -p &quot;summarize this repository&quot;
+
+# Resume the previous session
+kraut --continue
+kraut --resume &lt;session-id&gt;
+
+# Launch the static CPU session &amp; archive GUI
+kraut gui</code></pre>
+<h2>Essential Slash Commands</h2>
+<ul>
+<li><code>/help</code> — Slash commands, keybindings, CLI flags, providers, and these Docs</li>
+<li><code>/model</code> — Switch between any of the 32 built-in providers or local models</li>
+<li><code>/keys</code> — Manage API keys in the OS keyring and audit plaintext leaks</li>
+<li><code>/usage</code> — Color-coded spend breakdown by provider and model</li>
+<li><code>/archive</code> — Inspect disk space and zip/clean up old AI sessions</li>
+<li><code>/sandbox</code> — Toggle macOS Seatbelt / Linux Bubblewrap isolation</li>
+<li><code>/btw</code> — Ask a quick side question without polluting the main transcript</li>
+<li><code>/about</code> — Version, Our Lady Braille portrait, live binary <strong>SHA-384</strong>, and PQC signing status</li>
+</ul>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

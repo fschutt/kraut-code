@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Permissions &amp; Folder Trust — Kraut Code Docs</title>
+  <meta name="description" content="How Kraut Code asks before running tools, manages allow/deny rules, and verifies folder trust." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Permissions &amp; Folder Trust</h1>
+<p>Kraut Code asks before executing shell commands, editing files outside safe bounds, or calling mutating tools.</p>
+<h2>Folder Trust Dialog</h2>
+<p>When you open a folder for the first time, Kraut Code shows a trust prompt (<code>Yes, I trust this folder</code> / <code>No, exit</code>) linking here. Trust decisions are stored locally and can be reset at any time.</p>
+<h2>Permission Modes (<code>Shift+Tab</code> or <code>/permissions</code>)</h2>
+<ul>
+<li><code>manual</code> (default): prompts before risky tool calls.</li>
+<li><code>acceptEdits</code>: auto-accepts file edits inside the workspace while still confirming shell commands.</li>
+<li><code>plan</code>: read-only planning mode.</li>
+<li><code>bypassPermissions</code> (<code>--dangerously-skip-permissions</code>): skips confirmation prompts — use only in trusted folders or sandboxes.</li>
+</ul>
+<h2>Allow / Deny Rules</h2>
+<p>Kraut Code reads Claude-compatible rules from <code>.claude/settings.local.json</code>, <code>.claude/settings.json</code>, and <code>~/.claude/settings.json</code>:</p>
+<ul>
+<li><code>--allowedTools &quot;Read,Grep,Bash(git status)&quot;</code></li>
+<li><code>--disallowedTools &quot;Bash(rm -rf *)&quot;</code></li>
+<li><code>--permission-prompt-tool &lt;mcp-tool&gt;</code> for headless approval hooks.</li>
+</ul>
+<p>Use <code>/permissions</code> in the TUI to inspect active rules and modes, or <code>/fewer-permission-prompts</code> to suggest scoped allow-list rules from your session history.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

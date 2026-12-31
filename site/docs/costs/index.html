@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Costs &amp; Usage — Kraut Code Docs</title>
+  <meta name="description" content="Color-coded local spend tracking, prompt caching, pricing cache, and retro analysis." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Usage, Pricing &amp; Retro Analysis</h1>
+<p>Every completed turn is logged locally in <code>~/.kraut/usage.jsonl</code> with input, output, cache read/write tokens, provider, model, and estimated USD cost.</p>
+<h2>Color-Coded Views</h2>
+<ul>
+<li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>): opens the scrollable Usage &amp; Cost modal showing:</li>
+<li>Current session tokens, cache read/write, cost, and context percentage</li>
+<li>Local spend across <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>This month</strong>, and <strong>All-time</strong></li>
+<li>A proportional <strong>stacked cost-share bar</strong> with a distinct color per provider</li>
+<li><strong>By Provider</strong> and <strong>By Model</strong> tables tinted by each owning provider&#x27;s color</li>
+<li><strong><code>kraut usage</code></strong>: prints the same color-coded bar and tables on TTYs (respecting <code>NO_COLOR=1</code>).</li>
+<li><strong><code>kraut usage --json</code></strong>: outputs machine-readable JSON totals.</li>
+</ul>
+<h2>Deterministic Retro Cost Analysis</h2>
+<pre class="snippet"><code>kraut usage --retro</code></pre>
+<p>Scans local JSONL sessions, classifies task complexity (preserving a hard safety floor so security/review tasks are never downgraded), identifies cheaper models that match the intelligence tier, and saves <code>~/.kraut/routing-profile.json</code> for <code>--model auto</code>.</p>
+<h2>Caching &amp; Deduplication</h2>
+<ul>
+<li><strong>Read deduplication</strong> avoids re-sending unchanged file contents when read twice with no edits between.</li>
+<li><strong>Extended Anthropic prompt caching</strong> supports <code>ttl: &quot;1h&quot;</code> for long idle sessions.</li>
+<li><strong>Pricing cache</strong> refreshes live rates from <code>models.dev</code> into <code>~/.kraut/pricing-cache.json</code>.</li>
+</ul>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

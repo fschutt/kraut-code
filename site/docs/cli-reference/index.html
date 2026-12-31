@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CLI Reference — Kraut Code Docs</title>
+  <meta name="description" content="Flags, subcommands, aliases, and examples for kraut." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>CLI Reference</h1>
+<p>Run <code>kraut --help</code> for the full flag list (68/68 documented Claude Code flags plus Kraut extras).</p>
+<h2>Common Flags</h2>
+<ul>
+<li><code>-p</code>, <code>--print</code>: headless non-interactive execution</li>
+<li><code>--output-format text|json|stream-json</code>: Claude SDK-compatible JSON/NDJSON envelopes</li>
+<li><code>--json-schema &lt;schema&gt;</code>: validate structured output and strip markdown fences in <code>result</code></li>
+<li><code>-c</code>, <code>--continue</code> / <code>-r</code>, <code>--resume [id]</code>: resume local JSONL sessions</li>
+<li><code>--model &lt;spec&gt;</code>: Claude alias (<code>haiku</code>, <code>sonnet</code>, <code>opus</code>), <code>provider:model</code>, <code>auto</code>, or local GGUF/HF path</li>
+<li><code>--effort low|medium|high|xhigh</code>: thinking effort</li>
+<li><code>--max-turns &lt;n&gt;</code>, <code>--max-budget-usd &lt;usd&gt;</code>: safety caps</li>
+<li><code>--bare</code>: skip connectors/auto-discovery overhead</li>
+<li><code>--dangerously-skip-permissions</code>: bypass permission prompts</li>
+</ul>
+<h2>Key Subcommands</h2>
+<ul>
+<li><code>kraut gui</code> — open the unified static Azul CPU GUI (Sessions, Archive, Voice, QR Pairing)</li>
+<li><code>kraut remote-control --relay &lt;off|default|https://url&gt;</code> — generate an <code>azrv2</code> pairing offer &amp; QR code</li>
+<li><code>kraut docs [topic]</code> — read built-in offline guides in the terminal</li>
+<li><code>kraut usage --retro</code> — local spend breakdown &amp; cheaper-model analysis</li>
+<li><code>kraut update --check</code> / <code>kraut sign setup</code> — SHA-384 verified updates &amp; PQC release signing</li>
+<li><code>kraut mcp</code>, <code>kraut plugin</code> (<code>plugins</code>), <code>kraut stop</code> (<code>kill</code>), <code>kraut update</code> (<code>upgrade</code>)</li>
+</ul>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Updates &amp; PQC Signing — Kraut Code Docs</title>
+  <meta name="description" content="Auto-update, rollback, SHA-384 verification, and azlin-crypto Suite 4/3 signing." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Updates, SHA-384 &amp; PQC Signing</h1>
+<p>Kraut Code includes a built-in auto-updater and <strong>Azul <code>azlin-crypto</code> post-quantum signing</strong> — no GPG or <code>minisign</code> binary required.</p>
+<h2>Updating Kraut Code</h2>
+<pre class="snippet"><code>kraut update --check           # check latest release without installing
+kraut update                   # download, verify PQC chain / SHA-384, atomic swap
+kraut update --allow-unsigned  # pre-ceremony SHA-384-only install (before root key is pinned)
+kraut update --version v0.1.4  # pin a specific tag
+kraut update --rollback        # restore &lt;exe&gt;.prev</code></pre>
+<p>At TUI startup, a lightweight background check runs once every 24 hours. Disable it with any of:</p>
+<p><code>DISABLE_AUTOUPDATER=1</code>, <code>CLAUDE_CODE_DISABLE_AUTO_UPDATE=1</code>, or <code>KRAUT_NO_AUTO_UPDATE=1</code>.</p>
+<p>Managed installs (<code>/usr</code>, Homebrew Cellar, <code>/nix/store</code>, Snap, Flatpak, <code>WindowsApps</code>) refuse self-update and clamp to notify-only.</p>
+<h2>SHA-384 Integrity (<code>tools.azlin.io</code> / <code>azci</code> Convention)</h2>
+<p>Every release publishes <code>.sha384</code> (96 lowercase hex digits) and <code>.sha256</code> sidecars. Both <code>install.sh</code> and <code>kraut update</code> verify <code>.sha384</code> first. Check the running binary&#x27;s live SHA-384 inside <code>/about</code>.</p>
+<h2>Post-Quantum Release Signing (<code>kraut sign</code>)</h2>
+<ul>
+<li><strong>Root key — Suite 4 (<code>root-1024</code>)</strong>: <code>Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s</code> (FIPS 204 + 205), backed up in the OS Keychain.</li>
+<li><strong>CI signing key — Suite 3 (<code>strong-1024</code>)</strong>: <code>Ed25519 + ML-DSA-87</code> (FIPS 204), rotatable via <code>kraut sign statement</code>.</li>
+</ul>
+<p>See <code>DEPLOY.md</code> for the one-command <code>kraut sign setup</code> ceremony and GitHub Actions secret names.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Remote Control &amp; QR Pairing — Kraut Code Docs</title>
+  <meta name="description" content="Direct LAN iroh pairing (kraut/companion/1), configurable relay, QR dialog, and Android APK." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Android Companion APK (reusing <code>azlin-review-link</code> + <code>iroh</code>)</h1>
+<p>Kraut Code directly depends on <code>azlin-review-link</code> (<code>../azul/libs/review-link</code>) and enables the <code>iroh</code> + <code>link-static</code> Cargo features on <code>azul-dll</code> inside <code>crates/kraut-gui/Cargo.toml</code>:</p>
+<ul>
+<li><code>azlin-review-link</code> (<code>default-features = false</code> in <code>kraut-core</code>, <code>features = [&quot;azul&quot;]</code> in <code>kraut-gui</code>)</li>
+<li><code>azul-dll</code> (<code>features = [&quot;link-static&quot;, &quot;iroh&quot;]</code> in <code>kraut-gui</code>)</li>
+</ul>
+<h2>Shared Wire &amp; Pairing (Zero Copied Code)</h2>
+<ul>
+<li>Frame constants, pairing offers (<code>azrv2:...</code>), OS entropy (<code>OsEntropy</code>), HMAC-SHA256 proofs (<code>proof</code> / <code>verify_proof</code>), 6-digit SAS codes (<code>confirmation_code</code> / <code>format_code</code>), and <code>FileStore</code> come directly from <code>azlin-review-link</code>.</li>
+<li>Kraut Code adds only its session/prompt/approval extension frames on reserved tags <code>27..=34</code> in <code>crates/kraut-core/src/remote_control.rs</code>:</li>
+<li><code>27</code>: <code>LIST_SESSIONS</code> (phone → desktop)</li>
+<li><code>28</code>: <code>SESSION_LIST</code> (desktop → phone)</li>
+<li><code>29</code>: <code>SUBMIT_PROMPT</code> (phone → desktop)</li>
+<li><code>30</code>: <code>TRANSCRIPT_DELTA</code> (desktop → phone)</li>
+<li><code>31</code>: <code>PERMISSION_REQUEST</code> (desktop → phone)</li>
+<li><code>32</code>: <code>PERMISSION_DECISION</code> (phone → desktop)</li>
+<li><code>33</code>: <code>INTERRUPTED</code> (desktop → phone)</li>
+<li><code>34</code>: <code>VOICE_TEXT</code> (phone → desktop, fed by Azul <code>Speech::listen_blocking</code>)</li>
+</ul>
+<h2>Pairing from Desktop</h2>
+<ul>
+<li><strong>GUI (live iroh ticket)</strong>: launch <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong> — calls <code>IrohLink::bind(&amp;IrohOptions::default())</code> (relay OFF, local-network mDNS/Bonjour discovery ON) and saves the <code>azrv2:...</code> offer to <code>~/.kraut/companion-offer.txt</code>.</li>
+<li><strong>CLI</strong>: <code>kraut remote-control --name &quot;Work Laptop&quot;</code> generates and saves an <code>azrv2:...</code> pairing offer and prints the formatted <code>XXX XXX</code> SAS code.</li>
+</ul>
+<h2>Reusing <code>../azul/apps/companion</code> for an Android APK</h2>
+<p>Mirror the <code>azlin-companion</code> crate layout (<code>../azul/apps/companion/Cargo.toml</code> + <code>src/lib.rs</code>):</p>
+<ul>
+<li>1. Set <code>crate-type = [&quot;rlib&quot;, &quot;cdylib&quot;]</code> and add <code>[target.&#x27;cfg(target_os = &quot;android&quot;)&#x27;.dependencies] ctor = &quot;1.0&quot;</code>.</li>
+<li>2. Add the Android entry point:</li>
+</ul>
+<pre class="snippet"><code>   #[cfg(target_os = &quot;android&quot;)]
+   #[ctor::ctor(unsafe)]
+   fn azul_android_init() {
+       kraut_gui::run_gui();
+   }</code></pre>
+<ul>
+<li>3. <strong>Defer <code>IrohLink::bind</code> until <code>on_window_ready</code></strong> (never inside <code>System.loadLibrary</code>, because Android&#x27;s context is not initialized yet during <code>ctor</code>).</li>
+<li>4. On the desktop/phone UI, reuse <code>azul::speech::{Speech, HeardStatus}</code> for push-to-talk dictation — already wired in <code>crates/kraut-gui/src/lib.rs</code> (<code>Dictate (Voice)</code> button) — and send recognized text as a <code>CompanionFrame::VoiceText</code> frame.</li>
+</ul>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Headless &amp; SDK Print Mode — Kraut Code Docs</title>
+  <meta name="description" content="Using kraut -p, --output-format json/stream-json, and --json-schema in CI." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container">
+      <a class="brand" href="/">
+        <span>Kraut Code</span>
+      </a>
+      <nav>
+        <a href="/">Overview</a>
+        <a href="/features.html">Features</a>
+        <a href="/docs/" class="active">Docs</a>
+        <a href="/releases.html">Releases</a>
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-main">
+    <div class="container docs-layout">
+      <aside class="docs-sidebar">
+        <a class="docs-home" href="/docs/">All Docs</a>
+                <a href="/docs/setup">Setup &amp; Install</a>
+        <a href="/docs/providers">Providers &amp; Keyring</a>
+        <a href="/docs/sessions-and-archive">Sessions &amp; Archive</a>
+        <a href="/docs/costs">Costs &amp; Usage</a>
+        <a href="/docs/sandboxing">Sandboxing &amp; Search</a>
+        <a href="/docs/updates-and-signing">Updates &amp; PQC Signing</a>
+        <a href="/docs/remote-control">Remote Control &amp; QR Pairing</a>
+        <a href="/docs/permissions">Permissions &amp; Folder Trust</a>
+        <a href="/docs/permission-modes">Permission Modes</a>
+        <a href="/docs/settings">Settings &amp; Configuration</a>
+        <a href="/docs/cli-reference">CLI Reference</a>
+        <a href="/docs/commands">Slash Commands</a>
+        <a href="/docs/headless">Headless &amp; SDK Print Mode</a>
+        <a href="/docs/hooks">Hooks</a>
+        <a href="/docs/mcp">MCP Servers</a>
+        <a href="/docs/memory">Memory &amp; Context Files</a>
+        <a href="/docs/model-config">Model Configuration &amp; Auto Routing</a>
+        <a href="/docs/plugins">Plugins &amp; Skills</a>
+        <a href="/docs/env-vars">Environment Variables</a>
+        <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/interactive-mode">Interactive TUI Mode</a>
+        <a href="/docs/output-styles">Output Styles</a>
+        <a href="/docs/security">Security Posture</a>
+        <a href="/docs/data-usage">Data Usage &amp; Privacy</a>
+        <a href="/docs/errors">API Errors &amp; Recovery</a>
+        <a href="/docs/changelog">Changelog &amp; Releases</a>
+      </aside>
+      <article class="docs-content">
+        <h1>Headless &amp; SDK Print Mode</h1>
+<pre class="snippet"><code>kraut -p --model haiku &quot;Summarize the latest commit&quot;
+kraut -p --output-format json --no-session-persistence &quot;Reply OK&quot;
+kraut -p --output-format stream-json --verbose &quot;Inspect Cargo.toml&quot;</code></pre>
+<h2>JSON Envelope Parity</h2>
+<p><code>--output-format json</code> emits the Claude Code SDK envelope (<code>type</code>, <code>subtype</code>, <code>is_error</code>, <code>duration_ms</code>, <code>duration_api_ms</code>, <code>num_turns</code>, <code>result</code>, <code>structured_output</code>, <code>stop_reason</code>, <code>terminal_reason</code>, <code>session_id</code>, <code>total_cost_usd</code>, <code>usage</code>, <code>modelUsage</code>, <code>permission_denials</code>, <code>uuid</code>, plus <code>provider</code> and <code>model</code>).</p>
+<h2>Streaming NDJSON</h2>
+<p><code>--output-format stream-json</code> emits <code>system</code> (<code>init</code>), <code>assistant</code> (<code>text</code> / <code>thinking</code> / <code>tool_use</code>), <code>user</code> (<code>tool_result</code>), and <code>result</code> (<code>success</code> / <code>error</code>) lines.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span>Kraut Code · MIT License · Set in Calmet UI</span>
+      <span>
+        <a href="/docs/">Docs</a> ·
+        <a href="/features.html">Features</a> ·
+        <a href="/releases.html">Releases</a> ·
+        <a href="https://github.com/fschutt/kraut-code">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>
