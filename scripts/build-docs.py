@@ -943,7 +943,7 @@ def page_shell(
 <body>
   <header class="navbar" role="banner">
     <div class="container">
-      <a class="fl-orb fl-orb-home" href="/" aria-label="Home">
+      <button class="fl-orb fl-orb-menu" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="site-nav-panel">
         <span class="fl-orb-well" aria-hidden="true"></span>
         <span class="fl-orb-well-shadow" aria-hidden="true"></span>
         <span class="fl-orb-well-bounce" aria-hidden="true"></span>
@@ -997,23 +997,6 @@ def page_shell(
             <circle cx="13.229" cy="13.229" r="12.434" fill="url(#orb-orange)" mask="url(#orb-swirl)"/>
             <circle cx="13.229" cy="13.229" r="12.73" fill="none" stroke="url(#orb-b)" stroke-width="0.6"/>
             <path d="M9.8 8.8 L14.8 13.23 L9.8 17.66" fill="none" stroke="#1f0a00" stroke-opacity="0.38" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0.65)"/>
-            <path d="M9.8 8.8 L14.8 13.23 L9.8 17.66" fill="none" stroke="#fff7ec" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M15.2 17.66 H18.2" fill="none" stroke="#fff7ec" stroke-width="2.1" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <span class="fl-orb-gloss" aria-hidden="true"></span>
-        <span class="fl-orb-edge" aria-hidden="true"></span>
-      </a>
-      <button class="fl-orb fl-orb-menu" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="site-nav-panel">
-        <span class="fl-orb-well" aria-hidden="true"></span>
-        <span class="fl-orb-well-shadow" aria-hidden="true"></span>
-        <span class="fl-orb-well-bounce" aria-hidden="true"></span>
-        <span class="fl-orb-collar" aria-hidden="true"></span>
-        <span class="fl-orb-stone" aria-hidden="true">
-          <svg class="nav-brand-logo" viewBox="0 0 26.458 26.458" role="img" aria-label="Menu" focusable="false">
-            <use href="#orb-wheel"/>
-            <circle cx="13.229" cy="13.229" r="12.434" fill="url(#orb-orange)" mask="url(#orb-swirl)"/>
-            <circle cx="13.229" cy="13.229" r="12.73" fill="none" stroke="url(#orb-b)" stroke-width="0.6"/>
             <path d="M9.8 8.8 L14.8 13.23 L9.8 17.66" fill="none" stroke="#fff7ec" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M15.2 17.66 H18.2" fill="none" stroke="#fff7ec" stroke-width="2.1" stroke-linecap="round"/>
           </svg>

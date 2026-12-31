@@ -149,6 +149,9 @@
   --serif: 'Calmet', Georgia, 'Times New Roman', serif;
   --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: var(--serif);
+  --font-ui: var(--serif);
+  --font-caps: var(--serif);
   --radius: var(--fl-r2);
   --shadow: var(--fl-shadow-2);
 }
@@ -397,13 +400,9 @@ body {
 body.nav-open .fl-orb .fl-orb-stone { transform: scale(0.955); }
 body.nav-open .fl-orb .fl-orb-well { box-shadow: 0 2px 6px rgba(48, 45, 38, 0.26); }
 
-.fl-orb-home { display: block; }
-.fl-orb-menu { display: none; }
-
-@media (max-width: 900px) {
-  .fl-orb-home { display: none; }
-  .fl-orb-menu { display: block; }
-}
+.fl-orb-home { display: none; }
+.fl-orb-menu { display: block; }
+.nav-right { display: none; }
 
 /* ---- Compact Colorful Tab Buttons (verbatim from flora.css:880-951) ---- */
 .nav-links {
@@ -730,13 +729,20 @@ body.nav-open .mobile-menu {
 
 .ui-hero .container {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
   gap: clamp(24px, 4vw, 48px);
   align-items: center;
 }
 
+.native-shot {
+  width: 100%;
+  max-width: 520px;
+  justify-self: center;
+}
+
 @media (max-width: 900px) {
   .ui-hero .container { grid-template-columns: 1fr; }
+  .native-shot { max-width: 480px; }
 }
 
 .page-hero {
@@ -1248,43 +1254,36 @@ td { color: var(--muted); }
   color: var(--band-soft);
 }
 .shot-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+  display: block;
   aspect-ratio: 16 / 10;
   width: 100%;
   margin: 0;
-  padding: 20px;
-  text-align: center;
-  background: rgba(11, 16, 12, 0.52);
-  border: 1px dashed rgba(232, 222, 198, 0.22);
+  background: rgba(11, 16, 12, 0.45);
+  border: 1px dashed rgba(232, 222, 198, 0.2);
   border-radius: 10px;
-  color: var(--band-soft);
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
-}
-.shot-placeholder strong {
-  color: var(--band-ink);
-  font-family: var(--font-ui);
-  font-size: 0.88rem;
-  font-weight: 600;
 }
 .section-header-center {
   text-align: center;
-  max-width: 760px;
-  margin: 0 auto 48px;
+  max-width: 780px;
+  margin: 0 auto 52px;
+}
+.section-header-center h2 {
+  font-family: var(--serif);
+  font-size: clamp(1.9rem, 3.2vw, 2.5rem);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: 0.005em;
+  color: var(--band-ink);
+  margin: 0;
 }
 .alt-rows {
   display: grid;
-  gap: 56px;
+  gap: 64px;
 }
 .alt-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: 44px;
+  gap: 48px;
   align-items: center;
 }
 .alt-row.reverse {
@@ -1297,12 +1296,16 @@ td { color: var(--muted); }
   order: 1;
 }
 .alt-row-text h3 {
+  font-family: var(--serif);
+  font-weight: 500;
   margin: 0 0 12px;
-  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
-  line-height: 1.25;
+  font-size: clamp(1.4rem, 2.4vw, 1.85rem);
+  line-height: 1.2;
   color: var(--band-ink);
 }
 .alt-row-text p {
+  font-family: var(--serif);
+  font-size: 1.03rem;
   margin: 0 0 14px;
   color: var(--band-soft);
   line-height: 1.62;
@@ -1312,8 +1315,8 @@ td { color: var(--muted); }
   display: inline-block;
   color: var(--accent-bright);
   text-decoration: none;
-  font-family: var(--font-ui);
-  font-size: 0.94rem;
+  font-family: var(--serif);
+  font-size: 0.96rem;
   border-bottom: 1px solid transparent;
   transition: border-color 0.15s ease;
 }
