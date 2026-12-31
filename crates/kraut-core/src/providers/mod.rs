@@ -124,6 +124,34 @@ impl AnyProvider {
             Self::Gemini(p) => p.stream_message(req, on_delta).await,
         }
     }
+
+    /// Run [`Self::stream_message`] on a dedicated current-thread Tokio runtime,
+    /// polling `cancel` every 80 ms so hung HTTP streams abort promptly.
+    pub fn stream_message_blocking<F>(
+        &self,
+        req: &StreamRequest<'_>,
+        on_delta: F,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<StreamResponse, ProviderError>
+    where
+        F: FnMut(StreamDelta) + Send,
+    {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| ProviderError::Config(format!("failed to start async runtime: {e}")))?;
+        let cancel_wait = async {
+            while !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            }
+        };
+        rt.block_on(async {
+            tokio::select! {
+                res = self.stream_message(req, on_delta) => res,
+                () = cancel_wait => Err(ProviderError::Config("cancelled by user".to_string())),
+            }
+        })
+    }
 }
 
 /// Extract the next complete SSE frame separated by `\n\n` or `\r\n\r\n`.
