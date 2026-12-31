@@ -1,10 +1,12 @@
+use crate::tui_v2::image_preview::{
+    ImagePreviewCache, MAX_PREVIEW_IMAGES, PREVIEW_STRIP_HEIGHT, extract_png_attachments,
+};
 use crate::tui_v2::modals::{render_modal, render_pixel_grid_rows};
 use crate::tui_v2::theme::Theme;
 use crate::tui_v2::view_model::{
     ClickTarget, DiffLine, DiffLineKind, EffortLevelView, PermissionModeView,
     SANDBOX_CONFIG_ROW_COUNT, SANDBOX_ROW_CACHE_URL, SANDBOX_ROW_SECRETS_STORE, ScreenPhase,
-    ToolRunStatus, TranscriptEntry, TuiState, byte_idx_at_char, clamp_char_boundary,
-    sandbox_field_rows,
+    ToolRunStatus, TranscriptEntry, TuiState, sandbox_field_rows,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -20,6 +22,15 @@ const HEADER_OURLADY_GRID: &str = include_str!("../../../../art/ourlady-12.grid"
 
 /// Top-level render entry point for the Kraut Code v2 TUI.
 pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
+    render_app_with_images(frame, state, None);
+}
+
+/// Top-level render entry point with optional non-blocking PNG attachment previews.
+pub fn render_app_with_images(
+    frame: &mut Frame,
+    state: &mut TuiState,
+    images: Option<&mut ImagePreviewCache>,
+) {
     let area = frame.area();
     let theme = state.theme().for_terminal();
     state.click_regions.clear();
@@ -46,7 +57,7 @@ pub fn render_app(frame: &mut Frame, state: &mut TuiState) {
             state.status_message.as_deref(),
             &theme,
         ),
-        ScreenPhase::Main => render_main_screen(frame, area, state, &theme),
+        ScreenPhase::Main => render_main_screen_with_images(frame, area, state, &theme, images),
     }
 }
 
@@ -337,6 +348,16 @@ fn choice_line(label: &str, selected: bool, theme: &Theme) -> Line<'static> {
 
 /// Renders the clean, spacious main interactive screen matching Claude Code v2.1.358.
 pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
+    render_main_screen_with_images(frame, area, state, theme, None);
+}
+
+fn render_main_screen_with_images(
+    frame: &mut Frame,
+    area: Rect,
+    state: &mut TuiState,
+    theme: &Theme,
+    mut images: Option<&mut ImagePreviewCache>,
+) {
     if area.width < 10 || area.height < 6 {
         return;
     }
@@ -351,11 +372,30 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
         0
     };
 
+    let cached_preview_paths: Vec<std::path::PathBuf> = if area.height >= 20 {
+        if let Some(cache) = images.as_deref() {
+            extract_png_attachments(&state.input)
+                .into_iter()
+                .filter(|p| cache.contains(p))
+                .collect()
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+    let preview_height: u16 = if cached_preview_paths.is_empty() {
+        0
+    } else {
+        PREVIEW_STRIP_HEIGHT
+    };
+
     // Dynamic prompt height: 1..=6 lines, clamped so hint + rules + footer + >=1 convo row fit.
     let inner_input_w = area.width.saturating_sub(3) as usize; // "❯ " + 1 margin
     let prompt_content_lines = compute_wrapped_input_lines(&state.input, inner_input_w.max(1));
     let footer_height: u16 = if area.height >= 7 { 2 } else { 1 };
     let fixed_chrome = header_height
+        .saturating_add(preview_height)
         .saturating_add(3)
         .saturating_add(footer_height); // hint + top rule + bottom rule + footer
     let max_prompt = area
@@ -364,12 +404,13 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
         .clamp(1, 6);
     let prompt_lines = (prompt_content_lines as u16).clamp(1, max_prompt);
 
-    // Layout: Header | Conversation | Status Hint (◉ xhigh · /effort) | Top Rule | Prompt | Bottom Rule | Footer (2 lines)
+    // Layout: Header | Conversation | Preview Strip | Status Hint | Top Rule | Prompt | Bottom Rule | Footer
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(header_height),
             Constraint::Min(1),
+            Constraint::Length(preview_height),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(prompt_lines),
@@ -380,11 +421,12 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
 
     let header_area = chunks[0];
     let convo_area = chunks[1];
-    let hint_area = chunks[2];
-    let top_rule_area = chunks[3];
-    let prompt_area = chunks[4];
-    let bottom_rule_area = chunks[5];
-    let footer_area = chunks[6];
+    let preview_area = chunks[2];
+    let hint_area = chunks[3];
+    let top_rule_area = chunks[4];
+    let prompt_area = chunks[5];
+    let bottom_rule_area = chunks[6];
+    let footer_area = chunks[7];
 
     // 1. Top header block (only pinned in focus mode; normal mode scrolls with transcript)
     if header_height > 0 {
@@ -393,6 +435,36 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
 
     // 2. Scrollable conversation area
     render_transcript(frame, convo_area, state, theme);
+
+    // 2b. Compact inline PNG attachment preview strip right above the hint row
+    if preview_height > 0
+        && let Some(cache) = images.as_deref_mut()
+    {
+        let count = cached_preview_paths.len().min(MAX_PREVIEW_IMAGES);
+        if count > 0 && preview_area.width > 0 && preview_area.height > 0 {
+            let constraints = vec![Constraint::Ratio(1, count as u32); count];
+            let slots = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints(constraints)
+                .split(preview_area);
+            for (path, slot) in cached_preview_paths
+                .iter()
+                .take(count)
+                .zip(slots.iter().copied())
+            {
+                if slot.width > 0
+                    && slot.height > 0
+                    && let Some(protocol) = cache.get_mut(path)
+                {
+                    frame.render_stateful_widget(
+                        ratatui_image::StatefulImage::default(),
+                        slot,
+                        protocol,
+                    );
+                }
+            }
+        }
+    }
 
     // 3. Status hint row (`◉ xhigh · /effort` right-aligned)
     render_hint_row(frame, hint_area, state, theme);
@@ -410,7 +482,7 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
     );
 
     // 5. Prompt input (`❯ ...`)
-    let cursor_xy = render_prompt_input(frame, prompt_area, state, theme);
+    render_prompt_input(frame, prompt_area, state, theme);
 
     // 6. Footer permission mode line (`⏵⏵ bypass permissions on (shift+tab to cycle)`)
     render_footer(frame, footer_area, state, theme);
@@ -426,8 +498,6 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
         if let Some((x, y)) = modal_cursor {
             frame.set_cursor_position((x, y));
         }
-    } else if let Some((x, y)) = cursor_xy {
-        frame.set_cursor_position((x, y));
     }
 }
 
@@ -1682,85 +1752,42 @@ fn input_selection_style(theme: &Theme) -> Style {
     Style::default().fg(theme.selection_fg).bg(bg)
 }
 
-fn render_prompt_input(
-    frame: &mut Frame,
-    area: Rect,
-    state: &TuiState,
-    theme: &Theme,
-) -> Option<(u16, u16)> {
-    let prompt_prefix = "❯ ";
-    let prefix_w = 2u16;
-    let avail_w = area.width.saturating_sub(prefix_w).max(1) as usize;
-    let sel_range = state.selection_char_range();
-    let sel_style = input_selection_style(theme);
-    let fg_style = Style::default().fg(theme.fg);
+fn render_prompt_input(frame: &mut Frame, area: Rect, state: &mut TuiState, theme: &Theme) {
+    let prefix_w = 2u16.min(area.width);
+    let gutter_area = Rect::new(area.x, area.y, prefix_w, area.height);
+    let editor_area = Rect::new(
+        area.x.saturating_add(prefix_w),
+        area.y,
+        area.width.saturating_sub(prefix_w),
+        area.height,
+    );
 
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let input_lines: Vec<&str> = if state.input.is_empty() {
-        vec![""]
-    } else {
-        state.input.split('\n').collect()
-    };
-
-    let mut char_cursor = 0usize;
-    for (idx, part) in input_lines.iter().enumerate() {
-        let prefix = if idx == 0 {
-            Span::styled(
-                prompt_prefix,
-                Style::default()
-                    .fg(theme.user_prompt)
-                    .add_modifier(Modifier::BOLD),
-            )
+    let gutter_style = Style::default()
+        .fg(theme.user_prompt)
+        .add_modifier(Modifier::BOLD);
+    let mut gutter_lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
+    for row in 0..area.height {
+        if row == 0 {
+            gutter_lines.push(Line::from(Span::styled("❯ ", gutter_style)));
         } else {
-            Span::raw("  ")
-        };
-        let part_chars = part.chars().count();
-        let line_start = char_cursor;
-        let line_end = line_start + part_chars;
-        char_cursor = line_end + 1; // account for '\n'
-
-        let mut spans = vec![prefix];
-        if let Some((ss, se)) = sel_range {
-            let ov_start = ss.max(line_start);
-            let ov_end = se.min(line_end);
-            if ov_start < ov_end {
-                let b_start = byte_idx_at_char(part, ov_start - line_start);
-                let b_end = byte_idx_at_char(part, ov_end - line_start);
-                if b_start > 0 {
-                    spans.push(Span::styled(part[..b_start].to_string(), fg_style));
-                }
-                spans.push(Span::styled(part[b_start..b_end].to_string(), sel_style));
-                if b_end < part.len() {
-                    spans.push(Span::styled(part[b_end..].to_string(), fg_style));
-                }
-            } else {
-                spans.push(Span::styled((*part).to_string(), fg_style));
-            }
-        } else {
-            spans.push(Span::styled((*part).to_string(), fg_style));
+            gutter_lines.push(Line::from("  "));
         }
-        lines.push(Line::from(spans));
     }
+    frame.render_widget(Paragraph::new(gutter_lines), gutter_area);
 
-    // Scroll vertically within prompt area if > 6 lines
-    let clamped_cursor = clamp_char_boundary(&state.input, state.cursor_pos);
-    let before_cursor = &state.input[..clamped_cursor];
-    let (cur_row, cur_col) = compute_cursor_row_col(before_cursor, avail_w);
-    let visible_h = area.height as usize;
-    let scroll_y = cur_row.saturating_sub(visible_h.saturating_sub(1));
-
-    let paragraph = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((scroll_y as u16, 0));
-    frame.render_widget(paragraph, area);
-
-    let screen_x =
-        area.x + prefix_w + (cur_col as u16).min(area.width.saturating_sub(prefix_w + 1));
-    let screen_y = area.y + (cur_row - scroll_y) as u16;
-    if screen_y < area.y + area.height {
-        Some((screen_x, screen_y))
-    } else {
-        None
+    state.editor.set_style(Style::default().fg(theme.fg));
+    state
+        .editor
+        .set_selection_style(input_selection_style(theme));
+    state
+        .editor
+        .set_cursor_style(if state.active_modal.is_none() {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        });
+    if editor_area.width > 0 && editor_area.height > 0 {
+        frame.render_widget(&state.editor, editor_area);
     }
 }
 
@@ -2248,23 +2275,4 @@ fn compute_wrapped_input_lines(input: &str, width: usize) -> usize {
             if len == 0 { 1 } else { len.div_ceil(w) }
         })
         .sum()
-}
-
-fn compute_cursor_row_col(before_cursor: &str, width: usize) -> (usize, usize) {
-    let w = width.max(1);
-    let mut row = 0usize;
-    let mut col = 0usize;
-    for ch in before_cursor.chars() {
-        if ch == '\n' {
-            row += 1;
-            col = 0;
-        } else {
-            col += 1;
-            if col >= w {
-                row += 1;
-                col = 0;
-            }
-        }
-    }
-    (row, col)
 }

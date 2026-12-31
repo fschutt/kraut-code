@@ -1581,6 +1581,7 @@ pub struct TuiState {
     pub cursor_pos: usize, // byte offset (always on char boundary)
     /// Optional selection anchor as a UTF-8 char index into `input`.
     pub input_selection_anchor: Option<usize>,
+    pub editor: ratatui_textarea::TextArea<'static>,
     pub history: Vec<String>,
     pub history_idx: Option<usize>,
     pub draft_before_history: String,
@@ -1675,6 +1676,7 @@ impl TuiState {
             input: String::new(),
             cursor_pos: 0,
             input_selection_anchor: None,
+            editor: new_prompt_editor(),
             history: Vec::new(),
             history_idx: None,
             draft_before_history: String::new(),
@@ -1866,14 +1868,47 @@ impl TuiState {
         ))
     }
 
+    /// Rebuilds `self.editor` to mirror `self.input`, `self.cursor_pos`, and `self.input_selection_anchor`.
+    pub fn sync_editor(&mut self) {
+        let mut lines: Vec<String> = self.input.split('\n').map(String::from).collect();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+        let mut editor = ratatui_textarea::TextArea::new(lines);
+        editor.set_wrap_mode(ratatui_textarea::WrapMode::WordOrGlyph);
+        editor.set_cursor_line_style(ratatui::style::Style::default());
+        let cur_pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        let (cur_row, cur_col) = byte_offset_to_row_col(&self.input, cur_pos);
+        if let Some(anchor_chars) = self.input_selection_anchor {
+            let anchor_bytes = byte_idx_at_char(&self.input, anchor_chars);
+            if anchor_bytes != cur_pos {
+                let (anc_row, anc_col) = byte_offset_to_row_col(&self.input, anchor_bytes);
+                editor.move_cursor(ratatui_textarea::CursorMove::Jump(anc_row, anc_col));
+                editor.start_selection();
+                editor.move_cursor(ratatui_textarea::CursorMove::Jump(cur_row, cur_col));
+            } else {
+                editor.cancel_selection();
+                editor.move_cursor(ratatui_textarea::CursorMove::Jump(cur_row, cur_col));
+            }
+        } else {
+            editor.cancel_selection();
+            editor.move_cursor(ratatui_textarea::CursorMove::Jump(cur_row, cur_col));
+        }
+        self.editor = editor;
+    }
+
     pub fn clear_selection(&mut self) {
         self.input_selection_anchor = None;
+        self.sync_editor();
     }
 
     /// Deletes the active selection if non-empty, leaving the cursor at selection start.
     pub fn delete_selection(&mut self) -> bool {
         let Some((sb, eb)) = self.selection_byte_range() else {
-            self.input_selection_anchor = None;
+            let had_anchor = self.input_selection_anchor.take().is_some();
+            if had_anchor {
+                self.sync_editor();
+            }
             return false;
         };
         if sb < eb && eb <= self.input.len() {
@@ -1882,9 +1917,11 @@ impl TuiState {
             self.input_selection_anchor = None;
             self.slash_dismissed = false;
             self.slash_selected = 0;
+            self.sync_editor();
             true
         } else {
             self.input_selection_anchor = None;
+            self.sync_editor();
             false
         }
     }
@@ -1898,6 +1935,7 @@ impl TuiState {
             self.input_selection_anchor = Some(0);
             self.cursor_pos = self.input.len();
         }
+        self.sync_editor();
     }
 
     /// Replaces the active selection (or inserts at cursor) with `text`.
@@ -1908,6 +1946,7 @@ impl TuiState {
         self.cursor_pos = pos + text.len();
         self.slash_dismissed = false;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     /// Insert a character at `self.cursor_pos`, replacing any active selection.
@@ -1918,6 +1957,7 @@ impl TuiState {
         self.cursor_pos += c.len_utf8();
         self.slash_dismissed = false;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     /// Delete the active selection, or the character immediately before `self.cursor_pos`.
@@ -1928,6 +1968,7 @@ impl TuiState {
         let pos = clamp_char_boundary(&self.input, self.cursor_pos);
         if pos == 0 {
             self.cursor_pos = 0;
+            self.sync_editor();
             return;
         }
         let prev = prev_char_boundary(&self.input, pos);
@@ -1935,6 +1976,7 @@ impl TuiState {
         self.cursor_pos = prev;
         self.slash_dismissed = false;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     /// Delete the active selection, or the character immediately at `self.cursor_pos`.
@@ -1945,52 +1987,62 @@ impl TuiState {
         let pos = clamp_char_boundary(&self.input, self.cursor_pos);
         if pos >= self.input.len() {
             self.cursor_pos = self.input.len();
+            self.sync_editor();
             return;
         }
         let next = next_char_boundary(&self.input, pos);
         self.input.drain(pos..next);
         self.cursor_pos = pos;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     pub fn move_cursor_left(&mut self) {
         if let Some((sb, _)) = self.selection_byte_range() {
             self.cursor_pos = sb;
             self.input_selection_anchor = None;
+            self.sync_editor();
             return;
         }
         self.input_selection_anchor = None;
         self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
+        self.sync_editor();
     }
 
     pub fn move_cursor_right(&mut self) {
         if let Some((_, eb)) = self.selection_byte_range() {
             self.cursor_pos = eb;
             self.input_selection_anchor = None;
+            self.sync_editor();
             return;
         }
         self.input_selection_anchor = None;
         self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
+        self.sync_editor();
     }
 
     pub fn move_cursor_home(&mut self) {
         self.input_selection_anchor = None;
         self.cursor_pos = 0;
+        self.sync_editor();
     }
 
     pub fn move_cursor_end(&mut self) {
         self.input_selection_anchor = None;
         self.cursor_pos = self.input.len();
+        self.sync_editor();
     }
 
     pub fn move_cursor_word_left(&mut self) {
         self.input_selection_anchor = None;
         self.cursor_pos = prev_word_boundary(&self.input, self.cursor_pos);
+        self.sync_editor();
     }
 
     pub fn move_cursor_word_right(&mut self) {
         self.input_selection_anchor = None;
         self.cursor_pos = next_word_boundary(&self.input, self.cursor_pos);
+        self.sync_editor();
     }
 
     fn ensure_selection_anchor(&mut self) {
@@ -2009,36 +2061,42 @@ impl TuiState {
         self.ensure_selection_anchor();
         self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn extend_selection_right(&mut self) {
         self.ensure_selection_anchor();
         self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn extend_selection_home(&mut self) {
         self.ensure_selection_anchor();
         self.cursor_pos = 0;
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn extend_selection_end(&mut self) {
         self.ensure_selection_anchor();
         self.cursor_pos = self.input.len();
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn extend_selection_word_left(&mut self) {
         self.ensure_selection_anchor();
         self.cursor_pos = prev_word_boundary(&self.input, self.cursor_pos);
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn extend_selection_word_right(&mut self) {
         self.ensure_selection_anchor();
         self.cursor_pos = next_word_boundary(&self.input, self.cursor_pos);
         self.normalize_selection_after_move();
+        self.sync_editor();
     }
 
     pub fn clear_input(&mut self) {
@@ -2048,6 +2106,7 @@ impl TuiState {
         self.slash_selected = 0;
         self.slash_dismissed = false;
         self.history_idx = None;
+        self.sync_editor();
     }
 
     pub fn set_input(&mut self, text: String) {
@@ -2055,6 +2114,7 @@ impl TuiState {
         self.input = text;
         self.input_selection_anchor = None;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     pub fn delete_word_back(&mut self) {
@@ -2064,6 +2124,7 @@ impl TuiState {
         let pos = clamp_char_boundary(&self.input, self.cursor_pos);
         if pos == 0 {
             self.cursor_pos = 0;
+            self.sync_editor();
             return;
         }
         let idx = prev_word_boundary(&self.input, pos);
@@ -2071,6 +2132,7 @@ impl TuiState {
         self.cursor_pos = idx;
         self.slash_dismissed = false;
         self.slash_selected = 0;
+        self.sync_editor();
     }
 
     pub fn delete_word_forward(&mut self) {
@@ -2080,6 +2142,7 @@ impl TuiState {
         let pos = clamp_char_boundary(&self.input, self.cursor_pos);
         if pos >= self.input.len() {
             self.cursor_pos = self.input.len();
+            self.sync_editor();
             return;
         }
         let end = next_word_boundary(&self.input, pos);
@@ -2087,6 +2150,28 @@ impl TuiState {
         self.cursor_pos = pos;
         self.slash_dismissed = false;
         self.slash_selected = 0;
+        self.sync_editor();
+    }
+
+    pub fn kill_to_line_start(&mut self) {
+        if self.delete_selection() {
+            return;
+        }
+        let end = clamp_char_boundary(&self.input, self.cursor_pos);
+        self.input.drain(..end);
+        self.cursor_pos = 0;
+        self.input_selection_anchor = None;
+        self.sync_editor();
+    }
+
+    pub fn kill_to_line_end(&mut self) {
+        if self.delete_selection() {
+            return;
+        }
+        let pos = clamp_char_boundary(&self.input, self.cursor_pos);
+        self.input.truncate(pos);
+        self.input_selection_anchor = None;
+        self.sync_editor();
     }
 
     /// Apply a `TuiEvent` coming from the host/agent runtime.
@@ -2449,6 +2534,31 @@ impl TuiState {
             }
         }
     }
+}
+
+fn new_prompt_editor() -> ratatui_textarea::TextArea<'static> {
+    let mut editor = ratatui_textarea::TextArea::default();
+    editor.set_wrap_mode(ratatui_textarea::WrapMode::WordOrGlyph);
+    editor.set_cursor_line_style(ratatui::style::Style::default());
+    editor
+}
+
+fn byte_offset_to_row_col(text: &str, byte_idx: usize) -> (u16, u16) {
+    let clamped = clamp_char_boundary(text, byte_idx);
+    let mut row: usize = 0;
+    let mut col: usize = 0;
+    for ch in text[..clamped].chars() {
+        if ch == '\n' {
+            row = row.saturating_add(1);
+            col = 0;
+        } else {
+            col = col.saturating_add(1);
+        }
+    }
+    (
+        u16::try_from(row).unwrap_or(u16::MAX),
+        u16::try_from(col).unwrap_or(u16::MAX),
+    )
 }
 
 pub fn char_count(s: &str) -> usize {

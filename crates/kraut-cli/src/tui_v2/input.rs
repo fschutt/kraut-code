@@ -3,7 +3,7 @@ use crate::tui_v2::view_model::{
     ActiveModal, BackgroundActionKind, BackgroundModalState, ClickTarget, EffortLevelView, HelpTab,
     PermissionChoice, PermissionModeView, SANDBOX_CONFIG_ROW_COUNT, SANDBOX_FIELD_COUNT,
     SandboxModalTab, ScreenPhase, TuiCommand, TuiExit, TuiState, apply_sandbox_edit,
-    clamp_char_boundary, sandbox_field_edit_seed, toggle_sandbox_field,
+    sandbox_field_edit_seed, toggle_sandbox_field,
 };
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -912,20 +912,11 @@ fn handle_main_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
             Vec::new()
         }
         KeyCode::Char('u') if ctrl => {
-            if !state.delete_selection() {
-                let end = clamp_char_boundary(&state.input, state.cursor_pos);
-                state.input.drain(..end);
-                state.cursor_pos = 0;
-                state.clear_selection();
-            }
+            state.kill_to_line_start();
             Vec::new()
         }
         KeyCode::Char('k') if ctrl => {
-            if !state.delete_selection() {
-                let pos = clamp_char_boundary(&state.input, state.cursor_pos);
-                state.input.truncate(pos);
-                state.clear_selection();
-            }
+            state.kill_to_line_end();
             Vec::new()
         }
         KeyCode::Delete => {

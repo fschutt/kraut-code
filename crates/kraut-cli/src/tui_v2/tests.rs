@@ -1706,3 +1706,114 @@ fn mouse_hover_highlights_slash_popup_and_effort_picker() {
         Some(ActiveModal::EffortPicker { selected: 3 })
     ));
 }
+
+#[test]
+fn editor_sync_mirrors_multiline_selection_and_kill_line() {
+    let editor_lines = |s: &TuiState| -> Vec<String> { s.editor.lines().to_vec() };
+    let mut s = sample_state(false);
+    s.set_input("hello\nworld".into());
+    assert_eq!(editor_lines(&s), vec!["hello", "world"]);
+    assert_eq!(s.editor.cursor(), (1, 5));
+
+    // Ctrl+U kills everything before the cursor and updates TextArea.
+    s.move_cursor_left();
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(s.input, "d");
+    assert_eq!(editor_lines(&s), vec!["d"]);
+    assert_eq!(s.editor.cursor(), (0, 0));
+
+    // Ctrl+K kills everything after the cursor and updates TextArea.
+    s.set_input("alpha beta".into());
+    s.move_cursor_home();
+    s.move_cursor_word_right();
+    let _ = handle_key_event(
+        &mut s,
+        KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
+    );
+    assert_eq!(s.input, "alpha ");
+    assert_eq!(editor_lines(&s), vec!["alpha "]);
+
+    // Multiline selection mirrors into TextArea and renders cleanly with gutter.
+    s.set_input("ab\ncd".into());
+    s.select_all_input();
+    assert_eq!(s.editor.selection_range(), Some(((0, 0), (1, 2))));
+    let screen = render_to_string(&mut s, 60, 12);
+    assert!(screen.contains('❯'));
+    assert!(screen.contains("ab"));
+    assert!(screen.contains("cd"));
+}
+
+#[test]
+fn image_preview_extracts_unique_pngs_and_renders_strip() {
+    use crate::tui_v2::image_preview::{ImagePreviewCache, extract_png_attachments, load_png_file};
+    use crate::tui_v2::render::render_app_with_images;
+    use std::path::PathBuf;
+
+    let extracted = extract_png_attachments(
+        "see @notes.md @/tmp/one.PNG, @/tmp/one.png @/tmp/two.png @/tmp/three.png @/tmp/four.png @/tmp/five.png",
+    );
+    assert_eq!(
+        extracted,
+        vec![
+            PathBuf::from("/tmp/one.PNG"),
+            PathBuf::from("/tmp/one.png"),
+            PathBuf::from("/tmp/two.png"),
+            PathBuf::from("/tmp/three.png"),
+        ]
+    );
+    let dedup = extract_png_attachments("@/tmp/dup.png @/tmp/dup.png,");
+    assert_eq!(dedup, vec![PathBuf::from("/tmp/dup.png")]);
+
+    let dir = std::env::temp_dir().join(format!("kraut_img_preview_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(load_png_file(&dir).is_none());
+
+    let png_path = dir.join("tiny.png");
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        2,
+        2,
+        image::Rgba([255, 128, 0, 255]),
+    ));
+    img.save_with_format(&png_path, image::ImageFormat::Png)
+        .unwrap();
+    assert!(load_png_file(&dir.join("missing.png")).is_none());
+    let loaded = load_png_file(&png_path).expect("valid PNG should decode");
+
+    let mut cache = ImagePreviewCache::new();
+    cache.insert_decoded(PathBuf::from("/tmp/p1.png"), loaded.clone());
+    cache.insert_decoded(PathBuf::from("/tmp/p2.png"), loaded.clone());
+    cache.insert_decoded(PathBuf::from("/tmp/p3.png"), loaded.clone());
+    cache.insert_decoded(PathBuf::from("/tmp/p4.png"), loaded.clone());
+    cache.insert_decoded(png_path.clone(), loaded);
+    assert!(!cache.contains(&PathBuf::from("/tmp/p1.png")));
+    assert!(cache.contains(&png_path));
+
+    let mut s = sample_state(false);
+    s.set_input(format!("@{} describe", png_path.display()));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|f| render_app_with_images(f, &mut s, None))
+        .unwrap();
+    let without_preview_h = s.last_viewport_height;
+    terminal
+        .draw(|f| render_app_with_images(f, &mut s, Some(&mut cache)))
+        .unwrap();
+    let tall = buffer_to_string(&terminal);
+    assert!(tall.contains("describe"));
+    assert_eq!(s.last_viewport_height + 4, without_preview_h);
+
+    let mut short_term = Terminal::new(TestBackend::new(80, 16)).unwrap();
+    short_term
+        .draw(|f| render_app_with_images(f, &mut s, None))
+        .unwrap();
+    let short_without_h = s.last_viewport_height;
+    short_term
+        .draw(|f| render_app_with_images(f, &mut s, Some(&mut cache)))
+        .unwrap();
+    assert_eq!(s.last_viewport_height, short_without_h);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

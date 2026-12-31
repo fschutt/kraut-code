@@ -215,6 +215,10 @@ pub use x402_budget::{
 pub fn ensure_tls_provider() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
+        // NOTE: `rustls` deprecates `ring::default_provider()` due to lacking PQ key exchange
+        // (`X25519MLKEM768`). Kept here to avoid `aws-lc-sys` C/CMake bloat until a pure-Rust
+        // PQ TLS provider is wired; `aws-lc-rs` can be swapped in if PQ TLS is prioritized over size.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }

@@ -1587,7 +1587,7 @@ fn render_usage_modal(frame: &mut Frame, area: Rect, state: &TuiState, theme: &T
             ),
             Span::styled("● ", Style::default().fg(active_pcolor)),
             Span::styled(
-                state.provider_name.as_str(),
+                state.provider_name.clone(),
                 Style::default()
                     .fg(active_pcolor)
                     .add_modifier(Modifier::BOLD),

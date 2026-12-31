@@ -1,3 +1,4 @@
+pub mod image_preview;
 pub mod input;
 pub mod modals;
 pub mod render;
@@ -43,6 +44,7 @@ use futures::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -101,11 +103,33 @@ pub async fn run_tui_v2(
 fn draw_sync(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     state: &mut TuiState,
+    img_cache: &mut image_preview::ImagePreviewCache,
 ) -> io::Result<()> {
     let _ = execute!(terminal.backend_mut(), BeginSynchronizedUpdate);
-    let res = terminal.draw(|f| render_app(f, state)).map(|_| ());
+    let res = terminal
+        .draw(|f| render::render_app_with_images(f, state, Some(img_cache)))
+        .map(|_| ());
     let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
     res
+}
+
+fn schedule_missing_png_previews(
+    img_cache: &mut image_preview::ImagePreviewCache,
+    input: &str,
+    img_tx: &mpsc::UnboundedSender<(PathBuf, Option<image::DynamicImage>)>,
+) {
+    for path in image_preview::extract_png_attachments(input) {
+        if img_cache.contains(&path) || img_cache.is_failed(&path) || img_cache.is_in_flight(&path)
+        {
+            continue;
+        }
+        img_cache.mark_in_flight(path.clone());
+        let tx = img_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let img = image_preview::load_png_file(&path);
+            let _ = tx.send((path, img));
+        });
+    }
 }
 
 fn current_term_progress(state: &TuiState) -> term_ext::TermProgress {
@@ -139,11 +163,14 @@ async fn event_loop(
     }
     let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<bool>();
     let mut clip_in_flight = false;
+    let mut img_cache = image_preview::ImagePreviewCache::new();
+    let (img_tx, mut img_rx) = mpsc::unbounded_channel::<(PathBuf, Option<image::DynamicImage>)>();
     let mut last_progress = term_ext::TermProgress::Clear;
     let mut focused = true;
     let mut was_busy = state.busy;
 
-    draw_sync(terminal, state)?;
+    schedule_missing_png_previews(&mut img_cache, &state.input, &img_tx);
+    draw_sync(terminal, state, &mut img_cache)?;
 
     loop {
         tokio::select! {
@@ -176,15 +203,19 @@ async fn event_loop(
                     }
                 }
                 if needs_draw {
-                    draw_sync(terminal, state)?;
+                    draw_sync(terminal, state, &mut img_cache)?;
                 }
             }
             Some(has_img) = clip_rx.recv() => {
                 clip_in_flight = false;
                 if state.clipboard_has_image != has_img {
                     state.clipboard_has_image = has_img;
-                    draw_sync(terminal, state)?;
+                    draw_sync(terminal, state, &mut img_cache)?;
                 }
+            }
+            Some((path, maybe_img)) = img_rx.recv() => {
+                img_cache.finish_load(path, maybe_img);
+                draw_sync(terminal, state, &mut img_cache)?;
             }
             maybe_ev = event_rx.recv() => {
                 match maybe_ev {
@@ -218,7 +249,8 @@ async fn event_loop(
                             );
                         }
                         was_busy = state.busy;
-                        draw_sync(terminal, state)?;
+                        schedule_missing_png_previews(&mut img_cache, &state.input, &img_tx);
+                        draw_sync(terminal, state, &mut img_cache)?;
                     }
                     None => {
                         return Ok(TuiExit::ChannelClosed);
@@ -243,7 +275,8 @@ async fn event_loop(
                                 let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
                             }
                         }
-                        draw_sync(terminal, state)?;
+                        schedule_missing_png_previews(&mut img_cache, &state.input, &img_tx);
+                        draw_sync(terminal, state, &mut img_cache)?;
                     }
                     Some(Ok(Event::Mouse(mouse))) => {
                         let (cmds, needs_redraw) = handle_mouse_event_redraw(state, mouse);
@@ -254,12 +287,13 @@ async fn event_loop(
                             return Ok(state.quit_exit.unwrap_or(TuiExit::Quit));
                         }
                         if needs_redraw {
-                            draw_sync(terminal, state)?;
+                            draw_sync(terminal, state, &mut img_cache)?;
                         }
                     }
                     Some(Ok(Event::Paste(text))) => {
                         handle_paste_event(state, &text);
-                        draw_sync(terminal, state)?;
+                        schedule_missing_png_previews(&mut img_cache, &state.input, &img_tx);
+                        draw_sync(terminal, state, &mut img_cache)?;
                     }
                     Some(Ok(Event::FocusGained)) => {
                         focused = true;
@@ -269,7 +303,7 @@ async fn event_loop(
                     }
                     Some(Ok(Event::Resize(_, _))) => {
                         let _ = terminal.clear();
-                        draw_sync(terminal, state)?;
+                        draw_sync(terminal, state, &mut img_cache)?;
                     }
                     Some(Err(err)) => {
                         return Err(err.into());
