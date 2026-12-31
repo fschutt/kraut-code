@@ -404,7 +404,12 @@ fn help_docs_tab_renders_markdown_and_switches_topics() {
     );
     let screen6 = render_to_string(&mut s, 100, 30);
     assert!(screen6.contains("Updates, SHA-384 & PQC Signing"));
-    assert!(screen6.contains("Suite 4"));
+    assert!(screen6.contains("kraut update --check"));
+
+    // Scroll down to verify the PQC section is reachable.
+    handle_key_event(&mut s, KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+    let screen6_scrolled = render_to_string(&mut s, 100, 30);
+    assert!(screen6_scrolled.contains("Suite 4"));
 }
 
 #[test]
