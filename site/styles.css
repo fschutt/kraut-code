@@ -1642,6 +1642,11 @@ td { color: var(--muted); }
   gap: 12px;
   margin: 10px 0 24px;
 }
+.docs-card.is-missing {
+  opacity: 0.55;
+  cursor: default;
+  pointer-events: none;
+}
 .docs-card {
   display: block;
   background:

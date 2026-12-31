@@ -109,7 +109,6 @@
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
           <li><a href="/releases/#gui-binaries">CLI + GUI</a></li>
-          <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
           <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>
       </div>
@@ -146,61 +145,42 @@
               <p><a href="/releases/changelog/">Full changelog (older releases) →</a></p>
             </div>
 
-            <nav class="release-jump" aria-label="Release sections">
-              <strong class="docs-jump-label">Jump to:</strong>
-              <ul>
-                <li><a href="#gui-binaries">CLI + GUI</a></li>
-                <li><a href="#cli-binaries">CLI Binaries</a></li>
-                <li><a href="#verification">Verification &amp; Docs</a></li>
-                <li><a href="/releases/changelog/">Changelog</a></li>
-                <li><a href="#source">Source</a></li>
-              </ul>
-            </nav>
-
-            <h2 id="gui-binaries" class="release-section-title">CLI + GUI</h2>
-            <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-apple-darwin.tar.gz">
-                <h4>macOS (Apple Silicon)</h4>
-                <p>kraut-with-gui-aarch64-apple-darwin.tar.gz</p>
-              </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz">
-                <h4>Linux (x86_64)</h4>
-                <p>kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz</p>
-              </a>
-            </div>
-
-            <h2 id="cli-binaries" class="release-section-title">CLI-Only Binaries</h2>
+            <h2 id="gui-binaries" class="release-section-title">Downloads (CLI + GUI)</h2>
             <h3>macOS</h3>
             <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-apple-darwin.tar.gz">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-apple-darwin.tar.gz">
                 <h4>Apple Silicon (ARM64)</h4>
-                <p>kraut-aarch64-apple-darwin.tar.gz</p>
+                <p>kraut-with-gui-aarch64-apple-darwin.tar.gz</p>
               </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-apple-darwin.tar.gz">
+              <span class="docs-card is-missing" aria-disabled="true">
                 <h4>Intel (x86_64)</h4>
-                <p>kraut-x86_64-apple-darwin.tar.gz</p>
-              </a>
+                <p>not built with GUI for v0.1.8</p>
+              </span>
             </div>
             <h3>Linux</h3>
             <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-unknown-linux-gnu.tar.gz">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz">
                 <h4>x86_64</h4>
-                <p>kraut-x86_64-unknown-linux-gnu.tar.gz</p>
+                <p>kraut-with-gui-x86_64-unknown-linux-gnu.tar.gz</p>
               </a>
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-aarch64-unknown-linux-gnu.tar.gz">
+              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-with-gui-aarch64-unknown-linux-gnu.tar.gz">
                 <h4>ARM64</h4>
-                <p>kraut-aarch64-unknown-linux-gnu.tar.gz</p>
+                <p>kraut-with-gui-aarch64-unknown-linux-gnu.tar.gz</p>
               </a>
             </div>
             <h3>Windows</h3>
             <div class="docs-card-grid">
-              <a class="docs-card" href="https://github.com/fschutt/kraut-code/releases/download/v0.1.8/kraut-x86_64-pc-windows-msvc.zip">
+              <span class="docs-card is-missing" aria-disabled="true">
                 <h4>x86_64</h4>
-                <p>kraut-x86_64-pc-windows-msvc.zip</p>
-              </a>
+                <p>not built with GUI for v0.1.8</p>
+              </span>
+              <span class="docs-card is-missing" aria-disabled="true">
+                <h4>ARM64</h4>
+                <p>not built for v0.1.8</p>
+              </span>
             </div>
 
-            <h2 id="verification" class="release-section-title">Verification &amp; Docs</h2>
+            <h2 id="verification" class="release-section-title">Verification</h2>
             <div class="docs-card-grid">
               <a class="docs-card" href="/docs/updates-and-signing">
                 <h4>SHA-384 &amp; PQC Signing</h4>

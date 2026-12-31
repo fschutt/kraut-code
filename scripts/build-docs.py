@@ -1426,7 +1426,6 @@ def page_shell(
         <p aria-hidden="true">Downloads</p>
         <ul aria-label="Downloads">
           <li><a href="/releases/#gui-binaries">CLI + GUI</a></li>
-          <li><a href="/releases/#cli-binaries">CLI-Only Binaries</a></li>
           <li><a href="/releases/changelog/">Changelog</a></li>
         </ul>
       </div>
