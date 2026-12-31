@@ -128,8 +128,15 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
         return;
     }
 
-    // Dynamic header height: 4 lines normal (3 text + 1 spacer), 1 line in focus mode.
-    let header_height: u16 = if state.config.focus_mode { 1 } else { 4 };
+    // Dynamic header height: 1 line in focus mode, 10 lines when Our Lady Braille portrait fits
+    // (9 lines + 1 spacer), or 4 lines on compact terminals.
+    let header_height: u16 = if state.config.focus_mode {
+        1
+    } else if area.height >= 22 {
+        10
+    } else {
+        4
+    };
 
     // Dynamic prompt height: 1..=6 lines based on actual input newlines / wrapping.
     let inner_input_w = area.width.saturating_sub(3) as usize; // "❯ " + 1 margin
@@ -201,26 +208,19 @@ pub fn render_main_screen(frame: &mut Frame, area: Rect, state: &mut TuiState, t
     }
 }
 
+const OURLADY_MASCOT: &str = include_str!("../../../../art/ourlady-12.txt");
+
 fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme) {
-    let noodle_primary = if theme.id == crate::tui_v2::theme::ThemeId::Ansi {
-        theme.accent
-    } else {
-        ratatui::style::Color::Rgb(235, 114, 38)
+    let marian_blue = match theme.id {
+        crate::tui_v2::theme::ThemeId::Ansi => ratatui::style::Color::Blue,
+        crate::tui_v2::theme::ThemeId::Light => ratatui::style::Color::Rgb(32, 98, 204),
+        _ => ratatui::style::Color::Rgb(96, 168, 252),
     };
-    let noodle_bright = if theme.id == crate::tui_v2::theme::ThemeId::Ansi {
-        theme.warning
-    } else {
-        ratatui::style::Color::Rgb(255, 178, 86)
-    };
+    let art_style = Style::default().fg(marian_blue);
 
     if state.config.focus_mode {
         let line = Line::from(vec![
-            Span::styled(
-                " ~∿~ ",
-                Style::default()
-                    .fg(noodle_primary)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(" ✝ ", art_style.add_modifier(Modifier::BOLD)),
             Span::styled(
                 format!("{} v{}", state.app_name, state.app_version),
                 Style::default()
@@ -236,17 +236,8 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
         return;
     }
 
-    // Orange spaghetti mascot (playful nod to the Claude icon)
-    let noodle_style = Style::default()
-        .fg(noodle_primary)
-        .add_modifier(Modifier::BOLD);
-    let eye_style = Style::default()
-        .fg(noodle_bright)
-        .add_modifier(Modifier::BOLD);
-
-    let lines = vec![
-        Line::from(vec![
-            Span::styled("  ~╭∿∿╮~   ", noodle_style),
+    let meta_lines = [
+        vec![
             Span::styled(
                 state.app_name.clone(),
                 Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
@@ -255,11 +246,8 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
                 format!(" v{}", state.app_version),
                 Style::default().fg(theme.fg_muted),
             ),
-        ]),
-        Line::from(vec![
-            Span::styled(" ∿(", noodle_style),
-            Span::styled("•◡•", eye_style),
-            Span::styled(")∿  ", noodle_style),
+        ],
+        vec![
             Span::styled(
                 state.model_name.clone(),
                 Style::default().fg(theme.fg_muted),
@@ -274,14 +262,41 @@ fn render_header(frame: &mut Frame, area: Rect, state: &TuiState, theme: &Theme)
                 state.provider_name.clone(),
                 Style::default().fg(theme.fg_muted),
             ),
-        ]),
-        Line::from(vec![
-            Span::styled("  ╰∿~∿~╯   ", noodle_style),
-            Span::styled(state.cwd_display.clone(), Style::default().fg(theme.fg_dim)),
-        ]),
-        Line::from(""),
+        ],
+        vec![Span::styled(
+            state.cwd_display.clone(),
+            Style::default().fg(theme.fg_dim),
+        )],
     ];
 
+    // Full Our Lady Braille mascot (from deskewed art/ourlady-12.txt) when vertical space allows.
+    if area.height >= 10 {
+        let mut lines: Vec<Line<'static>> = Vec::with_capacity(10);
+        for (idx, art_row) in OURLADY_MASCOT.lines().take(9).enumerate() {
+            let mut spans = vec![
+                Span::raw("  "),
+                Span::styled(art_row.to_string(), art_style),
+                Span::raw("   "),
+            ];
+            if (2..=4).contains(&idx) {
+                spans.extend(meta_lines[idx - 2].iter().cloned());
+            }
+            lines.push(Line::from(spans));
+        }
+        lines.push(Line::from(""));
+        frame.render_widget(Paragraph::new(lines), area);
+        return;
+    }
+
+    // Compact fallback for short terminals (<22 rows).
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(4);
+    for (idx, row) in meta_lines.into_iter().enumerate() {
+        let badge = if idx == 0 { "  ✝  " } else { "     " };
+        let mut spans = vec![Span::styled(badge, art_style.add_modifier(Modifier::BOLD))];
+        spans.extend(row);
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::from(""));
     frame.render_widget(Paragraph::new(lines), area);
 }
 

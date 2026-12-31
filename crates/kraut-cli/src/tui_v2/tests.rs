@@ -321,28 +321,33 @@ fn input_shift_tab_cycles_mode_and_theme_preview_reverts_on_esc() {
 }
 
 #[test]
-fn header_renders_orange_spaghetti_mascot() {
+fn header_renders_ourlady_braille_mascot_in_marian_blue() {
     let mut s = sample_state(false);
-    let backend = TestBackend::new(88, 24);
+    let backend = TestBackend::new(88, 28);
     let mut terminal = Terminal::new(backend).unwrap();
     terminal.draw(|f| render_app(f, &mut s)).unwrap();
     let screen = buffer_to_string(&terminal);
-    assert!(screen.contains("~╭∿∿╮~"), "missing mascot top");
-    assert!(screen.contains("•◡•"), "missing mascot face");
-    assert!(screen.contains("╰∿~∿~╯"), "missing mascot bottom");
-
-    // Verify mascot is actually rendered in orange RGB, not uncolored default.
-    let buf = terminal.backend().buffer();
-    let has_orange = (0..24)
-        .flat_map(|x| (0..4).map(move |y| (x, y)))
-        .any(|(x, y)| {
-            buf[(x, y)].symbol() == "∿"
-                && buf[(x, y)].fg == ratatui::style::Color::Rgb(235, 114, 38)
-        });
+    let expected_row = include_str!("../../../../art/ourlady-12.txt")
+        .lines()
+        .nth(1)
+        .unwrap();
     assert!(
-        has_orange,
-        "expected orange RGB foreground on mascot noodle"
+        screen.contains(expected_row),
+        "missing Our Lady Braille mascot row in header"
     );
+
+    // Verify mascot is rendered in Marian sky-blue RGB.
+    let buf = terminal.backend().buffer();
+    let has_blue = (0..20)
+        .flat_map(|x| (0..10).map(move |y| (x, y)))
+        .any(|(x, y)| {
+            buf[(x, y)]
+                .symbol()
+                .chars()
+                .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
+                && buf[(x, y)].fg == ratatui::style::Color::Rgb(96, 168, 252)
+        });
+    assert!(has_blue, "expected Marian blue RGB foreground on mascot");
 }
 
 #[test]
@@ -420,8 +425,12 @@ fn slash_popup_resizes_cleanly_across_window_sizes() {
         );
         popup_widths.push(width);
         if h >= 24 {
+            let mascot_row = include_str!("../../../../art/ourlady-12.txt")
+                .lines()
+                .next()
+                .unwrap();
             assert!(
-                screen.contains("~╭∿∿╮~"),
+                screen.contains(mascot_row),
                 "popup overwrote header mascot at {w}x{h}"
             );
         }
