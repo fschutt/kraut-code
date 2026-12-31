@@ -122,10 +122,13 @@
     <section class="docs-hero">
       <div class="container">
         <h1>v0.1.8</h1>
-        <p class="docs-lede"><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.8">GitHub release v0.1.8</a></p>
         <div class="install-box" style="margin-top: 18px;">
           <code id="install-cmd">curl -fsSL https://krautcode.app/install.sh | sh</code>
           <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('install-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
+        </div>
+        <div class="install-box hero-cmd-secondary">
+          <code id="update-cmd">kraut update</code>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('update-cmd').textContent).then(()=>{this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1400)})">Copy</button>
         </div>
       </div>
     </section>
