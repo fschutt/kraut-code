@@ -184,35 +184,54 @@
       <article class="docs-content pd-content">
         <p>Kraut Code saves sessions in Claude Code-compatible JSONL files and can browse, preview, compress, and archive sessions across all your local AI coding tools:</p>
 <ul>
-<li><strong>Claude Code / Kraut</strong> (<code>~/.claude/projects/</code>)</li>
-<li><strong>Antigravity</strong> (<code>~/.gemini/antigravity/brain/</code>)</li>
-<li><strong>Gemini CLI</strong> (<code>~/.gemini/tmp/</code>)</li>
-<li><strong>Codex</strong> (<code>~/.codex/sessions/</code>)</li>
-<li><strong>OpenCode</strong> (<code>~/.local/share/opencode/</code>, desktop drafts, and legacy session storage)</li>
-<li><strong>Kimi</strong> (<code>~/.kimi/sessions/</code>, <code>~/.local/share/kimi/sessions/</code>, and desktop sessions)</li>
+<li><strong>Claude Code / Kraut</strong> (<code>~/.claude/projects/</code>)
+</li>
+<li><strong>Antigravity</strong> (<code>~/.gemini/antigravity/brain/</code>)
+</li>
+<li><strong>Gemini CLI</strong> (<code>~/.gemini/tmp/</code>)
+</li>
+<li><strong>Codex</strong> (<code>~/.codex/sessions/</code>)
+</li>
+<li><strong>OpenCode</strong> (<code>~/.local/share/opencode/</code>, desktop drafts, and legacy session storage)
+</li>
+<li><strong>Kimi</strong> (<code>~/.kimi/sessions/</code>, <code>~/.local/share/kimi/sessions/</code>, and desktop sessions)
+</li>
 </ul>
 <p>Each tool gets a distinct color badge in the <code>kraut gui</code> sidebar and TUI <code>/archive</code> modal so merged views stay easy to scan.</p>
 <h2 id="branching-freezing-session-commands">Branching, Freezing &amp; Session Commands</h2>
 <ul>
-<li><code>/btw</code> — Ask a quick side question or branch off into a new thread without polluting your main history</li>
-<li><code>/fork</code> / <code>/branch</code> — Clone the current conversation to try another approach</li>
-<li><code>/freeze</code> — Immediately pause and suspend running subagents</li>
-<li><code>/resume</code> — Resume past sessions (with custom titles) or unfreeze suspended subagents</li>
-<li><code>/overview</code> — Inspect active sessions, spend, and archive health at a glance</li>
-<li><code>/rename &lt;title&gt;</code> — Give a session a custom title</li>
-<li><code>/import &lt;path&gt;</code> / <code>/export</code> — Bring files into the sandbox or export your transcript and documents</li>
-<li><code>/rewind</code> — Jump back to an earlier turn or file checkpoint</li>
-<li><code>/recap</code> — Summarize the current session</li>
+<li><code>/btw</code> — Ask a quick side question or branch off into a new thread without polluting your main history
+</li>
+<li><code>/fork</code> / <code>/branch</code> — Clone the current conversation to try another approach
+</li>
+<li><code>/freeze</code> — Immediately pause and suspend running subagents
+</li>
+<li><code>/resume</code> — Resume past sessions (with custom titles) or unfreeze suspended subagents
+</li>
+<li><code>/overview</code> — Inspect active sessions, spend, and archive health at a glance
+</li>
+<li><code>/rename &lt;title&gt;</code> — Give a session a custom title
+</li>
+<li><code>/import &lt;path&gt;</code> / <code>/export</code> — Bring files into the sandbox or export your transcript and documents
+</li>
+<li><code>/rewind</code> — Jump back to an earlier turn or file checkpoint
+</li>
+<li><code>/recap</code> — Summarize the current session
+</li>
 </ul>
 <h2 id="archiving-base64-image-deduplication">Archiving &amp; Base64 Image Deduplication</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-archive.png" alt="Real macOS Terminal running kraut archive --list showing session sizes oldest-first" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut archive --list</code> across Claude, OpenCode, Antigravity, Gemini, and Kimi sessions.</figcaption></figure>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/archive-modal.svg" alt="Kraut Code /archive interactive modal" loading="lazy" /><figcaption>Interactive <code>/archive</code> modal with oldest-first sorting, date range filter, and size totals.</figcaption></figure>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-gui-chat.png" alt="Kraut Code static Azul GUI Chat view" loading="lazy" /><figcaption>Unified <code>kraut gui</code> (static Azul CPU GUI, flora theme, Calmet UI) with dual sidebar and default Chat view.</figcaption></figure>
 <ul>
-<li>Open <code>/archive</code> in the TUI, run <code>kraut archive</code> in the CLI, or launch <code>kraut gui</code> for the desktop hub.</li>
-<li>Old transcripts can be zipped instead of deleted — ready to revisit or use later when fine-tuning a local decision model for your workflow.</li>
-<li>Repeated inline base64 images inside <code>.jsonl</code> files are extracted once, deduplicated by hash into <code>media/&lt;hash&gt;.&lt;ext&gt;</code>, and stored uncompressed inside the <code>.zip</code>.</li>
-<li>If <code>gh</code> or <code>glab</code> is signed in, <code>kraut gui</code> also offers a private-repo backup dry run with oldest-first preview, date range picker, and confirmation before deleting anything locally.</li>
+<li>Open <code>/archive</code> in the TUI, run <code>kraut archive</code> in the CLI, or launch <code>kraut gui</code> for the desktop hub.
+</li>
+<li>Old transcripts can be zipped instead of deleted — ready to revisit or use later when fine-tuning a local decision model for your workflow.
+</li>
+<li>Repeated inline base64 images inside <code>.jsonl</code> files are extracted once, deduplicated by hash into <code>media/&lt;hash&gt;.&lt;ext&gt;</code>, and stored uncompressed inside the <code>.zip</code>.
+</li>
+<li>If <code>gh</code> or <code>glab</code> is signed in, <code>kraut gui</code> also offers a private-repo backup dry run with oldest-first preview, date range picker, and confirmation before deleting anything locally.
+</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/data-usage"><span>Previous</span><strong>← Data Usage &amp; Privacy</strong></a><a class="next" href="/docs/remote-control"><span>Next</span><strong>Remote Control &amp; QR Pairing →</strong></a></nav>
       </article>

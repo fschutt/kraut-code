@@ -183,12 +183,16 @@
       </aside>
       <article class="docs-content pd-content">
         <p>Kraut Code reads the same layered settings files as Claude Code:</p>
-<ul>
-<li>1. <code>~/.claude/settings.json</code> (user defaults)</li>
-<li>2. <code>.claude/settings.json</code> (shared project config)</li>
-<li>3. <code>.claude/settings.local.json</code> (local machine overrides)</li>
-<li>4. <code>--settings &lt;file-or-json&gt;</code> (CLI override)</li>
-</ul>
+<ol>
+<li><code>~/.claude/settings.json</code> (user defaults)
+</li>
+<li><code>.claude/settings.json</code> (shared project config)
+</li>
+<li><code>.claude/settings.local.json</code> (local machine overrides)
+</li>
+<li><code>--settings &lt;file-or-json&gt;</code> (CLI override)
+</li>
+</ol>
 <p>Control which layers load with <code>--setting-sources user,project,local</code>, or inspect and toggle UI preferences interactively with <code>/config</code>.</p>
 <p>API keys are never written into settings files — Kraut Code stores them in the OS keyring (<code>kraut auth</code> or <code>/keys</code>).</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/updates-and-signing"><span>Previous</span><strong>← Updates &amp; Verification</strong></a><a class="next" href="/docs/env-vars"><span>Next</span><strong>Environment Variables →</strong></a></nav>

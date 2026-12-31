@@ -185,11 +185,14 @@
         <p>Kraut Code recognizes the <code>bedrock:</code> (<code>amazon-bedrock</code>, <code>aws-bedrock</code>) provider prefix and <code>AWS_BEARER_TOKEN_BEDROCK</code> / <code>AWS_ACCESS_KEY_ID</code> metadata.</p>
 <h2 id="current-support">Current Support</h2>
 <p>Kraut Code ships a <strong>native Amazon Bedrock Runtime Converse provider</strong> (<code>crates/kraut-core/src/providers/bedrock.rs</code>) supporting:</p>
-<ul>
-<li>1. <strong>Bearer token</strong>: <code>AWS_BEARER_TOKEN_BEDROCK</code></li>
-<li>2. <strong>Native AWS SigV4</strong> (directly reusing <code>azlin-storage::sigv4::sign</code>, zero duplicated crypto): <code>AWS_ACCESS_KEY_ID</code> + <code>AWS_SECRET_ACCESS_KEY</code> (+ optional <code>AWS_SESSION_TOKEN</code>, region via <code>AWS_REGION</code> / <code>AWS_DEFAULT_REGION</code>, default <code>us-east-1</code>).</li>
-<li>3. <strong>Custom OpenAI-compatible proxy</strong>: set <code>baseUrl</code> in <code>~/.kraut/providers.json</code> if routing through LiteLLM or an internal gateway.</li>
-</ul>
+<ol>
+<li><strong>Bearer token</strong>: <code>AWS_BEARER_TOKEN_BEDROCK</code>
+</li>
+<li><strong>Native AWS SigV4</strong> (directly reusing <code>azlin-storage::sigv4::sign</code>, zero duplicated crypto): <code>AWS_ACCESS_KEY_ID</code> + <code>AWS_SECRET_ACCESS_KEY</code> (+ optional <code>AWS_SESSION_TOKEN</code>, region via <code>AWS_REGION</code> / <code>AWS_DEFAULT_REGION</code>, default <code>us-east-1</code>).
+</li>
+<li><strong>Custom OpenAI-compatible proxy</strong>: set <code>baseUrl</code> in <code>~/.kraut/providers.json</code> if routing through LiteLLM or an internal gateway.
+</li>
+</ol>
 <div class="docs-pre"><pre class="snippet"><code>{
   &quot;bedrock&quot;: {
     &quot;baseUrl&quot;: &quot;https://your-bedrock-proxy.example/v1&quot;,

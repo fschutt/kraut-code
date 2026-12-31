@@ -184,10 +184,14 @@
       <article class="docs-content pd-content">
         <p>Kraut Code works nicely with self-hosted infrastructure and Azlin services:</p>
 <ul>
-<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a folder via <code>azproxy deploy</code> with secret scanning and signed bundles.</li>
-<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to S3-compatible Azlin Drives (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).</li>
-<li><strong>Local or self-hosted mobile relay</strong>: set <code>KRAUT_IROH_RELAY=off</code> (default LAN-only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL.</li>
-<li><strong>Document I/O (<code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>)</strong>: read Office files directly in sessions, convert HTML to PDF natively, and move files with <code>/import &lt;path&gt;</code> and <code>/export</code>.</li>
+<li><strong>Publish sites &amp; artifacts (<code>kraut ship</code>)</strong>: deploys a folder via <code>azproxy deploy</code> with secret scanning and signed bundles.
+</li>
+<li><strong>Encrypted archive backups (<code>kraut archive --azlin</code>)</strong>: uploads session <code>.zip</code> archives to S3-compatible Azlin Drives (<code>AZLIN_S3_ENDPOINT</code>, <code>AZLIN_S3_BUCKET</code>).
+</li>
+<li><strong>Local or self-hosted mobile relay</strong>: set <code>KRAUT_IROH_RELAY=off</code> (default LAN-only), <code>default</code>, <code>azlin</code>, or your own <code>https://</code> relay URL.
+</li>
+<li><strong>Document I/O (<code>docx</code>, <code>xlsx</code>, <code>html</code>, <code>pdf</code>)</strong>: read Office files directly in sessions, convert HTML to PDF natively, and move files with <code>/import &lt;path&gt;</code> and <code>/export</code>.
+</li>
 </ul>
 <div class="docs-pre"><pre class="snippet"><code>kraut ship ./dist --site app.example.org --network prod
 kraut ship ./dist --site app.example.org --network prod --percent 0 --acme --dry-run

@@ -186,14 +186,24 @@
 <h2 id="inspecting-spend">Inspecting Spend</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage.png" alt="Real macOS Terminal running kraut usage showing spend by provider and model" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage</code> with per-provider color coding and monthly spend totals.</figcaption></figure>
 <ul>
-<li><strong><code>/overview</code></strong>: combined snapshot of your active sessions, spend, and archive health.</li>
-<li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>): scrollable modal showing:</li>
-<li>Current session tokens, cache read/write, cost, and context usage</li>
-<li>Totals for <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>This month</strong>, and <strong>All-time</strong></li>
-<li>A proportional cost-share bar colored by provider</li>
-<li><strong>By Provider</strong> and <strong>By Model</strong> breakdowns</li>
-<li><strong><code>kraut usage</code></strong>: prints the same summary in your terminal (honors <code>NO_COLOR=1</code>).</li>
-<li><strong><code>kraut usage --json</code></strong>: machine-readable JSON for scripts.</li>
+<li><strong><code>/overview</code></strong>: combined snapshot of your active sessions, spend, and archive health.
+</li>
+<li><strong><code>/usage</code></strong> (aliases <code>/cost</code>, <code>/stats</code>): scrollable modal showing:
+<ul>
+<li>Current session tokens, cache read/write, cost, and context usage
+</li>
+<li>Totals for <strong>Today</strong>, <strong>Last 7 days</strong>, <strong>This month</strong>, and <strong>All-time</strong>
+</li>
+<li>A proportional cost-share bar colored by provider
+</li>
+<li><strong>By Provider</strong> and <strong>By Model</strong> breakdowns
+</li>
+</ul>
+</li>
+<li><strong><code>kraut usage</code></strong>: prints the same summary in your terminal (honors <code>NO_COLOR=1</code>).
+</li>
+<li><strong><code>kraut usage --json</code></strong>: machine-readable JSON for scripts.
+</li>
 </ul>
 <h2 id="retro-cost-analysis">Retro Cost Analysis</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-usage-retro.png" alt="Real macOS Terminal running kraut usage --retro" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut usage --retro</code> showing deterministic cheaper-model recommendations.</figcaption></figure>
@@ -201,9 +211,12 @@
 <p>Scans your local session history, groups tasks by complexity (never downgrading code review or security tasks), suggests cheaper models that match each tier, and writes <code>~/.kraut/routing-profile.json</code> for <code>--model auto</code>.</p>
 <h2 id="caching-token-savings">Caching &amp; Token Savings</h2>
 <ul>
-<li><strong>Read deduplication</strong> skips re-sending unchanged files that were already read in the session.</li>
-<li><strong>Extended prompt caching</strong> supports <code>ttl: &quot;1h&quot;</code> on Anthropic models for long pauses between turns.</li>
-<li><strong>Live pricing cache</strong> refreshes model rates from <code>models.dev</code> into <code>~/.kraut/pricing-cache.json</code>.</li>
+<li><strong>Read deduplication</strong> skips re-sending unchanged files that were already read in the session.
+</li>
+<li><strong>Extended prompt caching</strong> supports <code>ttl: &quot;1h&quot;</code> on Anthropic models for long pauses between turns.
+</li>
+<li><strong>Live pricing cache</strong> refreshes model rates from <code>models.dev</code> into <code>~/.kraut/pricing-cache.json</code>.
+</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/providers"><span>Previous</span><strong>← Providers &amp; Keyring</strong></a><a class="next" href="/docs/errors"><span>Next</span><strong>API Errors &amp; Recovery →</strong></a></nav>
       </article>

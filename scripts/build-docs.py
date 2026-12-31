@@ -93,22 +93,26 @@ API keys are never written into settings files — Kraut Code stores them in the
 Run `kraut --help` for the full flag list (68/68 documented Claude Code flags plus Kraut extras).
 
 ## Common Flags
-- `-p`, `--print`: headless non-interactive execution
-- `--output-format text|json|stream-json`: Claude SDK-compatible JSON/NDJSON envelopes
-- `--json-schema <schema>`: validate structured output and strip markdown fences in `result`
+- `-p`, `--print`: non-interactive print mode
+  - `--output-format text|json|stream-json`: structured JSON/NDJSON envelopes
+  - `--json-schema <schema>`: validate structured output and strip markdown fences in `result`
+  - `--max-turns <n>`, `--max-budget-usd <usd>`: turn and spend safety caps
 - `-c`, `--continue` / `-r`, `--resume [id]`: resume local JSONL sessions
 - `--model <spec>`: Claude alias (`haiku`, `sonnet`, `opus`), `provider:model`, `auto`, or local GGUF/HF path
-- `--effort low|medium|high|xhigh`: thinking effort
-- `--max-turns <n>`, `--max-budget-usd <usd>`: safety caps
+  - `--effort low|medium|high|xhigh`: thinking effort for the selected model
 - `--bare`: skip connectors/auto-discovery overhead
+- `--safely-skip-permissions`: open the sandbox permissions overlay before running
 - `--dangerously-skip-permissions`: bypass permission prompts
 
 ## Key Subcommands
 - `kraut gui` — open the unified static Azul CPU GUI (Sessions, Archive, Voice, QR Pairing)
-- `kraut remote-control --relay <off|default|https://url>` — generate an `azrv2` pairing offer & QR code
+- `kraut remote-control` — generate an `azrv2` pairing offer & QR code
+  - `--relay <off|default|https://url>`: choose the iroh relay
 - `kraut docs [topic]` — read built-in offline guides in the terminal
-- `kraut usage --retro` — local spend breakdown & cheaper-model analysis
-- `kraut update --check` / `kraut sign setup` — SHA-384 verified updates & PQC release signing
+- `kraut usage` — local spend breakdown by provider and model
+  - `--retro`: cheaper-model analysis across past sessions
+- `kraut update` / `kraut sign setup` — SHA-384 verified updates & PQC release signing
+  - `--check`: check for a newer release without installing
 - `kraut mcp`, `kraut plugin` (`plugins`), `kraut stop` (`kill`), `kraut update` (`upgrade`)
 """,
     ),
@@ -586,17 +590,51 @@ def render_markdown(md: str, *, version: str) -> tuple[str, list[tuple[str, str]
     saw_shot = False
     in_code = False
     code_buf: list[str] = []
-    in_list = False
+    list_stack: list[tuple[int, str, bool]] = []  # (indent, tag, li_open)
     in_table = False
 
     def close_blocks() -> None:
-        nonlocal in_list, in_table
-        if in_list:
-            out.append("</ul>")
-            in_list = False
+        nonlocal in_table
+        while list_stack:
+            _, tag, li_open = list_stack.pop()
+            if li_open:
+                out.append("</li>")
+            out.append(f"</{tag}>")
         if in_table:
             out.append("</tbody></table></div>")
             in_table = False
+
+    def push_list_item(indent: int, tag: str, content: str) -> None:
+        if in_table:
+            close_blocks()
+        if not list_stack:
+            out.append(f"<{tag}>")
+            out.append(f"<li>{inline(content)}")
+            list_stack.append((indent, tag, True))
+        elif indent > list_stack[-1][0]:
+            out.append(f"<{tag}>")
+            out.append(f"<li>{inline(content)}")
+            list_stack.append((indent, tag, True))
+        else:
+            while list_stack and indent < list_stack[-1][0]:
+                _, ptag, li_open = list_stack.pop()
+                if li_open:
+                    out.append("</li>")
+                out.append(f"</{ptag}>")
+            if list_stack and list_stack[-1][1] == tag:
+                if list_stack[-1][2]:
+                    out.append("</li>")
+                out.append(f"<li>{inline(content)}")
+                list_stack[-1] = (list_stack[-1][0], tag, True)
+            else:
+                if list_stack:
+                    _, ptag, li_open = list_stack.pop()
+                    if li_open:
+                        out.append("</li>")
+                    out.append(f"</{ptag}>")
+                out.append(f"<{tag}>")
+                out.append(f"<li>{inline(content)}")
+                list_stack.append((indent, tag, True))
 
     def inline(text: str) -> str:
         esc = html.escape(text)
@@ -677,19 +715,11 @@ def render_markdown(md: str, *, version: str) -> tuple[str, list[tuple[str, str]
             hid = unique_id(heading_txt)
             out.append(f'<h3 id="{hid}">{inline(heading_txt)}</h3>')
         elif s.startswith("- ") or s.startswith("* "):
-            if in_table:
-                close_blocks()
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            out.append(f"<li>{inline(s[2:])}</li>")
+            indent = len(raw) - len(raw.lstrip(" "))
+            push_list_item(indent, "ul", s[2:])
         elif re.match(r"^\d+\.\s+", s):
-            if in_table:
-                close_blocks()
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            out.append(f"<li>{inline(re.sub(r'^\\d+\\.\\s+', '', s))}</li>")
+            indent = len(raw) - len(raw.lstrip(" "))
+            push_list_item(indent, "ol", re.sub(r"^\d+\.\s+", "", s))
         else:
             close_blocks()
             out.append(f"<p>{inline(s)}</p>")

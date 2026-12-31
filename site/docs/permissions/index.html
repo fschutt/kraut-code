@@ -187,17 +187,24 @@
 <p>When you open a folder for the first time, Kraut Code shows a trust prompt (<code>Yes, I trust this folder</code> / <code>No, exit</code>) linking here. Trust decisions are stored locally and can be reset at any time.</p>
 <h2 id="permission-modes-shift-tab-or-permissions">Permission Modes (<code>Shift+Tab</code> or <code>/permissions</code>)</h2>
 <ul>
-<li><code>manual</code> (default): prompts before risky tool calls.</li>
-<li><code>acceptEdits</code>: auto-accepts file edits inside the workspace while still confirming shell commands.</li>
-<li><code>plan</code>: read-only planning mode.</li>
-<li><code>bypassPermissions</code> (<code>--dangerously-skip-permissions</code>): skips confirmation prompts — use only in trusted folders or sandboxes.</li>
+<li><code>manual</code> (default): prompts before risky tool calls.
+</li>
+<li><code>acceptEdits</code>: auto-accepts file edits inside the workspace while still confirming shell commands.
+</li>
+<li><code>plan</code>: read-only planning mode.
+</li>
+<li><code>bypassPermissions</code> (<code>--dangerously-skip-permissions</code>): skips confirmation prompts — use only in trusted folders or sandboxes.
+</li>
 </ul>
 <h2 id="allow-deny-rules">Allow / Deny Rules</h2>
 <p>Kraut Code reads Claude-compatible rules from <code>.claude/settings.local.json</code>, <code>.claude/settings.json</code>, and <code>~/.claude/settings.json</code>:</p>
 <ul>
-<li><code>--allowedTools &quot;Read,Grep,Bash(git status)&quot;</code></li>
-<li><code>--disallowedTools &quot;Bash(rm -rf *)&quot;</code></li>
-<li><code>--permission-prompt-tool &lt;mcp-tool&gt;</code> for headless approval hooks.</li>
+<li><code>--allowedTools &quot;Read,Grep,Bash(git status)&quot;</code>
+</li>
+<li><code>--disallowedTools &quot;Bash(rm -rf *)&quot;</code>
+</li>
+<li><code>--permission-prompt-tool &lt;mcp-tool&gt;</code> for headless approval hooks.
+</li>
 </ul>
 <p>Use <code>/permissions</code> in the TUI to inspect active rules and modes, or <code>/fewer-permission-prompts</code> to suggest scoped allow-list rules from your session history.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/microsoft-foundry"><span>Previous</span><strong>← Azure OpenAI / Foundry</strong></a><a class="next" href="/docs/permission-modes"><span>Next</span><strong>Permission Modes →</strong></a></nav>

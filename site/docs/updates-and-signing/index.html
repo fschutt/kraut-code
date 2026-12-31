@@ -195,8 +195,10 @@ kraut update --rollback        # restore the previous binary</code></pre><button
 <p>Every release ships <code>.sha384</code> and <code>.sha256</code> sidecars. Both <code>install.sh</code> and <code>kraut update</code> verify <code>.sha384</code> first. Run <code>/about</code> inside the TUI to see the live checksum of your running binary.</p>
 <p>Releases can also be signed with a two-tier post-quantum key chain via <code>kraut sign</code>:</p>
 <ul>
-<li>A long-lived root key stored in your OS Keychain (<code>Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s</code>).</li>
-<li>A rotatable CI signing key (<code>Ed25519 + ML-DSA-87</code>).</li>
+<li>A long-lived root key stored in your OS Keychain (<code>Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s</code>).
+</li>
+<li>A rotatable CI signing key (<code>Ed25519 + ML-DSA-87</code>).
+</li>
 </ul>
 <p>See <code>DEPLOY.md</code> in the repository for setting up <code>kraut sign setup</code> in CI.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/self-hosted-environments"><span>Previous</span><strong>← Self-Hosted &amp; Azlin</strong></a><a class="next" href="/docs/settings"><span>Next</span><strong>Settings &amp; Configuration →</strong></a></nav>

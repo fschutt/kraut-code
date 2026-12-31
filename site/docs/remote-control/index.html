@@ -185,22 +185,32 @@
         <p>Pair your phone or another device directly with Kraut Code over your local network — no cloud account required.</p>
 <h2 id="pairing-from-desktop">Pairing from Desktop</h2>
 <ul>
-<li><strong>GUI</strong>: run <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong>. This starts a local listener with mDNS/Bonjour discovery (relay off by default) and saves the pairing offer to <code>~/.kraut/companion-offer.txt</code>.</li>
-<li><strong>CLI</strong>: run <code>kraut remote-control --name &quot;Work Laptop&quot;</code> to print a pairing offer, QR code, and 6-digit verification code.</li>
+<li><strong>GUI</strong>: run <code>kraut gui</code> and click <strong>Pair Mobile (LAN)</strong>. This starts a local listener with mDNS/Bonjour discovery (relay off by default) and saves the pairing offer to <code>~/.kraut/companion-offer.txt</code>.
+</li>
+<li><strong>CLI</strong>: run <code>kraut remote-control --name &quot;Work Laptop&quot;</code> to print a pairing offer, QR code, and 6-digit verification code.
+</li>
 </ul>
 <p>Set <code>KRAUT_IROH_RELAY</code> if you want to connect across networks instead of LAN-only:</p>
 <ul>
-<li><code>off</code> (default): local network only</li>
-<li><code>default</code>: public relay for quick testing</li>
-<li><code>https://your-relay</code>: your own self-hosted relay</li>
+<li><code>off</code> (default): local network only
+</li>
+<li><code>default</code>: public relay for quick testing
+</li>
+<li><code>https://your-relay</code>: your own self-hosted relay
+</li>
 </ul>
 <h2 id="what-you-can-do-from-a-paired-device">What You Can Do from a Paired Device</h2>
 <ul>
-<li>Browse local sessions on your desktop</li>
-<li>Send prompts and stream replies in real time</li>
-<li>Approve or deny permission requests</li>
-<li>Interrupt a running turn</li>
-<li>Use push-to-talk voice dictation (also available directly in <code>kraut gui</code> via the <strong>Dictate (Voice)</strong> button)</li>
+<li>Browse local sessions on your desktop
+</li>
+<li>Send prompts and stream replies in real time
+</li>
+<li>Approve or deny permission requests
+</li>
+<li>Interrupt a running turn
+</li>
+<li>Use push-to-talk voice dictation (also available directly in <code>kraut gui</code> via the <strong>Dictate (Voice)</strong> button)
+</li>
 </ul>
 <h2 id="android-companion">Android Companion</h2>
 <p>The companion protocol shares pairing, verification codes, and encrypted frames with the Azlin mobile app. If you are building your own Android APK, follow the <code>azlin-companion</code> layout in the repository and wait until the window is ready before binding the network listener.</p>

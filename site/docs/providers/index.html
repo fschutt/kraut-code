@@ -207,16 +207,21 @@
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/sandbox-keys.svg" alt="Kraut Code /keys and /sandbox modal" loading="lazy" /><figcaption>Smart API key vault and sandbox diagnostics inside the TUI.</figcaption></figure>
 <p>Your API keys stay in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:</p>
 <ul>
-<li><code>/keys</code> lists active, duplicate, and stale keys and lets you paste a new token straight into the keyring.</li>
-<li>Key prefixes auto-detect the provider (<code>sk-ant-...</code> → Anthropic, <code>sk-or-...</code> → OpenRouter, etc.).</li>
-<li>If a provider returns <code>401</code>, <code>402</code>, or <code>429</code>, Kraut opens a recovery modal so you can swap keys or switch models without losing your session.</li>
+<li><code>/keys</code> lists active, duplicate, and stale keys and lets you paste a new token straight into the keyring.
+</li>
+<li>Key prefixes auto-detect the provider (<code>sk-ant-...</code> → Anthropic, <code>sk-or-...</code> → OpenRouter, etc.).
+</li>
+<li>If a provider returns <code>401</code>, <code>402</code>, or <code>429</code>, Kraut opens a recovery modal so you can swap keys or switch models without losing your session.
+</li>
 </ul>
 <h2 id="auto-routing-model-auto-decision-model">Auto-Routing (<code>--model auto</code> &amp; Decision Model)</h2>
 <div class="docs-pre"><pre class="snippet"><code>kraut --model auto
 kraut --model ant:auto:opus-4-6,sonnet-4-6</code></pre><button class="code-copy" type="button">Copy</button></div>
 <ul>
-<li>Sends simpler prompts to cheaper or local models while keeping code review and security tasks on your strongest model.</li>
-<li>You can fine-tune the optional local <strong>Kev-0.6B</strong> decision classifier on your archived workflow via <code>/kev</code> or on your first <code>--model auto</code> run.</li>
+<li>Sends simpler prompts to cheaper or local models while keeping code review and security tasks on your strongest model.
+</li>
+<li>You can fine-tune the optional local <strong>Kev-0.6B</strong> decision classifier on your archived workflow via <code>/kev</code> or on your first <code>--model auto</code> run.
+</li>
 </ul>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/plugins"><span>Previous</span><strong>← Plugins &amp; Skills</strong></a><a class="next" href="/docs/costs"><span>Next</span><strong>Costs &amp; Usage →</strong></a></nav>
       </article>

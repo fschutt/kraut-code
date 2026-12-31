@@ -185,28 +185,39 @@
         <h2 id="layered-search-custom-rag-search">Layered Search &amp; Custom RAG (<code>/search</code>)</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/search-payments.svg" alt="Kraut Code /search and agentic payments modal" loading="lazy" /><figcaption>Interactive <code>/search</code> &amp; agentic payments modal (Brave API, x402 USDC, Chrome CDP, DuckDuckGo).</figcaption></figure>
 <p>Kraut Code can layer search backends in priority order — configure them anytime with <code>/search</code>:</p>
-<ul>
-<li>1. <strong>Brave Search API</strong> (using <code>BRAVE_API_KEY</code> from your OS keyring)</li>
-<li>2. <strong>Brave x402 pay-per-search</strong> (USDC micropayments signed automatically when within your budget)</li>
-<li>3. <strong>Local Chrome session</strong> (uses a live tab when Chrome DevTools is open on <code>127.0.0.1:9222</code>)</li>
-<li>4. <strong>DuckDuckGo fallback</strong> (no API key required)</li>
-<li>5. <strong>Custom RAG adapters</strong> — attach local directories, CLI tools, or HTTP JSON endpoints directly to your agent sandbox so search queries include your own docs and knowledge base.</li>
-</ul>
+<ol>
+<li><strong>Brave Search API</strong> (using <code>BRAVE_API_KEY</code> from your OS keyring)
+</li>
+<li><strong>Brave x402 pay-per-search</strong> (USDC micropayments signed automatically when within your budget)
+</li>
+<li><strong>Local Chrome session</strong> (uses a live tab when Chrome DevTools is open on <code>127.0.0.1:9222</code>)
+</li>
+<li><strong>DuckDuckGo fallback</strong> (no API key required)
+</li>
+<li><strong>Custom RAG adapters</strong> — attach local directories, CLI tools, or HTTP JSON endpoints directly to your agent sandbox so search queries include your own docs and knowledge base.
+</li>
+</ol>
 <h3 id="spend-cap-ledger">Spend Cap Ledger</h3>
 <p>x402 micropayments are capped with a local budget stored at <code>~/.kraut/x402-budget.json</code> (default: <strong>$5.00/month UTC</strong>, <strong>$0.05/query</strong>). View or update limits with <code>kraut auth x402-budget</code>.</p>
 <h2 id="local-sandbox-ci-dispatch-sandbox-run-ci">Local Sandbox &amp; CI Dispatch (<code>/sandbox</code>, <code>/run</code>, <code>/ci</code>)</h2>
 <figure class="pd-figure"><img class="shot-frame" src="/screenshots/native-kraut-sandbox.png" alt="Real macOS Terminal running kraut doctor sandbox status" loading="lazy" /><figcaption>Real macOS Terminal running <code>kraut doctor</code> verifying Seatbelt/Bubblewrap containment and secret scrubbing.</figcaption></figure>
 <p>Shell commands run inside OS-level isolation so an agent cannot wander outside your project or read your secrets:</p>
 <ul>
-<li><strong>macOS</strong>: Seatbelt (<code>sandbox-exec</code>) hides sensitive credential directories</li>
-<li><strong>Linux</strong>: Bubblewrap (<code>bwrap</code>) runs with dropped capabilities</li>
-<li><strong>Secret scrubbing</strong>: strips API keys and token environment variables from child shells</li>
+<li><strong>macOS</strong>: Seatbelt (<code>sandbox-exec</code>) hides sensitive credential directories
+</li>
+<li><strong>Linux</strong>: Bubblewrap (<code>bwrap</code>) runs with dropped capabilities
+</li>
+<li><strong>Secret scrubbing</strong>: strips API keys and token environment variables from child shells
+</li>
 </ul>
 <p>Modes (toggle with <code>/sandbox</code> or <code>Ctrl+P</code>):</p>
 <ul>
-<li><code>/sandbox off</code> — Disabled</li>
-<li><code>/sandbox auto</code> — Default adaptive sandboxing</li>
-<li><code>/sandbox strict</code> — Maximum isolation (also used by <code>--restricted</code>)</li>
+<li><code>/sandbox off</code> — Disabled
+</li>
+<li><code>/sandbox auto</code> — Default adaptive sandboxing
+</li>
+<li><code>/sandbox strict</code> — Maximum isolation (also used by <code>--restricted</code>)
+</li>
 </ul>
 <p>Use <code>/run &lt;cmd&gt;</code> to spin up a quick overlay command inside the sandbox, and <code>/ci</code> to dispatch workflows to your own CI network instead of GitHub Actions.</p>
         <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/permission-modes"><span>Previous</span><strong>← Permission Modes</strong></a><a class="next" href="/docs/security"><span>Next</span><strong>Security &amp; Safety →</strong></a></nav>
