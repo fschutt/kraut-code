@@ -355,6 +355,14 @@ extern "C" fn on_filter_opencode(mut data: RefAny, _: CallbackInfo) -> Update {
     Update::DoNothing
 }
 
+extern "C" fn on_filter_kimi(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.filter = Some(SessionSource::Kimi);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
 struct RowSelection {
     app: RefAny,
     idx: usize,
@@ -415,7 +423,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         "display: flex; flex-direction: row; flex-wrap: wrap; \
          padding: 8px 10px 2px 10px; border-bottom: 1px solid #1e2b21;",
     );
-    let f_items: [(&str, Option<SessionSource>, CallbackType); 6] = [
+    let f_items: [(&str, Option<SessionSource>, CallbackType); 7] = [
         ("All", None, on_filter_all),
         ("Claude", Some(SessionSource::ClaudeCode), on_filter_claude),
         (
@@ -430,6 +438,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
             Some(SessionSource::OpenCode),
             on_filter_opencode,
         ),
+        ("Kimi", Some(SessionSource::Kimi), on_filter_kimi),
     ];
     for (lbl, src, cb) in f_items {
         let active = state.filter == src;

@@ -11,6 +11,7 @@ pub enum SessionSource {
     GeminiCli,
     Codex,
     OpenCode,
+    Kimi,
 }
 
 impl SessionSource {
@@ -21,6 +22,7 @@ impl SessionSource {
             Self::GeminiCli => "Gemini CLI",
             Self::Codex => "Codex",
             Self::OpenCode => "OpenCode",
+            Self::Kimi => "Kimi",
         }
     }
 
@@ -31,6 +33,7 @@ impl SessionSource {
             Self::GeminiCli => "gemini",
             Self::Codex => "codex",
             Self::OpenCode => "opencode",
+            Self::Kimi => "kimi",
         }
     }
 }
@@ -90,10 +93,14 @@ pub fn path_disk_usage(path: &Path) -> (u64, usize) {
         };
         for entry in rd.flatten() {
             let p = entry.path();
-            if p.is_file() {
-                total = total.saturating_add(std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0));
+            let Ok(meta) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            let ft = meta.file_type();
+            if ft.is_file() {
+                total = total.saturating_add(meta.len());
                 count += 1;
-            } else if p.is_dir() {
+            } else if ft.is_dir() {
                 stack.push(p);
             }
         }
@@ -123,6 +130,19 @@ pub fn scan_all_sessions() -> Vec<UnifiedSession> {
     scan_codex(&home.join(".codex").join("sessions"), &mut out);
     scan_opencode(
         &home.join(".local").join("share").join("opencode"),
+        &mut out,
+    );
+    if let Some(data_dir) = dirs::data_dir() {
+        scan_opencode_desktop(&data_dir.join("ai.opencode.desktop"), &mut out);
+        scan_kimi_desktop(&data_dir.join("kimi-desktop"), &mut out);
+    }
+    scan_kimi_cli(&home.join(".kimi").join("sessions"), &mut out);
+    scan_kimi_cli(
+        &home
+            .join(".local")
+            .join("share")
+            .join("kimi")
+            .join("sessions"),
         &mut out,
     );
 
@@ -282,12 +302,182 @@ fn scan_codex(root: &Path, out: &mut Vec<UnifiedSession>) {
     }
 }
 
-fn scan_opencode(root: &Path, out: &mut Vec<UnifiedSession>) {
-    let storage = root.join("storage").join("session");
-    if !storage.is_dir() {
+fn is_sqlite_file(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("db" | "sqlite" | "sqlite3")
+    )
+}
+
+fn sqlite_companion_paths(db_path: &Path) -> Vec<PathBuf> {
+    let base = db_path.as_os_str();
+    let mut out = Vec::new();
+    for suffix in ["-wal", "-shm"] {
+        let mut p = base.to_os_string();
+        p.push(suffix);
+        let path = PathBuf::from(p);
+        if path.is_file() {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn sqlite_bundle_disk_usage(db_path: &Path) -> (u64, usize) {
+    let (mut size, mut files) = path_disk_usage(db_path);
+    for companion in sqlite_companion_paths(db_path) {
+        let (cs, cf) = path_disk_usage(&companion);
+        size = size.saturating_add(cs);
+        files += cf;
+    }
+    (size, files)
+}
+
+fn push_sqlite_entry(
+    out: &mut Vec<UnifiedSession>,
+    source: SessionSource,
+    db_path: PathBuf,
+    id: &str,
+    title: &str,
+    project_hint: &str,
+) {
+    if !db_path.is_file() {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(&storage) else {
+    let (size, files) = sqlite_bundle_disk_usage(&db_path);
+    if size == 0 {
+        return;
+    }
+    out.push(UnifiedSession {
+        id: id.to_string(),
+        source,
+        title: title.to_string(),
+        project_hint: project_hint.to_string(),
+        modified: modified_utc(&db_path),
+        size_bytes: size,
+        file_count: files,
+        path: db_path,
+        is_dir: false,
+    });
+}
+
+fn scan_opencode(root: &Path, out: &mut Vec<UnifiedSession>) {
+    if !root.is_dir() {
+        return;
+    }
+
+    // Legacy JSON session layout (`storage/session/*`).
+    let storage = root.join("storage").join("session");
+    if storage.is_dir()
+        && let Ok(entries) = std::fs::read_dir(&storage)
+    {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let (size, files) = path_disk_usage(&p);
+            if size == 0 {
+                continue;
+            }
+            let id = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            out.push(UnifiedSession {
+                id: id.clone(),
+                source: SessionSource::OpenCode,
+                title: id.chars().take(24).collect(),
+                project_hint: "opencode".to_string(),
+                modified: modified_utc(&p),
+                size_bytes: size,
+                file_count: files,
+                is_dir: p.is_dir(),
+                path: p,
+            });
+        }
+    }
+
+    // Modern SQLite session database (`opencode.db` + optional `-wal`/`-shm`).
+    push_sqlite_entry(
+        out,
+        SessionSource::OpenCode,
+        root.join("opencode.db"),
+        "opencode-db",
+        "opencode.db (SQLite session store)",
+        "opencode",
+    );
+
+    // Subdirectories that hold project snapshots, agent worktrees, shell logs, and CLI logs.
+    scan_opencode_subdir(root, "worktree", "worktree", out);
+    scan_opencode_subdir(root, "snapshot", "snapshot", out);
+    scan_opencode_subdir(root, "shell", "shell logs", out);
+
+    let log_dir = root.join("log");
+    if log_dir.is_dir() {
+        let (size, files) = path_disk_usage(&log_dir);
+        if size > 0 {
+            out.push(UnifiedSession {
+                id: "opencode-logs".to_string(),
+                source: SessionSource::OpenCode,
+                title: "logs".to_string(),
+                project_hint: "opencode/log".to_string(),
+                modified: modified_utc(&log_dir),
+                size_bytes: size,
+                file_count: files,
+                path: log_dir,
+                is_dir: true,
+            });
+        }
+    }
+}
+
+fn scan_opencode_subdir(root: &Path, subdir: &str, label: &str, out: &mut Vec<UnifiedSession>) {
+    let dir = root.join(subdir);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let (size, files) = path_disk_usage(&p);
+        if size == 0 {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let short: String = name.chars().take(12).collect();
+        out.push(UnifiedSession {
+            id: format!("{subdir}-{short}"),
+            source: SessionSource::OpenCode,
+            title: format!("{label} {short}"),
+            project_hint: format!("opencode/{subdir}"),
+            modified: modified_utc(&p),
+            size_bytes: size,
+            file_count: files,
+            is_dir: p.is_dir(),
+            path: p,
+        });
+    }
+}
+
+fn scan_opencode_desktop(root: &Path, out: &mut Vec<UnifiedSession>) {
+    if !root.is_dir() {
+        return;
+    }
+    push_sqlite_entry(
+        out,
+        SessionSource::OpenCode,
+        root.join("drafts.sqlite"),
+        "opencode-desktop-drafts",
+        "drafts.sqlite (OpenCode Desktop)",
+        "opencode-desktop",
+    );
+}
+
+fn scan_kimi_cli(root: &Path, out: &mut Vec<UnifiedSession>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -300,17 +490,86 @@ fn scan_opencode(root: &Path, out: &mut Vec<UnifiedSession>) {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default();
+        if id.starts_with('.') {
+            continue;
+        }
+        let title = if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+            extract_jsonl_preview(&p).unwrap_or_else(|| id.chars().take(24).collect())
+        } else {
+            id.chars().take(24).collect()
+        };
         out.push(UnifiedSession {
-            id: id.clone(),
-            source: SessionSource::OpenCode,
-            title: id.chars().take(24).collect(),
-            project_hint: "opencode".to_string(),
+            id,
+            source: SessionSource::Kimi,
+            title,
+            project_hint: "kimi".to_string(),
             modified: modified_utc(&p),
             size_bytes: size,
             file_count: files,
             is_dir: p.is_dir(),
             path: p,
         });
+    }
+}
+
+fn scan_kimi_desktop(root: &Path, out: &mut Vec<UnifiedSession>) {
+    if !root.is_dir() {
+        return;
+    }
+    // Deliberately skip `bridge-store/` (contains `token-store.json`), `Cookies`,
+    // `kimi-code-key.json`, `byok-providers.json`, and the 400MB+ `runtime/` bundle.
+    let agent_dir = root.join("kimi-agent");
+    if agent_dir.is_dir() {
+        let (size, files) = path_disk_usage(&agent_dir);
+        if size > 0 {
+            out.push(UnifiedSession {
+                id: "kimi-desktop-agent".to_string(),
+                source: SessionSource::Kimi,
+                title: "kimi-agent state & recovery DB".to_string(),
+                project_hint: "kimi-desktop/kimi-agent".to_string(),
+                modified: modified_utc(&agent_dir),
+                size_bytes: size,
+                file_count: files,
+                path: agent_dir,
+                is_dir: true,
+            });
+        }
+    }
+
+    let history_dir = root.join("file-history");
+    if history_dir.is_dir() {
+        let (size, files) = path_disk_usage(&history_dir);
+        if size > 0 {
+            out.push(UnifiedSession {
+                id: "kimi-desktop-history".to_string(),
+                source: SessionSource::Kimi,
+                title: "file-history (catalog.sqlite & snapshots)".to_string(),
+                project_hint: "kimi-desktop/file-history".to_string(),
+                modified: modified_utc(&history_dir),
+                size_bytes: size,
+                file_count: files,
+                path: history_dir,
+                is_dir: true,
+            });
+        }
+    }
+
+    let logs_dir = root.join("daimon-share").join("daimon").join("logs");
+    if logs_dir.is_dir() {
+        let (size, files) = path_disk_usage(&logs_dir);
+        if size > 0 {
+            out.push(UnifiedSession {
+                id: "kimi-desktop-logs".to_string(),
+                source: SessionSource::Kimi,
+                title: "daimon event logs".to_string(),
+                project_hint: "kimi-desktop/logs".to_string(),
+                modified: modified_utc(&logs_dir),
+                size_bytes: size,
+                file_count: files,
+                path: logs_dir,
+                is_dir: true,
+            });
+        }
     }
 }
 
@@ -391,6 +650,29 @@ pub fn read_session_preview(session: &UnifiedSession, max_chars: usize) -> Strin
     } else {
         session.path.clone()
     };
+
+    if !session.is_dir && is_sqlite_file(&target) {
+        let companions = sqlite_companion_paths(&target);
+        let companion_note = if companions.is_empty() {
+            String::new()
+        } else {
+            let names: Vec<String> = companions
+                .iter()
+                .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                .collect();
+            format!("\nWAL/SHM companions: {}", names.join(", "))
+        };
+        return format!(
+            "{} SQLite database ({})\nPath: {}\nSize: {} ({} file(s)){}\nModified: {}",
+            session.source.label(),
+            session.id,
+            session.path.display(),
+            format_bytes(session.size_bytes),
+            session.file_count,
+            companion_note,
+            session.modified.format("%Y-%m-%d %H:%M UTC")
+        );
+    }
 
     let Ok(text) = std::fs::read_to_string(&target) else {
         return format!("Unable to read {}", target.display());
@@ -521,6 +803,16 @@ pub fn archive_sessions_with_report(
                 zw.start_file(format!("{prefix}/{fname}"), opts)?;
                 let mut f = std::fs::File::open(&s.path)?;
                 std::io::copy(&mut f, &mut zw)?;
+            }
+            // Include SQLite WAL/SHM companions so archived DBs stay consistent.
+            if is_sqlite_file(&s.path) {
+                for companion in sqlite_companion_paths(&s.path) {
+                    if let Some(cname) = companion.file_name() {
+                        zw.start_file(format!("{prefix}/{}", cname.to_string_lossy()), opts)?;
+                        let mut f = std::fs::File::open(&companion)?;
+                        std::io::copy(&mut f, &mut zw)?;
+                    }
+                }
             }
             // Include sibling Claude Code subagents folder if present.
             let sibling_dir = s.path.with_extension("");
@@ -790,6 +1082,93 @@ mod tests {
         let (p, sz) = archive_sessions_to_zip(&[session], &dest).unwrap();
         assert!(p.is_file());
         assert!(sz > 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scans_opencode_sqlite_worktree_snapshot_and_legacy_layout() {
+        let tmp =
+            std::env::temp_dir().join(format!("kraut-opencode-scan-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("storage/session")).unwrap();
+        std::fs::create_dir_all(tmp.join("worktree/9fe76a")).unwrap();
+        std::fs::create_dir_all(tmp.join("snapshot/2c1832c47d02")).unwrap();
+        std::fs::create_dir_all(tmp.join("shell/f7c9ae6a28a4")).unwrap();
+        std::fs::create_dir_all(tmp.join("log")).unwrap();
+
+        std::fs::write(tmp.join("opencode.db"), vec![1u8; 64]).unwrap();
+        std::fs::write(tmp.join("opencode.db-wal"), vec![2u8; 16]).unwrap();
+        std::fs::write(tmp.join("opencode.db-shm"), vec![3u8; 8]).unwrap();
+        std::fs::write(tmp.join("storage/session/legacy-1.json"), "{}").unwrap();
+        std::fs::write(tmp.join("worktree/9fe76a/file.txt"), "worktree-data").unwrap();
+        std::fs::write(tmp.join("snapshot/2c1832c47d02/snap.bin"), "snap").unwrap();
+        std::fs::write(tmp.join("shell/f7c9ae6a28a4/out.log"), "cmd-output").unwrap();
+        std::fs::write(tmp.join("log/opencode.log"), "log-entry").unwrap();
+
+        let mut out = Vec::new();
+        scan_opencode(&tmp, &mut out);
+
+        let db = out.iter().find(|s| s.id == "opencode-db").unwrap();
+        assert_eq!(db.source, SessionSource::OpenCode);
+        assert_eq!(db.size_bytes, 64 + 16 + 8);
+        assert_eq!(db.file_count, 3);
+        assert!(read_session_preview(db, 500).contains("opencode.db-wal"));
+
+        assert!(out.iter().any(|s| s.id == "legacy-1"));
+        assert!(out.iter().any(|s| s.id == "worktree-9fe76a"));
+        assert!(out.iter().any(|s| s.id == "snapshot-2c1832c47d02"));
+        assert!(out.iter().any(|s| s.id == "shell-f7c9ae6a28a4"));
+        assert!(out.iter().any(|s| s.id == "opencode-logs"));
+
+        // Verify archiving the SQLite entry bundles WAL/SHM companions into the zip.
+        let dest = tmp.join("opencode-db.zip");
+        archive_sessions_to_zip(std::slice::from_ref(db), &dest).unwrap();
+        let file = std::fs::File::open(&dest).unwrap();
+        let mut za = zip::ZipArchive::new(file).unwrap();
+        let names: Vec<String> = za.file_names().map(str::to_string).collect();
+        assert!(names.iter().any(|n| n.ends_with("/opencode.db")));
+        assert!(names.iter().any(|n| n.ends_with("/opencode.db-wal")));
+        assert!(names.iter().any(|n| n.ends_with("/opencode.db-shm")));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scans_kimi_cli_and_desktop_excluding_auth_stores() {
+        let tmp = std::env::temp_dir().join(format!("kraut-kimi-scan-{}", uuid::Uuid::new_v4()));
+        let cli_root = tmp.join("cli");
+        let desk_root = tmp.join("kimi-desktop");
+        std::fs::create_dir_all(&cli_root).unwrap();
+        std::fs::create_dir_all(desk_root.join("kimi-agent")).unwrap();
+        std::fs::create_dir_all(desk_root.join("file-history/v1")).unwrap();
+        std::fs::create_dir_all(desk_root.join("daimon-share/daimon/logs")).unwrap();
+        std::fs::create_dir_all(desk_root.join("bridge-store")).unwrap();
+
+        std::fs::write(
+            cli_root.join("kimi-1.jsonl"),
+            "{\"role\":\"user\",\"content\":\"hello from kimi\"}\n",
+        )
+        .unwrap();
+        std::fs::write(desk_root.join("kimi-agent/overload-recovery.sqlite"), "db").unwrap();
+        std::fs::write(desk_root.join("file-history/v1/catalog.sqlite"), "cat").unwrap();
+        std::fs::write(
+            desk_root.join("daimon-share/daimon/logs/events.jsonl"),
+            "{}",
+        )
+        .unwrap();
+        std::fs::write(desk_root.join("bridge-store/token-store.json"), "secret").unwrap();
+
+        let mut out = Vec::new();
+        scan_kimi_cli(&cli_root, &mut out);
+        scan_kimi_desktop(&desk_root, &mut out);
+
+        let cli = out.iter().find(|s| s.id == "kimi-1").unwrap();
+        assert_eq!(cli.source, SessionSource::Kimi);
+        assert_eq!(cli.title, "hello from kimi");
+        assert!(out.iter().any(|s| s.id == "kimi-desktop-agent"));
+        assert!(out.iter().any(|s| s.id == "kimi-desktop-history"));
+        assert!(out.iter().any(|s| s.id == "kimi-desktop-logs"));
+        assert!(!out.iter().any(|s| s.project_hint.contains("bridge-store")));
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
