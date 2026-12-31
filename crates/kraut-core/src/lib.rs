@@ -60,7 +60,8 @@ pub use checkpoint::{CheckpointManager, FileSnapshot, TurnCheckpoint};
 pub use decision::{
     DecisionScore, KEV_06B_COMMIT, KEV_06B_Q4_FILES, KEV_06B_Q4F16_FILES, KEV_06B_REPO,
     KEV_MAX_STATE_CHARS, PinnedModelFile, RoutingProfile, ask_kev_binary, check_command_risk,
-    check_prompt_injection_risk, find_kev_binary, format_kev_examples_first, routing_profile_path,
+    check_prompt_injection_risk, download_kev_q4_to_runtime, find_kev_binary,
+    format_kev_examples_first, is_kev_downloaded, kev_runtime_dir, routing_profile_path,
 };
 pub use dedup::ReadDedupCache;
 pub use git_backup::{

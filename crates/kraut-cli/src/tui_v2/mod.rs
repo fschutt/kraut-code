@@ -1,6 +1,7 @@
 pub mod input;
 pub mod modals;
 pub mod render;
+pub mod script;
 pub mod theme;
 pub mod view_model;
 

@@ -22,6 +22,18 @@ pub async fn handle_subcommand(
         Commands::Auth { command } => cmd_auth(command.as_ref(), settings).await,
         Commands::Config { path } => cmd_config(settings, loaded_paths, *path),
         Commands::Sessions { json } => cmd_sessions(cwd, *json),
+        Commands::UiRender { script } => {
+            let out =
+                crate::tui_v2::script::run_ui_script_file(script).map_err(anyhow::Error::msg)?;
+            if out.snapshots_written.is_empty() {
+                print!("{}", out.last_text);
+            } else {
+                for p in out.snapshots_written {
+                    println!("Wrote {p}");
+                }
+            }
+            Ok(())
+        }
         Commands::Agents(args) => {
             let mgr = kraut_core::BgManager::new();
             let items = mgr.list();

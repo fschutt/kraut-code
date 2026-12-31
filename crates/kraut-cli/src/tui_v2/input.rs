@@ -710,6 +710,40 @@ fn handle_modal_key(state: &mut TuiState, key: KeyEvent) -> Vec<TuiCommand> {
                 _ => {}
             }
         }
+        ActiveModal::KevOptInModal { selected, .. } => {
+            let emit = |idx: usize, cmds: &mut Vec<TuiCommand>| match idx {
+                0 => cmds.push(TuiCommand::KevOptInDecision {
+                    download: true,
+                    remember: true,
+                }),
+                1 => cmds.push(TuiCommand::KevOptInDecision {
+                    download: false,
+                    remember: true,
+                }),
+                _ => cmds.push(TuiCommand::KevOptInDecision {
+                    download: false,
+                    remember: false,
+                }),
+            };
+            match key.code {
+                KeyCode::Esc => close = true,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1).min(2);
+                }
+                KeyCode::Char(d @ '1'..='3') => {
+                    emit((d as u8 - b'1') as usize, &mut cmds);
+                    close = true;
+                }
+                KeyCode::Enter => {
+                    emit(*selected, &mut cmds);
+                    close = true;
+                }
+                _ => {}
+            }
+        }
         ActiveModal::ModelPicker {
             filter,
             selected,

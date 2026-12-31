@@ -948,6 +948,12 @@ pub enum Commands {
         #[arg(long = "json")]
         json: bool,
     },
+    /// Replay a JSON UI script ({"op":"mount",...}) to render deterministic TXT/SVG screenshots
+    UiRender {
+        /// Path to the JSON UI script file
+        #[arg(long = "script")]
+        script: PathBuf,
+    },
     /// Print merged settings JSON resolved from ~/.claude, .claude, ~/.kraut, .kraut
     Config {
         /// Print only loaded settings file paths

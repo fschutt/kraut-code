@@ -1,0 +1,19 @@
+{
+  "setup": {
+    "width": 96,
+    "height": 26
+  },
+  "steps": [
+    {
+      "op": "mount"
+    },
+    {
+      "op": "modal",
+      "kind": "btw"
+    },
+    {
+      "op": "snapshot",
+      "svg": "site/screenshots/btw-overlay.svg"
+    }
+  ]
+}

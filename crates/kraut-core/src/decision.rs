@@ -328,7 +328,7 @@ pub fn find_kev_binary() -> Option<PathBuf> {
             return Some(local);
         }
     }
-    if let Ok(path_var) = std::env::var_os("PATH") {
+    if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
             for name in ["kev-classify", "kev-classify.exe"] {
                 let p = dir.join(name);
@@ -362,6 +362,75 @@ pub async fn ask_kev_binary(state: &str, question: &str) -> Option<f32> {
         .or_else(|| val.get("probability"))
         .and_then(serde_json::Value::as_f64)
         .map(|f| f as f32)
+}
+
+/// Directory holding downloaded optional Kev-0.6B ONNX weights.
+pub fn kev_runtime_dir() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(".kraut")
+        .join("runtime")
+        .join("kev")
+}
+
+/// Check whether pinned Kev-0.6B weights are already downloaded locally.
+pub fn is_kev_downloaded() -> bool {
+    let dir = kev_runtime_dir();
+    KEV_06B_Q4_FILES.iter().all(|f| {
+        let p = dir.join(f.path);
+        std::fs::metadata(p).is_ok_and(|m| m.len() == f.bytes)
+    }) || KEV_06B_Q4F16_FILES.iter().all(|f| {
+        let p = dir.join(f.path);
+        std::fs::metadata(p).is_ok_and(|m| m.len() == f.bytes)
+    })
+}
+
+/// Download pinned Kev-0.6B `q4` weights into `~/.kraut/runtime/kev/` and verify exact byte sizes.
+pub async fn download_kev_q4_to_runtime() -> Result<PathBuf, String> {
+    let dir = kev_runtime_dir();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(300))
+        .user_agent(concat!("kraut-code/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+
+    for file in KEV_06B_Q4_FILES {
+        let dest = dir.join(file.path);
+        if std::fs::metadata(&dest).is_ok_and(|m| m.len() == file.bytes) {
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
+        }
+        let url = format!(
+            "https://huggingface.co/{KEV_06B_REPO}/resolve/{KEV_06B_COMMIT}/{}",
+            file.path
+        );
+        let resp = client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("download failed for {}: {e}", file.path))?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} downloading {}", resp.status(), file.path));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("failed reading {}: {e}", file.path))?;
+        if bytes.len() as u64 != file.bytes {
+            return Err(format!(
+                "size mismatch for {}: expected {} bytes, got {}",
+                file.path,
+                file.bytes,
+                bytes.len()
+            ));
+        }
+        std::fs::write(&dest, &bytes)
+            .map_err(|e| format!("failed writing {}: {e}", dest.display()))?;
+    }
+    Ok(dir)
 }
 
 #[cfg(test)]

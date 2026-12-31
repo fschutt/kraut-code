@@ -80,6 +80,10 @@ pub fn render_modal(
             );
             None
         }
+        ActiveModal::KevOptInModal { selected, status } => {
+            render_kev_opt_in_modal(frame, full_area, *selected, status.as_deref(), theme);
+            None
+        }
         ActiveModal::ModelPicker {
             filter,
             selected,
@@ -1918,6 +1922,90 @@ fn render_archive_modal(
         )));
     }
 
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn render_kev_opt_in_modal(
+    frame: &mut Frame,
+    area: Rect,
+    selected: usize,
+    status: Option<&str>,
+    theme: &Theme,
+) {
+    let rect = centered_modal_rect(area, 82, 72, 68, 19);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(
+        "Optional Local Decision Model (Kev-0.6B)",
+        "↑/↓ or 1-3 select · enter confirm · esc later",
+        theme,
+    );
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let max_w = inner.width.saturating_sub(2) as usize;
+    let mut lines = vec![
+        Line::from(Span::styled(
+            truncate_chars(
+                "You selected `--model auto`. Kraut can optionally download Kev-0.6B (383 MB q4,",
+                max_w,
+            ),
+            Style::default().fg(theme.fg),
+        )),
+        Line::from(Span::styled(
+            truncate_chars(
+                "Apache-2.0, pinned SHA-256) in the background for faster local task routing.",
+                max_w,
+            ),
+            Style::default().fg(theme.fg_muted),
+        )),
+        Line::from(Span::styled(
+            truncate_chars(
+                "Deterministic security rules and your .jsonl retro profile always work offline.",
+                max_w,
+            ),
+            Style::default().fg(theme.fg_dim),
+        )),
+        Line::from(""),
+    ];
+
+    let options = [
+        (
+            "1",
+            "Download Kev-0.6B in background (~383 MB)",
+            "Saves to ~/.kraut/runtime/kev/ and remembers opt-in",
+        ),
+        (
+            "2",
+            "Keep heuristic + .jsonl routing only",
+            "Do not download and do not ask again",
+        ),
+        ("3", "Ask me later", "Close for this session only"),
+    ];
+    for (i, (num, label, desc)) in options.iter().enumerate() {
+        let is_sel = i == selected;
+        let prefix = if is_sel { "❯ " } else { "  " };
+        let fg = if is_sel { theme.accent } else { theme.fg };
+        let style = if is_sel {
+            Style::default().fg(fg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(fg)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{prefix}[{num}] "), style),
+            Span::styled((*label).to_string(), style),
+        ]));
+        lines.push(Line::from(vec![
+            Span::raw("      "),
+            Span::styled((*desc).to_string(), Style::default().fg(theme.fg_dim)),
+        ]));
+    }
+    if let Some(msg) = status {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            truncate_chars(msg, max_w),
+            Style::default().fg(theme.success),
+        )));
+    }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 

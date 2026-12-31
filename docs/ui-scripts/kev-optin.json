@@ -1,0 +1,20 @@
+{
+  "setup": {
+    "width": 96,
+    "height": 26
+  },
+  "steps": [
+    {
+      "op": "mount",
+      "model": "auto"
+    },
+    {
+      "op": "modal",
+      "kind": "kev"
+    },
+    {
+      "op": "snapshot",
+      "svg": "site/screenshots/kev-optin.svg"
+    }
+  ]
+}

@@ -677,6 +677,10 @@ pub enum ActiveModal {
         scroll: usize,
         status: Option<String>,
     },
+    KevOptInModal {
+        selected: usize,
+        status: Option<String>,
+    },
     ModelPicker {
         filter: String,
         selected: usize,
@@ -768,6 +772,10 @@ pub enum TuiCommand {
     },
     SelectSearchProvider(String),
     ArchiveSessions(Vec<String>),
+    KevOptInDecision {
+        download: bool,
+        remember: bool,
+    },
     ConfigChanged(UiConfig),
     Quit,
 }
@@ -811,7 +819,7 @@ pub enum TuiEvent {
     },
     OpenModal(ActiveModal),
     SetBtwResponse {
-        answer: String,
+        answer: Option<String>,
         streaming: bool,
     },
     AppendBtwDelta(String),
@@ -1207,12 +1215,14 @@ impl TuiState {
                     ..
                 }) = &mut self.active_modal
                 {
-                    *cur = answer;
+                    if let Some(next) = answer {
+                        *cur = next;
+                    }
                     *st = streaming;
                 } else {
                     self.active_modal = Some(ActiveModal::BtwOverlay {
                         question: String::new(),
-                        answer,
+                        answer: answer.unwrap_or_default(),
                         streaming,
                         submitted: true,
                     });

@@ -642,6 +642,15 @@ static SLASH_COMMANDS: &[SlashCommandDef] = &[
         false,
         SlashAction::OpenModal(ModalKind::Providers),
     ),
+    cmd(
+        "kev",
+        &["auto-router"],
+        SlashCategory::ConfigUi,
+        "Opt in or manage the optional local Kev-0.6B decision model for --model auto",
+        None,
+        false,
+        SlashAction::LocalAction,
+    ),
     // ── AccountInfo (19) ──────────────────────────────────────────────────────
     cmd(
         "login",
@@ -1317,14 +1326,14 @@ mod tests {
         let all = all_commands();
         let visible = all.iter().filter(|c| !c.hidden).count();
         let hidden = all.iter().filter(|c| c.hidden).count();
-        // 104 Claude Code visible + 4 Kraut (`providers`, `search`, `keys`, `archive`) = 108 visible; 8 hidden; 116 total.
-        assert_eq!(visible, 108);
+        // 104 Claude Code visible + 5 Kraut (`providers`, `search`, `kev`, `keys`, `archive`) = 109 visible; 8 hidden; 117 total.
+        assert_eq!(visible, 109);
         assert_eq!(hidden, 8);
-        assert_eq!(all.len(), 116);
+        assert_eq!(all.len(), 117);
 
         let count_cat = |cat| all.iter().filter(|c| c.category == cat).count();
         assert_eq!(count_cat(SlashCategory::Session), 26);
-        assert_eq!(count_cat(SlashCategory::ConfigUi), 31);
+        assert_eq!(count_cat(SlashCategory::ConfigUi), 32);
         assert_eq!(count_cat(SlashCategory::AccountInfo), 20);
         assert_eq!(count_cat(SlashCategory::CloudIntegrations), 9);
         assert_eq!(count_cat(SlashCategory::Skills), 22);
@@ -1386,11 +1395,11 @@ mod tests {
     #[test]
     fn complete_commands_filters_hidden_and_ranks_matches() {
         let default_list = complete_commands("", false);
-        assert_eq!(default_list.len(), 108);
+        assert_eq!(default_list.len(), 109);
         assert!(default_list.iter().all(|c| !c.hidden));
 
         let with_hidden = complete_commands("", true);
-        assert_eq!(with_hidden.len(), 116);
+        assert_eq!(with_hidden.len(), 117);
 
         // Hidden excluded on prefix match
         let hidden_prefix = complete_commands("heap", false);

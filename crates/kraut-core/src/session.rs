@@ -310,7 +310,12 @@ mod tests {
         };
         let msgs = vec![
             Message::user_text("Refactor auth flow"),
-            Message::assistant_text("Done refactoring auth."),
+            Message {
+                role: crate::types::Role::Assistant,
+                content: vec![crate::types::ContentBlock::Text {
+                    text: "Done refactoring auth.".into(),
+                }],
+            },
         ];
         for m in &msgs {
             store.append(Some("sonnet"), m).unwrap();

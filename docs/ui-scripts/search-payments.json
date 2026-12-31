@@ -1,0 +1,19 @@
+{
+  "setup": {
+    "width": 96,
+    "height": 26
+  },
+  "steps": [
+    {
+      "op": "mount"
+    },
+    {
+      "op": "modal",
+      "kind": "search"
+    },
+    {
+      "op": "snapshot",
+      "svg": "site/screenshots/search-payments.svg"
+    }
+  ]
+}

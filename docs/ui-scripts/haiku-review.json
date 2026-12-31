@@ -1,0 +1,34 @@
+{
+  "setup": {
+    "width": 96,
+    "height": 28
+  },
+  "steps": [
+    {
+      "op": "mount",
+      "model": "claude-haiku-4-5",
+      "provider": "Anthropic",
+      "effort": "low",
+      "mode": "acceptEdits",
+      "entries": [
+        {
+          "role": "user",
+          "text": "Give a concise 6-bullet code review of kraut-code's security and architecture."
+        },
+        {
+          "role": "tool",
+          "name": "Read",
+          "summary": "crates/kraut-core/src/sandbox.rs"
+        },
+        {
+          "role": "assistant",
+          "text": "I'll examine the key files to provide a code review.## Code Review: Security & Architecture (6 bullets)\n\n1. **Strong Sandbox Architecture** \u2014 Multi-platform OS-native sandboxing (Seatbelt/Bubblewrap) with configurable modes (Off/Auto/Strict) is well-designed; avoids unsafe syscalls via `forbid(unsafe_code)`. Fallback to env-var scrubbing-only is pragmatic but weaker.\n\n2. **Secret Path & Env Leakage Protection** \u2014 Comprehensively hides `.ssh`, `.aws`, `.gnupg`, `.kraut/key-index.json`, and scrubs all provider API keys from child processes. Good coverage, but hardcoded list may miss edge cases (e.g., user-added secret locations).\n\n3. **SBPL Profile Quality Issue** \u2014 Seatbelt profile allows `(allow default)` before denials, which may permit unintended operations; should invert to deny-by-default then whitelist. Escape logic looks correct but profile structure could be tighter.\n\n4. **Linux Bubblewrap Gaps** \u2014 Uses `--ro-bind /` (read-only root) correctly, but doesn't mask network namespace (`--unshare-net` missing), leaving network access unrestricted. Missing `--cap-drop` for capability stripping.\n\n5. **Dependencies & Supply Chain** \u2014 Cargo.toml uses versioned deps with reasonable constraints; `rustls-tls` over native TLS is good. However, `rmcp` (3.17) complexity and no lock file in repo could mask transitive vuln pinning.\n\n6. **Testing Coverage** \u2014 Unit tests verify mode parsing and Seatbelt syntax generation, but lack integration tests for actual sandboxing (env scrub confirmation, write-block validation, secret-path blocking). No tests for bwrap or ptrace_scope diagnostics."
+        }
+      ]
+    },
+    {
+      "op": "snapshot",
+      "svg": "site/screenshots/haiku-code-review.svg"
+    }
+  ]
+}

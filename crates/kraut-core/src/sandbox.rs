@@ -248,6 +248,8 @@ pub fn build_sandboxed_shell(shell_cmd: &str, cwd: &Path) -> Result<Command, Str
                 .arg("/tmp")
                 .arg("/tmp")
                 .arg("--unshare-pid")
+                .arg("--cap-drop")
+                .arg("ALL")
                 .arg("--die-with-parent")
                 .arg("--new-session");
             for h in &hidden {

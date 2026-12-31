@@ -1006,6 +1006,22 @@ async fn run_interactive_tui(
     if let Some(pf) = prefill {
         initial_state.set_input(pf);
     }
+    let kev_pref = settings
+        .extra
+        .get("autoRouter")
+        .and_then(|v| v.get("kevOptIn"))
+        .and_then(|v| v.as_str());
+    if !show_trust_dialog
+        && agent_cfg.auto_pool.is_some()
+        && kev_pref.is_none()
+        && kraut_core::find_kev_binary().is_none()
+        && !kraut_core::is_kev_downloaded()
+    {
+        initial_state.active_modal = Some(ActiveModal::KevOptInModal {
+            selected: 0,
+            status: None,
+        });
+    }
     for m in &existing_messages {
         let txt = m.text();
         if !txt.trim().is_empty() {
@@ -1246,6 +1262,45 @@ async fn run_interactive_tui(
                         }
                     }
                 }
+                TuiCommand::KevOptInDecision { download, remember } => {
+                    if download {
+                        if remember {
+                            let _ = kraut_config::save_user_patch(&serde_json::json!({
+                                "autoRouter": { "kevOptIn": "enabled" }
+                            }));
+                        }
+                        let tx = ev_tx.clone();
+                        let _ = tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            "Downloading Kev-0.6B (q4, 383 MB, pinned SHA-256) in background…"
+                                .into(),
+                        )));
+                        tokio::spawn(async move {
+                            match kraut_core::download_kev_q4_to_runtime().await {
+                                Ok(dir) => {
+                                    let _ = tx.send(TuiEvent::AppendEntry(
+                                        TranscriptEntry::System(format!(
+                                            "Kev-0.6B weights ready at {} (verified size).",
+                                            dir.display()
+                                        )),
+                                    ));
+                                }
+                                Err(e) => {
+                                    let _ = tx.send(TuiEvent::AppendEntry(TranscriptEntry::Error(
+                                        format!("Kev-0.6B background download failed: {e}"),
+                                    )));
+                                }
+                            }
+                        });
+                    } else if remember {
+                        let _ = kraut_config::save_user_patch(&serde_json::json!({
+                            "autoRouter": { "kevOptIn": "declined" }
+                        }));
+                        let _ = ev_tx.send(TuiEvent::AppendEntry(TranscriptEntry::System(
+                            "Kev-0.6B skipped (saved). Using heuristic + .jsonl retro routing. Run /kev anytime to opt in."
+                                .into(),
+                        )));
+                    }
+                }
                 TuiCommand::ConfigChanged(ui) => {
                     let mut c = cfg.lock().await;
                     c.fast_mode = ui.fast_mode;
@@ -1302,7 +1357,7 @@ async fn run_interactive_tui(
                 },
                 TuiCommand::SubmitBtw(question) => {
                     let _ = ev_tx.send(TuiEvent::SetBtwResponse {
-                        answer: String::new(),
+                        answer: Some(String::new()),
                         streaming: true,
                     });
                     let reg = Arc::clone(&registry);
@@ -1312,7 +1367,10 @@ async fn run_interactive_tui(
                         let Ok(provider) = reg.build_provider(&c.provider_id, c.betas.clone())
                         else {
                             let _ = tx.send(TuiEvent::SetBtwResponse {
-                                answer: format!("Provider '{}' not configured.", c.provider_id),
+                                answer: Some(format!(
+                                    "Provider '{}' not configured.",
+                                    c.provider_id
+                                )),
                                 streaming: false,
                             });
                             return;
@@ -1344,13 +1402,13 @@ async fn run_interactive_tui(
                         {
                             Ok(_) => {
                                 let _ = tx.send(TuiEvent::SetBtwResponse {
-                                    answer: String::new(),
+                                    answer: None,
                                     streaming: false,
                                 });
                             }
                             Err(e) => {
                                 let _ = tx.send(TuiEvent::SetBtwResponse {
-                                    answer: format!("Error: {e}"),
+                                    answer: Some(format!("Error: {e}")),
                                     streaming: false,
                                 });
                             }
@@ -1794,6 +1852,18 @@ async fn handle_tui_slash(
                 title: "git diff".into(),
                 lines,
                 scroll: 0,
+            }));
+        }
+        "kev" | "auto-router" => {
+            let status =
+                if kraut_core::is_kev_downloaded() || kraut_core::find_kev_binary().is_some() {
+                    Some("Kev-0.6B weights/binary already present locally.".to_string())
+                } else {
+                    None
+                };
+            let _ = ev_tx.send(TuiEvent::OpenModal(ActiveModal::KevOptInModal {
+                selected: 0,
+                status,
             }));
         }
         "search" | "payments" | "web-search" => {
