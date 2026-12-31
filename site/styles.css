@@ -272,7 +272,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
+  height: 1px;
   z-index: 3;
   pointer-events: none;
   background: var(--fl-rule-metal-bg);
@@ -721,7 +721,7 @@ body.nav-open .mobile-menu {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
+  height: 1px;
   background: var(--fl-rule-metal-bg);
   pointer-events: none;
   z-index: 2;
@@ -926,7 +926,7 @@ h2 {
 
 /* ---- Summary Grid ---- */
 .features-section {
-  padding: 46px 0;
+  padding: 78px 0 64px;
 }
 
 .features-grid {
@@ -1180,7 +1180,7 @@ td { color: var(--muted); }
   left: 0;
   right: 0;
   top: 0;
-  height: 2px;
+  height: 1px;
   background: var(--fl-rule-metal-bg);
   pointer-events: none;
 }
@@ -1861,7 +1861,7 @@ td { color: var(--muted); }
   left: 0;
   right: 0;
   top: 0;
-  height: 2px;
+  height: 1px;
   background: var(--fl-rule-metal-bg);
   pointer-events: none;
   z-index: 2;
