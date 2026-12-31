@@ -954,7 +954,14 @@ impl TuiState {
             session_id: "new-session".to_string(),
             effort: EffortLevelView::XHigh,
             mode: PermissionModeView::Manual,
-            config: UiConfig::default(),
+            config: UiConfig {
+                theme: if crate::tui_v2::theme::detect_terminal_is_light() {
+                    ThemeId::Light
+                } else {
+                    ThemeId::Kraut
+                },
+                ..UiConfig::default()
+            },
             entries: Vec::new(),
             scroll: 0,
             auto_scroll: true,

@@ -30,13 +30,18 @@ $CMD
 RUNEOF
 chmod +x "$RUN_SCRIPT"
 
+CAPTURE_W="${CAPTURE_W:-640}"
+CAPTURE_H="${CAPTURE_H:-480}"
+RIGHT=$((120 + CAPTURE_W))
+BOTTOM=$((90 + CAPTURE_H))
+
 if [ -d "/Applications/iTerm.app" ]; then
   APP_NAME="iTerm2"
   osascript <<EOF
 tell application "iTerm"
   activate
   set newWin to (create window with default profile)
-  set bounds of newWin to {120, 90, 1080, 720}
+  set bounds of newWin to {120, 90, $RIGHT, $BOTTOM}
   tell current session of newWin
     write text "bash '$RUN_SCRIPT'"
   end tell
@@ -48,7 +53,7 @@ else
 tell application "Terminal"
   activate
   do script "bash '$RUN_SCRIPT'"
-  set bounds of front window to {120, 90, 1080, 720}
+  set bounds of front window to {120, 90, $RIGHT, $BOTTOM}
 end tell
 EOF
 fi
@@ -82,8 +87,8 @@ if [ -n "$WID" ]; then
   echo "Capturing native $APP_NAME window (id=$WID) -> $ABS_OUT"
   screencapture -x -l "$WID" "$ABS_OUT"
 else
-  echo "Capturing native $APP_NAME region (fallback: bounds 120,90,960x630) -> $ABS_OUT"
-  screencapture -x -R 120,90,960,630 "$ABS_OUT"
+  echo "Capturing native $APP_NAME region (fallback: bounds 120,90,${CAPTURE_W}x${CAPTURE_H}) -> $ABS_OUT"
+  screencapture -x -R "120,90,${CAPTURE_W},${CAPTURE_H}" "$ABS_OUT"
 fi
 
 if [ -s "$ABS_OUT" ]; then

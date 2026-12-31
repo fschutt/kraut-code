@@ -1092,7 +1092,8 @@ fn wrap_styled_spans(
             for (s, st) in pieces {
                 for ch in s.chars() {
                     let mut tmp = [0u8; 4];
-                    let cw = Span::raw(ch.encode_utf8(&mut tmp)).width();
+                    let ch_str: &str = ch.encode_utf8(&mut tmp);
+                    let cw = Span::raw(ch_str).width();
                     if line_has_content && cur_w + cw > max_width {
                         if !seg.is_empty() {
                             cur_line.push(Span::styled(std::mem::take(&mut seg), st));
@@ -1157,7 +1158,8 @@ fn hard_wrap_prefixed(
     let mut tmp = [0u8; 4];
 
     for ch in text.chars() {
-        let cw = Span::raw(ch.encode_utf8(&mut tmp)).width();
+        let ch_str: &str = ch.encode_utf8(&mut tmp);
+        let cw = Span::raw(ch_str).width();
         if !seg.is_empty() && cur_w + cw > max_width {
             out.push(Line::from(vec![
                 Span::styled(cur_prefix.to_string(), Style::default().fg(prefix_fg)),

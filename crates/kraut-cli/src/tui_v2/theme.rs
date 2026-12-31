@@ -178,21 +178,63 @@ pub fn supports_truecolor() -> bool {
     )
 }
 
-/// Converts 24-bit RGB into the nearest xterm 256-color index (6x6x6 cube + 24 grays).
-pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
-    if r == g && g == b {
-        if r < 8 {
-            return 16;
+/// Detects a light terminal background from standard environment hints (`COLORFGBG`,
+/// `TERM_BACKGROUND`) so default contrast remains legible on both light and dark terminals.
+pub fn detect_terminal_is_light() -> bool {
+    if let Ok(tb) = std::env::var("TERM_BACKGROUND") {
+        let lower = tb.trim().to_ascii_lowercase();
+        if lower == "light" {
+            return true;
         }
-        if r > 248 {
-            return 231;
+        if lower == "dark" {
+            return false;
         }
-        return 232 + (((u16::from(r) - 8) * 24) / 247) as u8;
     }
-    let ri = ((u16::from(r) * 5) / 255) as u8;
-    let gi = ((u16::from(g) * 5) / 255) as u8;
-    let bi = ((u16::from(b) * 5) / 255) as u8;
-    16 + 36 * ri + 6 * gi + bi
+    if let Ok(cfg) = std::env::var("COLORFGBG")
+        && let Some(bg_str) = cfg.split(';').next_back()
+        && let Ok(bg) = bg_str.trim().parse::<u8>()
+    {
+        return matches!(bg, 7 | 15 | 244..=255);
+    }
+    false
+}
+
+/// Converts 24-bit RGB into the nearest xterm 256-color index by comparing both the
+/// 6x6x6 color cube and the 24-step grayscale ramp (avoiding floor-rounding washed-out grays).
+pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
+    const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let nearest_level = |v: u8| -> (u8, u8) {
+        let mut best_i = 0u8;
+        let mut best_d = u8::MAX;
+        for (i, &lv) in LEVELS.iter().enumerate() {
+            let d = v.abs_diff(lv);
+            if d < best_d {
+                best_d = d;
+                best_i = i as u8;
+            }
+        }
+        (best_i, LEVELS[best_i as usize])
+    };
+    let (ri, rv) = nearest_level(r);
+    let (gi, gv) = nearest_level(g);
+    let (bi, bv) = nearest_level(b);
+    let cube_idx = 16 + 36 * ri + 6 * gi + bi;
+    let dist_sq = |a: u8, c: u8| -> u32 {
+        let d = u32::from(a.abs_diff(c));
+        d * d
+    };
+    let cube_err = dist_sq(r, rv) + dist_sq(g, gv) + dist_sq(b, bv);
+
+    let avg = (u16::from(r) + u16::from(g) + u16::from(b)) / 3;
+    let gray_step = avg.saturating_sub(8).div_ceil(10).min(23) as u8;
+    let gray_val = 8 + gray_step * 10;
+    let gray_err = dist_sq(r, gray_val) + dist_sq(g, gray_val) + dist_sq(b, gray_val);
+
+    if gray_err < cube_err {
+        232 + gray_step
+    } else {
+        cube_idx
+    }
 }
 
 fn downconvert_color(c: Color, truecolor: bool) -> Color {
@@ -274,24 +316,24 @@ impl Theme {
         Self {
             id: ThemeId::Kraut,
             bg: Color::Reset,
-            fg: Color::Rgb(236, 234, 228),
-            fg_muted: Color::Rgb(154, 152, 146),
-            fg_dim: Color::Rgb(106, 104, 100),
-            rule: Color::Rgb(78, 76, 72),
-            accent: Color::Rgb(217, 119, 87), // warm terracotta
-            accent_secondary: Color::Rgb(138, 179, 128), // sage green
-            user_prompt: Color::Rgb(217, 119, 87),
+            fg: Color::Rgb(244, 242, 236),
+            fg_muted: Color::Rgb(192, 190, 184),
+            fg_dim: Color::Rgb(142, 140, 134),
+            rule: Color::Rgb(108, 106, 100),
+            accent: Color::Rgb(235, 132, 92), // warm terracotta
+            accent_secondary: Color::Rgb(142, 204, 132), // crisp sage green
+            user_prompt: Color::Rgb(235, 132, 92),
             user_bg: Color::Rgb(42, 42, 40),
-            code_fg: Color::Rgb(176, 211, 168),
-            code_bg: Color::Rgb(36, 38, 36),
-            selection_bg: Color::Rgb(54, 52, 48),
-            selection_fg: Color::Rgb(255, 250, 240),
+            code_fg: Color::Rgb(186, 226, 178),
+            code_bg: Color::Rgb(40, 44, 40),
+            selection_bg: Color::Rgb(58, 56, 52),
+            selection_fg: Color::Rgb(255, 252, 245),
             modal_bg: Color::Rgb(28, 28, 27),
-            modal_border: Color::Rgb(92, 90, 86),
-            success: Color::Rgb(126, 198, 124),
-            warning: Color::Rgb(229, 181, 103),
-            error: Color::Rgb(224, 108, 117),
-            info: Color::Rgb(122, 168, 216),
+            modal_border: Color::Rgb(120, 118, 112),
+            success: Color::Rgb(122, 218, 128),
+            warning: Color::Rgb(238, 192, 104),
+            error: Color::Rgb(238, 114, 122),
+            info: Color::Rgb(132, 188, 244),
             effort_low: Color::Rgb(140, 140, 136),
             effort_medium: Color::Rgb(122, 168, 216),
             effort_high: Color::Rgb(138, 179, 128),

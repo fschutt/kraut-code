@@ -1110,3 +1110,20 @@ fn exact_scroll_line_count_matches_wrapped_paragraphs() {
             .saturating_sub(s.last_viewport_height)
     );
 }
+
+#[test]
+fn rgb_to_ansi256_rounds_to_nearest_bright_gray_not_floor_gray() {
+    use crate::tui_v2::theme::rgb_to_ansi256;
+    // Near-white warm fg must NOT floor down to cube index 4 (175 / #afafaf).
+    let fg_idx = rgb_to_ansi256(244, 242, 236);
+    assert!(
+        matches!(fg_idx, 231 | 253..=255),
+        "expected bright off-white ANSI256 index, got {fg_idx}"
+    );
+    // Mid-bright muted text (192, 190, 184) must map near ~188-198 (not 135).
+    let muted_idx = rgb_to_ansi256(192, 190, 184);
+    assert!(
+        muted_idx >= 249 || muted_idx == 188,
+        "expected crisp muted ANSI256 index, got {muted_idx}"
+    );
+}

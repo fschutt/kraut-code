@@ -70,6 +70,39 @@ fn is_allowed_popup_url(url: &str) -> bool {
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 
+#[derive(Clone)]
+enum PendingAction {
+    GitBackupAndClean {
+        host_idx: usize,
+        repo_name: String,
+        sessions: Vec<UnifiedSession>,
+        total_bytes: u64,
+        breakdown: Vec<(String, usize, u64)>,
+    },
+    ArchiveZipAll {
+        dest: std::path::PathBuf,
+        sessions: Vec<UnifiedSession>,
+        total_bytes: u64,
+        breakdown: Vec<(String, usize, u64)>,
+    },
+}
+
+fn summarize_breakdown(sessions: &[UnifiedSession]) -> Vec<(String, usize, u64)> {
+    let mut map: std::collections::BTreeMap<String, (usize, u64)> =
+        std::collections::BTreeMap::new();
+    for s in sessions {
+        let entry = map.entry(s.source.label().to_string()).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 += s.size_bytes;
+    }
+    let mut rows: Vec<(String, usize, u64)> = map
+        .into_iter()
+        .map(|(label, (count, bytes))| (label, count, bytes))
+        .collect();
+    rows.sort_by(|a, b| b.2.cmp(&a.2));
+    rows
+}
+
 struct AppState {
     sessions: Vec<UnifiedSession>,
     overview: DiskOverview,
@@ -90,6 +123,7 @@ struct AppState {
     pairing_offer_text: Option<String>,
     pairing_qr: Option<QrCode>,
     show_qr_dialog: bool,
+    pending_action: Option<PendingAction>,
 }
 
 impl AppState {
@@ -144,6 +178,7 @@ impl AppState {
             pairing_offer_text: None,
             pairing_qr: None,
             show_qr_dialog: false,
+            pending_action: None,
         }
     }
 
@@ -593,20 +628,27 @@ extern "C" fn on_backup_git_cleanup(mut data: RefAny, _: CallbackInfo) -> Update
             d.status_message = "No sessions in current filter to back up.".to_string();
             return Update::RefreshDom;
         }
-        match backup_sessions_to_git(host, "kraut-session-archive", &chosen, true, false) {
-            Ok(rep) => {
-                d.refresh();
+        let repo_name = "kraut-session-archive".to_string();
+        // Always run a dry-run preview first — never push or delete immediately on click.
+        match backup_sessions_to_git(host, &repo_name, &chosen, true, true) {
+            Ok(dry) => {
+                let breakdown = summarize_breakdown(&chosen);
                 d.status_message = format!(
-                    "Backed up {} session(s) to private repo '{}' · {} freed · {} unique / {} dedup images",
-                    rep.sessions_pushed,
-                    rep.repo,
-                    format_bytes(rep.bytes_freed),
-                    rep.unique_images_extracted,
-                    rep.duplicate_images_deduped
+                    "DRY RUN: {} session(s) ({}) ready for private '{}' — review and confirm (nothing deleted yet).",
+                    dry.sessions_pushed,
+                    format_bytes(dry.bytes_freed),
+                    dry.repo
                 );
+                d.pending_action = Some(PendingAction::GitBackupAndClean {
+                    host_idx: 0,
+                    repo_name,
+                    sessions: chosen,
+                    total_bytes: dry.bytes_freed,
+                    breakdown,
+                });
             }
             Err(e) => {
-                d.status_message = format!("Git backup error (nothing deleted): {e}");
+                d.status_message = format!("Dry-run failed (nothing changed): {e}");
             }
         }
         return Update::RefreshDom;
@@ -625,7 +667,7 @@ extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
             d.status_message = "No sessions in current filter to archive.".to_string();
             return Update::RefreshDom;
         }
-        let raw_bytes: u64 = chosen.iter().map(|s| s.size_bytes).sum();
+        let total_bytes: u64 = chosen.iter().map(|s| s.size_bytes).sum();
         let tag = d
             .filter
             .map(|f| f.slug().to_string())
@@ -634,20 +676,110 @@ extern "C" fn on_archive_all(mut data: RefAny, _: CallbackInfo) -> Update {
             "kraut-backup-{tag}-{}.zip",
             Utc::now().format("%Y%m%d-%H%M%S")
         ));
-        match archive_sessions_to_zip(&chosen, &dest) {
-            Ok((path, zip_bytes)) => {
-                d.status_message = format!(
-                    "Backed up {} session(s) ({}) -> {} ({})",
-                    chosen.len(),
-                    format_bytes(raw_bytes),
-                    path.display(),
-                    format_bytes(zip_bytes)
-                );
+        let breakdown = summarize_breakdown(&chosen);
+        d.status_message = format!(
+            "DRY RUN: {} session(s) ({}) will be written to {} — confirm or cancel.",
+            chosen.len(),
+            format_bytes(total_bytes),
+            dest.display()
+        );
+        d.pending_action = Some(PendingAction::ArchiveZipAll {
+            dest,
+            sessions: chosen,
+            total_bytes,
+            breakdown,
+        });
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+fn execute_pending_git(d: &mut AppState, delete_local: bool) {
+    let Some(PendingAction::GitBackupAndClean {
+        host_idx,
+        repo_name,
+        sessions,
+        ..
+    }) = d.pending_action.take()
+    else {
+        return;
+    };
+    let Some(host) = d.git_hosts.get(host_idx).map(|h| h.host) else {
+        d.status_message = "Git host no longer available (nothing deleted).".to_string();
+        return;
+    };
+    match backup_sessions_to_git(host, &repo_name, &sessions, delete_local, false) {
+        Ok(rep) => {
+            if delete_local {
+                d.refresh();
             }
-            Err(e) => {
-                d.status_message = format!("Backup error: {e}");
-            }
+            let suffix = if delete_local {
+                format!("{} freed", format_bytes(rep.bytes_freed))
+            } else {
+                "local copies kept".to_string()
+            };
+            d.status_message = format!(
+                "Backed up {} session(s) to private repo '{}' · {} · {} unique / {} dedup images",
+                rep.sessions_pushed,
+                rep.repo,
+                suffix,
+                rep.unique_images_extracted,
+                rep.duplicate_images_deduped
+            );
         }
+        Err(e) => {
+            d.status_message = format!("Git backup error (nothing deleted): {e}");
+        }
+    }
+}
+
+extern "C" fn on_confirm_pending(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        match d.pending_action.clone() {
+            Some(PendingAction::GitBackupAndClean { .. }) => {
+                execute_pending_git(&mut d, true);
+            }
+            Some(PendingAction::ArchiveZipAll {
+                dest,
+                sessions,
+                total_bytes,
+                ..
+            }) => {
+                d.pending_action = None;
+                match archive_sessions_to_zip(&sessions, &dest) {
+                    Ok((path, zip_bytes)) => {
+                        d.status_message = format!(
+                            "Backed up {} session(s) ({}) -> {} ({})",
+                            sessions.len(),
+                            format_bytes(total_bytes),
+                            path.display(),
+                            format_bytes(zip_bytes)
+                        );
+                    }
+                    Err(e) => {
+                        d.status_message = format!("Backup error: {e}");
+                    }
+                }
+            }
+            None => {}
+        }
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_confirm_git_keep_local(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        execute_pending_git(&mut d, false);
+        return Update::RefreshDom;
+    }
+    Update::DoNothing
+}
+
+extern "C" fn on_cancel_pending(mut data: RefAny, _: CallbackInfo) -> Update {
+    if let Some(mut d) = data.downcast_mut::<AppState>() {
+        d.pending_action = None;
+        d.status_message = "Cancelled — no sessions were pushed, zipped, or deleted.".to_string();
         return Update::RefreshDom;
     }
     Update::DoNothing
@@ -842,7 +974,7 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
     ));
     if let Some(h) = state.git_hosts.first() {
         actions.add_child(action_btn(
-            format!("Backup -> Private {} & Clean", h.host.cli_name()).as_str(),
+            format!("Backup -> Private {} (Dry Run)", h.host.cli_name()).as_str(),
             "#3c4a6b",
             "#e8f0ff",
             data_handle.clone(),
@@ -1030,6 +1162,141 @@ extern "C" fn layout(mut data: RefAny, _: LayoutCallbackInfo) -> Dom {
         overview_bar.add_child(po);
     }
     main_pane.add_child(overview_bar);
+
+    // Dry-run confirmation banner (never deletes or writes batch backups without explicit approval)
+    if let Some(ref pending) = state.pending_action {
+        let mut card = Dom::create_div();
+        card.set_css(
+            "display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; \
+             margin: 12px 16px 0 16px; background-color: #241914; \
+             border: 1px solid #d97a4a; border-radius: 8px;",
+        );
+        let (heading, target_line, sessions_ref, total_bytes, breakdown, is_git) = match pending {
+            PendingAction::GitBackupAndClean {
+                repo_name,
+                sessions,
+                total_bytes,
+                breakdown,
+                ..
+            } => (
+                "DRY RUN — Review Private Repo Backup & Local Cleanup",
+                format!(
+                    "Target: private repo '{repo_name}'  ·  {} session(s)  ·  {}",
+                    sessions.len(),
+                    format_bytes(*total_bytes)
+                ),
+                sessions.as_slice(),
+                *total_bytes,
+                breakdown.as_slice(),
+                true,
+            ),
+            PendingAction::ArchiveZipAll {
+                dest,
+                sessions,
+                total_bytes,
+                breakdown,
+            } => (
+                "DRY RUN — Review Zip Backup Plan",
+                format!(
+                    "Target: {}  ·  {} session(s)  ·  {}",
+                    dest.display(),
+                    sessions.len(),
+                    format_bytes(*total_bytes)
+                ),
+                sessions.as_slice(),
+                *total_bytes,
+                breakdown.as_slice(),
+                false,
+            ),
+        };
+        let mut h = Dom::create_p_with_text(heading);
+        h.set_css("font-size: 13px; font-weight: bold; color: #ffb38a; margin: 0;");
+        card.add_child(h);
+
+        let mut tgt = Dom::create_p_with_text(target_line.as_str());
+        tgt.set_css("font-size: 11px; color: #f4e6dc; margin: 0; font-family: monospace;");
+        card.add_child(tgt);
+
+        let bd_text = breakdown
+            .iter()
+            .map(|(lbl, count, bytes)| format!("{lbl}: {count} ({})", format_bytes(*bytes)))
+            .collect::<Vec<_>>()
+            .join("   ·   ");
+        let mut bd = Dom::create_p_with_text(bd_text.as_str());
+        bd.set_css("font-size: 11px; color: #e2c5b5; margin: 0;");
+        card.add_child(bd);
+
+        let mut sorted: Vec<&UnifiedSession> = sessions_ref.iter().collect();
+        sorted.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        for s in sorted.iter().take(6) {
+            let mut row = Dom::create_p_with_text(
+                format!(
+                    "  • [{}] {} — {}",
+                    s.source.label(),
+                    format_bytes(s.size_bytes),
+                    s.title
+                )
+                .as_str(),
+            );
+            row.set_css("font-size: 11px; color: #e8dcd4; margin: 0; line-height: 1.35;");
+            card.add_child(row);
+        }
+        if sorted.len() > 6 {
+            let mut more = Dom::create_p_with_text(
+                format!("  … and {} more session(s)", sorted.len() - 6).as_str(),
+            );
+            more.set_css("font-size: 11px; color: #c7a999; margin: 0;");
+            card.add_child(more);
+        }
+
+        let warn_text = if is_git {
+            format!(
+                "Nothing has been pushed or deleted yet. Confirming 'Push & Delete Local' frees {}.",
+                format_bytes(total_bytes)
+            )
+        } else {
+            "Nothing has been written or deleted yet. Local originals stay untouched.".to_string()
+        };
+        let mut warn = Dom::create_p_with_text(warn_text.as_str());
+        warn.set_css("font-size: 11px; color: #ffd9b3; margin: 2px 0 4px 0;");
+        card.add_child(warn);
+
+        let mut btns = Dom::create_div();
+        btns.set_css("display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px;");
+        if is_git {
+            btns.add_child(action_btn(
+                "Confirm: Push & Delete Local",
+                "#8a2e2e",
+                "#ffe8e8",
+                data_handle.clone(),
+                on_confirm_pending,
+            ));
+            btns.add_child(action_btn(
+                "Push Only (Keep Local)",
+                "#2f5c35",
+                "#e8f7e6",
+                data_handle.clone(),
+                on_confirm_git_keep_local,
+            ));
+        } else {
+            btns.add_child(action_btn(
+                "Confirm: Write .zip",
+                "#2f5c35",
+                "#e8f7e6",
+                data_handle.clone(),
+                on_confirm_pending,
+            ));
+        }
+        btns.add_child(action_btn(
+            "Cancel",
+            "#2a332c",
+            "#dceade",
+            data_handle.clone(),
+            on_cancel_pending,
+        ));
+        card.add_child(btns);
+        main_pane.add_child(card);
+    }
 
     // Selected session header
     if let Some(sel) = state.selected_idx.and_then(|i| state.sessions.get(i)) {
@@ -1253,11 +1520,11 @@ fn render_markdown_dom(text: &str) -> Dom {
             .or_else(|| trimmed.strip_prefix("* "))
         {
             let mut li = Dom::create_p_with_text(format!("• {item}").as_str());
-            li.set_css("font-size: 12px; color: #d6e6d8; margin: 0 0 2px 10px;");
+            li.set_css("font-size: 12px; line-height: 1.45; color: #e2ede3; margin: 0 0 3px 12px;");
             container.add_child(li);
         } else if !trimmed.is_empty() {
             let mut p = Dom::create_p_with_text(raw);
-            p.set_css("font-size: 12px; color: #d6e6d8; margin: 0 0 4px 0;");
+            p.set_css("font-size: 12px; line-height: 1.45; color: #e2ede3; margin: 0 0 5px 0;");
             container.add_child(p);
         }
     }
