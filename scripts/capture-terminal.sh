@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture a real native macOS terminal window (iTerm2 if installed, else Terminal.app)
-# showing Kraut Code (with the Our Lady Braille mascot and native window chrome).
+# showing Kraut Code with native macOS window chrome.
 #
 # Usage:
 #   scripts/capture-terminal.sh [output.png] [command-to-run]
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 OUT="${1:-site/screenshots/native-terminal.png}"
-CMD="${2:-clear && printf '\033[38;2;96;168;252m' && cat art/ourlady-12.txt && printf '\033[0m\n  \033[1mKraut Code\033[0m — one Rust binary for every coding model\n  ❯ kraut --model auto\n'}"
+CMD="${2:-clear && kraut --version && echo '' && cat art/ourlady-16.ans && printf '\n  \033[1mKraut Code\033[0m — one Rust binary for every coding model\n  \033[2mhttps://krautcode.app\033[0m\n\n  ❯ kraut --model auto\n'}"
 mkdir -p "$(dirname "$OUT")"
 
 if [ "$(uname -s)" != "Darwin" ]; then
