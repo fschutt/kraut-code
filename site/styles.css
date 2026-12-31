@@ -1350,12 +1350,12 @@ td { color: var(--muted); }
   max-height: calc(100vh - 88px);
   overflow-y: auto;
   padding-right: 6px;
-  font-size: 0.83rem;
+  font-size: 0.94rem;
 }
 .docs-nav-group {
   font-family: var(--font-caps);
   font-variant: all-small-caps;
-  font-size: 0.85rem;
+  font-size: 0.92rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--muted);

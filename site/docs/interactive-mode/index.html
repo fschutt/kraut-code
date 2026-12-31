@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Interactive TUI Mode — Kraut Code Docs</title>
-  <meta name="description" content="Prompt box, transcript navigation, mouse controls, and drag-and-drop." />
+  <title>TUI Mode — Kraut Code Docs</title>
+  <meta name="description" content="Prompt box, tool output cards, slash palette, overlays, and background jobs in the terminal." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -96,7 +96,7 @@
       <div class="fl-m-group">
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
-          <li><a href="/docs/setup">Setup &amp; Install</a></li>
+          <li><a href="/docs/setup">Installation</a></li>
           <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
@@ -121,7 +121,7 @@
 
   <section class="docs-hero">
     <div class="container">
-      <h1>Interactive TUI Mode</h1>
+      <h1>TUI Mode</h1>
     </div>
   </section>
 
@@ -130,11 +130,12 @@
       <aside class="docs-sidebar" aria-label="Documentation">
         <a class="docs-home" href="/docs/">All Docs</a>
                 <span class="docs-nav-group">Start</span>
-        <a href="/docs/setup">Setup &amp; Install</a>
-        <a href="/docs/interactive-mode" aria-current="page">Interactive TUI Mode</a>
+        <a href="/docs/setup">Installation</a>
+        <a href="/docs/interactive-mode" aria-current="page">TUI Mode</a>
         <a href="/docs/cli-reference">CLI Reference</a>
         <a href="/docs/commands">Slash Commands</a>
         <a href="/docs/keybindings">Keybindings</a>
+        <a href="/docs/gui-mode">GUI Mode</a>
         <span class="docs-nav-group">Daily Coding</span>
         <a href="/docs/model-config">Model Configuration</a>
         <a href="/docs/output-styles">Output Styles</a>
@@ -163,32 +164,32 @@
         <a href="/docs/env-vars">Environment Variables</a>
       </aside>
       <article class="docs-content pd-content">
-        <p>Running <code>kraut</code> with no prompt opens the full interactive terminal interface built with <code>ratatui</code>.</p>
-<h2 id="layout-navigation">Layout &amp; Navigation</h2>
-<ul>
-<li>The input box stays pinned at the bottom so you can compose your next message while output streams.
-</li>
-<li>Scroll the transcript with <code>PageUp</code>/<code>PageDown</code>, <code>Ctrl+Home</code>/<code>Ctrl+End</code>, or your mouse wheel.
-</li>
-<li>Clickable dialogs, effort pickers, and expandable tool entries respond to mouse clicks and hover highlights.
-</li>
-<li>Dragging files into the terminal automatically unescapes and attaches their paths.
-</li>
-</ul>
-<h2 id="display-controls">Display Controls</h2>
-<ul>
-<li>Toggle compact density with <code>/focus</code> or customize colors with <code>/theme</code>.
-</li>
-<li>Adjust UI defaults anytime with <code>/config</code>.
-</li>
-</ul>
-        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/setup"><span>Previous</span><strong>← Setup &amp; Install</strong></a><a class="next" href="/docs/cli-reference"><span>Next</span><strong>CLI Reference →</strong></a></nav>
+        <p>Running <code>kraut</code> with no prompt opens the interactive terminal interface built with <code>ratatui</code>. Most controls, dialogs, and expandable rows work with both keyboard shortcuts (see <a href="/docs/keybindings">Keybindings</a>) and mouse clicks.</p>
+<h2 id="main-screen-pinned-prompt-box">Main Screen &amp; Pinned Prompt Box</h2>
+<div class="shot-placeholder" aria-hidden="true"></div>
+<p>The conversation transcript scrolls independently while the prompt box stays pinned at the bottom so you can type your next message while output streams. The status line underneath shows the active permission mode, sandbox state, and any running background shells or subagents.</p>
+<h2 id="tool-output-expandable-summaries">Tool Output &amp; Expandable Summaries</h2>
+<div class="shot-placeholder" aria-hidden="true"></div>
+<p>Each tool call appears inline with a compact status line. Click a summary row (or toggle with <code>Ctrl+O</code>) to expand or collapse detailed outputs and diffs without losing your place in the transcript.</p>
+<h2 id="slash-command-palette-pickers">Slash-Command Palette &amp; Pickers</h2>
+<div class="shot-placeholder" aria-hidden="true"></div>
+<p>Type <code>/</code> at the start of the prompt to open the fuzzy command palette. Commands like <code>/model</code>, <code>/effort</code>, <code>/theme</code>, and <code>/output-style</code> open compact bottom-anchored pickers with hover highlighting.</p>
+<h2 id="sandbox-overlay-api-error-recovery">Sandbox Overlay &amp; API Error Recovery</h2>
+<div class="shot-placeholder" aria-hidden="true"></div>
+<p>Press <code>Ctrl+P</code> (or run <code>/sandbox</code>) to inspect and adjust allowed filesystem paths, visible environment variables, and network access. If a provider returns <code>401</code>, <code>402</code>, or <code>429</code>, a recovery dialog opens where you can paste a new key straight into the OS keyring or switch providers.</p>
+<h2 id="background-jobs-subagents">Background Jobs &amp; Subagents</h2>
+<div class="shot-placeholder" aria-hidden="true"></div>
+<p>When background shells or subagents are active, press <code>Down</code> on an empty prompt (or click the status bar hint) to open the manager overlay where you can inspect status, pause, or stop running tasks.</p>
+        <nav class="docs-pager" aria-label="Pagination"><a class="prev" href="/docs/setup"><span>Previous</span><strong>← Installation</strong></a><a class="next" href="/docs/cli-reference"><span>Next</span><strong>CLI Reference →</strong></a></nav>
       </article>
       <aside class="pd-toc" aria-label="On this page">
         <p class="pd-toc-title">On this page</p>
         <ol>
-          <li><a href="#layout-navigation">Layout &amp; Navigation</a></li>
-          <li><a href="#display-controls">Display Controls</a></li>
+          <li><a href="#main-screen-pinned-prompt-box">Main Screen &amp; Pinned Prompt Box</a></li>
+          <li><a href="#tool-output-expandable-summaries">Tool Output &amp; Expandable Summaries</a></li>
+          <li><a href="#slash-command-palette-pickers">Slash-Command Palette &amp; Pickers</a></li>
+          <li><a href="#sandbox-overlay-api-error-recovery">Sandbox Overlay &amp; API Error Recovery</a></li>
+          <li><a href="#background-jobs-subagents">Background Jobs &amp; Subagents</a></li>
         </ol>
       </aside>
     </div>

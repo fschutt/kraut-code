@@ -16,7 +16,7 @@ GUIDE_DIR = ROOT / "docs" / "guide"
 
 # (slug, title, summary, markdown_or_guide_filename)
 PAGES: list[tuple[str, str, str, str]] = [
-    ("setup", "Setup & Install", "Install Kraut Code, verify SHA-384, and run your first session.", "guide:getting-started.md"),
+    ("setup", "Installation", "Install Kraut Code, verify SHA-384, and run your first session.", "guide:getting-started.md"),
     (
         "api-keys",
         "API Key Management",
@@ -685,21 +685,75 @@ Open `/help` → **Keybindings** in the TUI for an in-app summary.
     ),
     (
         "interactive-mode",
-        "Interactive TUI Mode",
-        "Prompt box, transcript navigation, mouse controls, and drag-and-drop.",
-        """# Interactive TUI Mode
+        "TUI Mode",
+        "Prompt box, tool output cards, slash palette, overlays, and background jobs in the terminal.",
+        """# TUI Mode
 
-Running `kraut` with no prompt opens the full interactive terminal interface built with `ratatui`.
+Running `kraut` with no prompt opens the interactive terminal interface built with `ratatui`. Most controls, dialogs, and expandable rows work with both keyboard shortcuts (see [Keybindings](/docs/keybindings)) and mouse clicks.
 
-## Layout & Navigation
-- The input box stays pinned at the bottom so you can compose your next message while output streams.
-- Scroll the transcript with `PageUp`/`PageDown`, `Ctrl+Home`/`Ctrl+End`, or your mouse wheel.
-- Clickable dialogs, effort pickers, and expandable tool entries respond to mouse clicks and hover highlights.
-- Dragging files into the terminal automatically unescapes and attaches their paths.
+## Main Screen & Pinned Prompt Box
+<!-- insert:placeholder -->
 
-## Display Controls
-- Toggle compact density with `/focus` or customize colors with `/theme`.
-- Adjust UI defaults anytime with `/config`.
+The conversation transcript scrolls independently while the prompt box stays pinned at the bottom so you can type your next message while output streams. The status line underneath shows the active permission mode, sandbox state, and any running background shells or subagents.
+
+## Tool Output & Expandable Summaries
+<!-- insert:placeholder -->
+
+Each tool call appears inline with a compact status line. Click a summary row (or toggle with `Ctrl+O`) to expand or collapse detailed outputs and diffs without losing your place in the transcript.
+
+## Slash-Command Palette & Pickers
+<!-- insert:placeholder -->
+
+Type `/` at the start of the prompt to open the fuzzy command palette. Commands like `/model`, `/effort`, `/theme`, and `/output-style` open compact bottom-anchored pickers with hover highlighting.
+
+## Sandbox Overlay & API Error Recovery
+<!-- insert:placeholder -->
+
+Press `Ctrl+P` (or run `/sandbox`) to inspect and adjust allowed filesystem paths, visible environment variables, and network access. If a provider returns `401`, `402`, or `429`, a recovery dialog opens where you can paste a new key straight into the OS keyring or switch providers.
+
+## Background Jobs & Subagents
+<!-- insert:placeholder -->
+
+When background shells or subagents are active, press `Down` on an empty prompt (or click the status bar hint) to open the manager overlay where you can inspect status, pause, or stop running tasks.
+""",
+    ),
+    (
+        "gui-mode",
+        "GUI Mode",
+        "Dual-sidebar desktop workspace rendered on CPU with Chat, Session Preview, Subagents, Tasks, and Archive views.",
+        """# GUI Mode
+
+Run `kraut gui` to launch the native desktop workspace built with the static Azul CPU UI toolkit — no GPU driver required. Heavy tasks such as session discovery, file parsing, streaming chat, and zip archiving all run off the main thread so the window stays responsive.
+
+## Chat View (Default)
+<!-- insert:placeholder -->
+
+The dual sidebar lists your saved conversations alongside navigation views. The default **Chat** view pairs a model picker dropdown with a multi-line composer and live Markdown streaming.
+
+## Session Preview
+<!-- insert:placeholder -->
+
+Selecting a saved conversation opens a formatted Markdown preview instead of a raw log dump, including cached rendering for embedded base64 images.
+
+## Subagents
+<!-- insert:placeholder -->
+
+Monitor every spawned subagent with live running and total counts, inspect their status, and pause or stop agents that hit limits or stall. You can cap concurrency via `maxConcurrentSubagents` in settings.
+
+## Tasks & Watchers
+<!-- insert:placeholder -->
+
+Shows active background threads and timers driving directory scans, streaming responses, and scheduled jobs inside the desktop app.
+
+## Storage & Archive
+<!-- insert:placeholder -->
+
+Review local session storage by size and age, pick a date range (oldest first), and run a **dry run with confirmation** before backing up sessions to a local `.zip` or S3-compatible bucket with live progress updates.
+
+## Mobile Pairing & Voice Dictation
+<!-- insert:placeholder -->
+
+Use the toolbar buttons to open **Pair Mobile (LAN)** (peer-to-peer QR pairing, see [Remote Control & QR Pairing](/docs/remote-control)) or **Dictate (Voice)** for push-to-talk input directly in the desktop window.
 """,
     ),
     (
@@ -892,7 +946,7 @@ def read_workspace_version() -> str:
 
 # Grouped left-sidebar navigation (mirrors azul-doc site_map / docs_pages).
 NAV_GROUPS: list[tuple[str, list[str]]] = [
-    ("Start", ["setup", "interactive-mode", "cli-reference", "commands", "keybindings"]),
+    ("Start", ["setup", "interactive-mode", "cli-reference", "commands", "keybindings", "gui-mode"]),
     ("Daily Coding", ["model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
     ("Models & Spend", ["api-keys", "costs", "errors", "amazon-bedrock", "google-vertex-ai", "microsoft-foundry"]),
     ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "sessions-and-archive"]),
@@ -1360,7 +1414,7 @@ def page_shell(
       <div class="fl-m-group">
         <p aria-hidden="true">Guides</p>
         <ul aria-label="Guides">
-          <li><a href="/docs/setup">Setup &amp; Install</a></li>
+          <li><a href="/docs/setup">Installation</a></li>
           <li><a href="/docs/api-keys">API Key Management</a></li>
           <li><a href="/docs/sandboxing">Sandboxing &amp; Search</a></li>
           <li><a href="/docs/updates-and-signing">Updates &amp; Verification</a></li>
