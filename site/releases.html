@@ -39,16 +39,33 @@
     <section class="container">
       <div class="release-list">
         <article class="release-entry">
-          <h2>v0.1.2 (on <code>main</code> — next tag)</h2>
+          <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.6" style="color:inherit;text-decoration:none;">v0.1.6</a></h2>
+          <p class="release-meta">Unified CLI + Static Azul CPU GUI · flora theme · Calmet UI</p>
+          <ul>
+            <li>Mirrored AzWorkspace dual-sidebar UI in <code>kraut gui</code> with default <code>Chat</code> view, <code>ComboBox</code> model picker, <code>TextInput</code> composer, live Markdown streaming, voice dictation, <code>Subagents</code>, and <code>Tasks &amp; Watchers</code>.</li>
+            <li>Moved startup scans, session previews, Office docs, single-session zip archiving, chat streaming, and subagents off the main thread using Azul <code>Thread</code> + <code>Timer</code> and cooperative <code>Arc&lt;AtomicBool&gt;</code> + <code>TerminateThread</code> cancellation.</li>
+            <li>Added dry-run preview &amp; explicit confirmation before pushing/deleting archives, oldest-first ordering, <code>DateRangePicker</code> filtering, live <code>ProgressBar</code>, decoded base64 image caching, and <code>WindowDecorations::NoTitle</code> with Azul <code>Titlebar</code>.</li>
+            <li>Fixed TUI ANSI256 contrast (nearest-distance cube + grayscale matching), exact 1:1 scroll clamping, hanging-indent Markdown bullets, pinned bottom prompt box, and mascot-free main coding view.</li>
+          </ul>
+        </article>
+
+        <article class="release-entry">
+          <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.5" style="color:inherit;text-decoration:none;">v0.1.5</a> / <a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.4" style="color:inherit;text-decoration:none;">v0.1.4</a></h2>
+          <p class="release-meta">CLI + Static Azul CPU GUI · Offline Docs · Azlin Integrations</p>
+          <ul>
+            <li>Added built-in offline docs (<code>kraut docs</code> / <code>/help</code> → Docs) and mirrored docs site under <code>/docs/*</code>.</li>
+            <li>Added direct LAN iroh QR pairing (<code>kraut/companion/1</code> via <code>azlin-review-link</code>), Office document reading (<code>azlin-office-core</code>), native AWS SigV4 for Bedrock (<code>azlin-storage</code>), Azlin Drive encrypted backups, and <code>kraut ship</code>.</li>
+            <li>Added OpenCode &amp; Kimi session scanning and color-coded spend breakdown by provider in <code>/usage</code>.</li>
+          </ul>
+        </article>
+
+        <article class="release-entry">
+          <h2><a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.3" style="color:inherit;text-decoration:none;">v0.1.3</a> / <a href="https://github.com/fschutt/kraut-code/releases/tag/v0.1.2" style="color:inherit;text-decoration:none;">v0.1.2</a></h2>
           <p class="release-meta">CLI + Static Azul CPU GUI · Strict zero-unsafe / zero-panic lints</p>
           <ul>
-            <li>Added <code>/search</code> &amp; agentic payments modal, x402 auto-signing (<code>purl</code> / <code>KRAUT_X402_SIGNER</code>), 6-decimal <code>Micros</code> spend-cap ledger, and local Chrome CDP WebSocket search.</li>
-            <li>Added <code>/archive</code> interactive TUI modal, <code>/rename</code>, <code>/fork</code>, <code>/branch</code>, <code>/export</code>, <code>/recap</code>, double-<code>Ctrl+C</code> draft-clear guard, and exit resume hints.</li>
-            <li>Added OS sandboxing (<code>sandbox-exec</code> Seatbelt / <code>bwrap --cap-drop ALL</code> + secret env scrubbing) and <code>/sandbox</code> inspector.</li>
-            <li>Added opt-in Kev-0.6B download modal for <code>--model auto</code>, <code>.jsonl</code> retro routing profile, and <code>check_prompt_injection_risk</code> on <code>WebFetch</code>.</li>
-            <li>Added <code>ppq:</code> and <code>routstr:</code> providers (32 total) and <code>kraut auth web3-login</code> for Venice Web3 key minting.</li>
-            <li>Added Markdown rendering in <code>/btw</code> and <code>kraut-gui</code>, drag-and-drop file path unescaping, and <code>kraut ui-render --script</code> SVG/TXT replay.</li>
-            <li>Fixed <code>kraut-gui</code> <code>RefAny</code> borrow conflict and added Azul ephemeral origin-checked <code>&lt;webview&gt;</code> popups.</li>
+            <li>Added <code>azlin-crypto</code> Suite 4 → Suite 3 post-quantum release signing, SHA-384 sidecar verification, and auto-updater with rollback.</li>
+            <li>Added <code>/search</code> &amp; agentic payments modal, x402 auto-signing, 6-decimal <code>Micros</code> spend-cap ledger, Chrome CDP WebSocket search, and OS sandboxing (Seatbelt / Bubblewrap).</li>
+            <li>Added opt-in Kev-0.6B auto-routing, <code>/archive</code> modal, <code>/btw</code>, Markdown rendering, drag-and-drop path unescaping, and <code>kraut ui-render --script</code>.</li>
           </ul>
         </article>
 

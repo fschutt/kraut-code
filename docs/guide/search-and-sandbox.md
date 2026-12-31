@@ -2,6 +2,8 @@
 
 ## WebSearch & Agentic Payments (`/search`)
 
+<!-- insert:screenshot:search-payments -->
+
 Kraut Code supports four search backends in priority order (configurable via `/search`):
 
 1. **Brave Search API** (using `BRAVE_API_KEY` from the OS keyring)
@@ -14,6 +16,8 @@ Kraut Code supports four search backends in priority order (configurable via `/s
 x402 micropayments use a 6-decimal integer micro-USD ledger persisted at `~/.kraut/x402-budget.json` (default: **$5.00/month UTC**, **$0.05/query**). Inspect or update via `kraut auth x402-budget`.
 
 ## OS Sandboxing (`/sandbox`)
+
+<!-- insert:screenshot:sandbox -->
 
 Shell commands executed by the agent can be isolated with pure-safe OS primitives:
 

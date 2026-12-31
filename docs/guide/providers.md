@@ -20,6 +20,10 @@ Kraut Code connects to **32 built-in providers** plus local models via short pre
 
 ## OS Keyring (`/keys` & `kraut auth`)
 
+<!-- insert:screenshot:providers -->
+
+<!-- insert:screenshot:sandbox-keys -->
+
 Store keys securely in macOS Keychain, Windows Credential Manager, or Linux Secret Service instead of plaintext dotfiles:
 
 - `/keys` inspects active, multiple, and stale keys and lets you paste a new token directly into the keyring.

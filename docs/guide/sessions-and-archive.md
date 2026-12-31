@@ -22,6 +22,12 @@ Every source gets a consistent **color badge** in both the `kraut gui` sidebar a
 
 ## Archiving & Base64 Image Deduplication
 
+<!-- insert:screenshot:archive -->
+
+<!-- insert:screenshot:archive-modal -->
+
+<!-- insert:screenshot:gui-chat -->
+
 - Run `/archive` inside the TUI, `kraut archive` in the CLI, or `kraut gui` for the static CPU desktop hub.
 - Inline base64 images inside `.jsonl` transcripts are decoded once, deduplicated by content hash into `media/<hash>.<ext>`, and stored uncompressed inside the `.zip`.
-- If `gh` or `glab` is authenticated, `kraut gui` offers **Backup → Private Repo & Clean** to push archived sessions safely before deleting locally.
+- If `gh` or `glab` is authenticated, `kraut gui` offers **Backup → Private Repo Dry Run** with an oldest-first preview, date range picker, progress bar, and explicit confirmation before deleting locally.

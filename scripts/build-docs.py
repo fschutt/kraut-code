@@ -403,10 +403,210 @@ kraut archive --azlin --azlin-bucket my-drive-bucket
 ]
 
 
-def render_markdown(md: str) -> str:
-    """Minimal safe Markdown -> HTML converter for doc pages."""
+def read_workspace_version() -> str:
+    """Read the current workspace version from Cargo.toml (mirrors azul-doc latest_api_version)."""
+    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', cargo, flags=re.M)
+    return m.group(1) if m else "0.0.0"
+
+
+# Grouped left-sidebar navigation (mirrors azul-doc site_map / docs_pages).
+NAV_GROUPS: list[tuple[str, list[str]]] = [
+    ("Start", ["setup", "interactive-mode", "cli-reference", "commands", "keybindings"]),
+    ("Daily Coding", ["headless", "model-config", "output-styles", "memory", "hooks", "mcp", "plugins"]),
+    ("Models & Spend", ["providers", "costs", "errors", "amazon-bedrock", "google-vertex-ai", "microsoft-foundry"]),
+    ("Security & Storage", ["permissions", "permission-modes", "sandboxing", "security", "data-usage", "sessions-and-archive"]),
+    ("Desktop & Self-Hosted", ["remote-control", "self-hosted-environments", "updates-and-signing", "settings", "env-vars", "changelog"]),
+]
+
+# Screenshot catalog (slug -> (filename, caption, alt)).
+# Every doc page displays a relevant framed screenshot (<figure class="pd-figure">).
+SHOTS: dict[str, tuple[str, str, str]] = {
+    "archive": (
+        "/screenshots/native-kraut-archive.png",
+        "Real macOS Terminal running `kraut archive --list` across Claude, OpenCode, Antigravity, Gemini, and Kimi sessions.",
+        "Real macOS Terminal running kraut archive --list showing session sizes oldest-first",
+    ),
+    "providers": (
+        "/screenshots/native-kraut-providers.png",
+        "Real macOS Terminal running `kraut providers` listing all 32 built-in providers and auth status.",
+        "Real macOS Terminal running kraut providers listing 32 providers",
+    ),
+    "private": (
+        "/screenshots/native-kraut-private.png",
+        "Real macOS Terminal running `kraut providers --category private` showing EU, ZDR, TEE, and crypto-funded hosts.",
+        "Real macOS Terminal running kraut providers --category private",
+    ),
+    "usage": (
+        "/screenshots/native-kraut-usage.png",
+        "Real macOS Terminal running `kraut usage` with per-provider color coding and monthly spend totals.",
+        "Real macOS Terminal running kraut usage showing spend by provider and model",
+    ),
+    "usage-retro": (
+        "/screenshots/native-kraut-usage-retro.png",
+        "Real macOS Terminal running `kraut usage --retro` showing deterministic cheaper-model recommendations.",
+        "Real macOS Terminal running kraut usage --retro",
+    ),
+    "help": (
+        "/screenshots/native-kraut-help.png",
+        "Real macOS Terminal running `kraut --help` showing Claude Code CLI parity flags and Kraut subcommands.",
+        "Real macOS Terminal running kraut --help",
+    ),
+    "docs": (
+        "/screenshots/native-kraut-docs.png",
+        "Real macOS Terminal running `kraut docs` — offline Markdown documentation built straight into the binary.",
+        "Real macOS Terminal running kraut docs",
+    ),
+    "sandbox": (
+        "/screenshots/native-kraut-sandbox.png",
+        "Real macOS Terminal running `kraut sandbox` verifying Seatbelt/Bubblewrap containment and secret scrubbing.",
+        "Real macOS Terminal running kraut sandbox status",
+    ),
+    "archive-modal": (
+        "/screenshots/archive-modal.svg",
+        "Interactive `/archive` modal with oldest-first sorting, date range filter, and size totals.",
+        "Kraut Code /archive interactive modal",
+    ),
+    "btw": (
+        "/screenshots/btw-overlay.svg",
+        "Side-question `/btw` overlay streamed in Markdown without polluting your main transcript.",
+        "Kraut Code /btw side-question overlay",
+    ),
+    "kev": (
+        "/screenshots/kev-optin.svg",
+        "Opt-in Kev-0.6B routing prompt shown once when running `kraut --model auto`.",
+        "Kraut Code Kev-0.6B opt-in modal",
+    ),
+    "sandbox-keys": (
+        "/screenshots/sandbox-keys.svg",
+        "Smart API key vault and sandbox diagnostics inside the TUI.",
+        "Kraut Code /keys and /sandbox modal",
+    ),
+    "search-payments": (
+        "/screenshots/search-payments.svg",
+        "Interactive `/search` & agentic payments modal (Brave API, x402 USDC, Chrome CDP, DuckDuckGo).",
+        "Kraut Code /search and agentic payments modal",
+    ),
+    "haiku-review": (
+        "/screenshots/native-kraut-tui.png",
+        "Real macOS Terminal running the mascot-free Kraut Code TUI with rendered Markdown and proper ANSI256 contrast.",
+        "Real macOS Terminal running Kraut Code TUI",
+    ),
+    "haiku-review-svg": (
+        "/screenshots/haiku-code-review.svg",
+        "Deterministic UI-script render of a Haiku 4.5 code review showing rendered Markdown, hanging bullets, and compact status bar.",
+        "Kraut Code deterministic Haiku code review render",
+    ),
+    "gui-chat": (
+        "/screenshots/native-kraut-gui-chat.png",
+        "Unified `kraut gui` (static Azul CPU GUI, flora theme, Calmet UI) with dual sidebar and default Chat view.",
+        "Kraut Code static Azul GUI Chat view",
+    ),
+}
+
+# Default screenshot shown at the top of each doc page (unless embedded via <!-- insert:screenshot:... -->).
+PAGE_DEFAULT_SHOT: dict[str, str] = {
+    "setup": "help",
+    "providers": "providers",
+    "sessions-and-archive": "archive",
+    "costs": "usage",
+    "sandboxing": "sandbox",
+    "updates-and-signing": "docs",
+    "remote-control": "gui-chat",
+    "permissions": "sandbox-keys",
+    "permission-modes": "sandbox",
+    "settings": "help",
+    "cli-reference": "help",
+    "commands": "docs",
+    "headless": "usage",
+    "hooks": "sandbox",
+    "mcp": "providers",
+    "memory": "docs",
+    "model-config": "kev",
+    "plugins": "providers",
+    "env-vars": "private",
+    "keybindings": "btw",
+    "interactive-mode": "haiku-review",
+    "output-styles": "haiku-review-svg",
+    "security": "sandbox",
+    "data-usage": "private",
+    "errors": "sandbox-keys",
+    "changelog": "help",
+    "amazon-bedrock": "providers",
+    "google-vertex-ai": "providers",
+    "microsoft-foundry": "providers",
+    "self-hosted-environments": "private",
+}
+
+# Scroll-spy script mirrored from azul-doc/src/docgen/product_docs.rs (`SPY`).
+SPY_JS = (
+    "(function(){var links=document.querySelectorAll('.pd-toc a');"
+    "if(!links.length||!('IntersectionObserver' in window))return;"
+    "var by={};links.forEach(function(a){by[a.getAttribute('href').slice(1)]=a;});var cur=null;"
+    "var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;"
+    "if(cur)cur.removeAttribute('aria-current');cur=by[e.target.id]||null;"
+    "if(cur)cur.setAttribute('aria-current','true');});},{rootMargin:'-10% 0px -80% 0px'});"
+    "document.querySelectorAll('.pd-content h2[id]').forEach(function(h){io.observe(h);});})();"
+)
+
+COPY_JS = (
+    "(function(){document.querySelectorAll('.code-copy').forEach(function(btn){"
+    "btn.addEventListener('click',function(){var code=btn.parentElement.querySelector('code');"
+    "if(!code)return;navigator.clipboard.writeText(code.textContent).then(function(){"
+    "btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1400);});});});})();"
+)
+
+
+def heading_slug(title: str) -> str:
+    """Slugify heading text the same way as azul-doc product_docs::slug."""
+    plain = re.sub(r"`([^`]+)`", r"\1", title)
+    plain = re.sub(r"\*\*([^*]+)\*\*", r"\1", plain)
+    out: list[str] = []
+    gap = False
+    for ch in plain:
+        if ch.isascii() and ch.isalnum():
+            if gap and out:
+                out.append("-")
+            gap = False
+            out.append(ch.lower())
+        else:
+            gap = True
+    return "".join(out) or "section"
+
+
+def render_figure(shot_key: str, *, allow_fallback: bool = True) -> str:
+    """Render a framed <figure class="pd-figure"> for a screenshot key."""
+    if shot_key not in SHOTS:
+        raise ValueError(f"Unknown screenshot insert key: {shot_key!r}")
+    src, caption, alt = SHOTS[shot_key]
+    if allow_fallback and not (ROOT / "site" / src.lstrip("/")).is_file():
+        # Fallback to native-kraut-archive.png only before the new v0.1.6 captures are run.
+        fallback_src, fallback_cap, fallback_alt = SHOTS["archive"]
+        return (
+            f'<figure class="pd-figure" data-pending-shot="{html.escape(src)}">'
+            f'<img class="shot-frame" src="{fallback_src}" alt="{html.escape(fallback_alt)}" loading="lazy" />'
+            f"<figcaption>{html.escape(fallback_cap)}</figcaption></figure>"
+        )
+    cap_html = html.escape(caption)
+    cap_html = re.sub(r"`([^`]+)`", r"<code>\1</code>", cap_html)
+    return (
+        f'<figure class="pd-figure">'
+        f'<img class="shot-frame" src="{src}" alt="{html.escape(alt)}" loading="lazy" />'
+        f"<figcaption>{cap_html}</figcaption></figure>"
+    )
+
+
+def render_markdown(md: str, *, version: str) -> tuple[str, list[tuple[str, str]], bool]:
+    """Safe Markdown -> HTML converter mirroring azul-doc product_docs.rs.
+
+    Returns (html, toc_headings[(id, title)], saw_explicit_shot).
+    """
+    md = md.replace("$$VERSION$$", version).replace("$VERSION", version)
     lines = md.strip().splitlines()
     out: list[str] = []
+    toc: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+    saw_shot = False
     in_code = False
     code_buf: list[str] = []
     in_list = False
@@ -432,12 +632,28 @@ def render_markdown(md: str) -> str:
         )
         return esc
 
+    def unique_id(title: str) -> str:
+        base = heading_slug(title)
+        cand = base
+        n = 2
+        while cand in seen_ids:
+            cand = f"{base}-{n}"
+            n += 1
+        seen_ids.add(cand)
+        return cand
+
     for raw in lines:
         s = raw.strip()
         if s.startswith("```"):
             close_blocks()
             if in_code:
-                out.append(f'<pre class="snippet"><code>{html.escape(chr(10).join(code_buf))}</code></pre>')
+                code_html = html.escape(chr(10).join(code_buf))
+                out.append(
+                    '<div class="docs-pre">'
+                    f'<pre class="snippet"><code>{code_html}</code></pre>'
+                    '<button class="code-copy" type="button">Copy</button>'
+                    "</div>"
+                )
                 code_buf.clear()
                 in_code = False
             else:
@@ -448,6 +664,12 @@ def render_markdown(md: str) -> str:
             continue
         if not s:
             close_blocks()
+            continue
+        marker = re.match(r"^<!--\s*insert:screenshot:([a-z0-9-]+)\s*-->$", s)
+        if marker:
+            close_blocks()
+            saw_shot = True
+            out.append(render_figure(marker.group(1)))
             continue
         if s.startswith("|") and s.endswith("|"):
             cells = [c.strip() for c in s.strip("|").split("|")]
@@ -463,14 +685,20 @@ def render_markdown(md: str) -> str:
                 out.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
             continue
         if s.startswith("# "):
+            # Title is rendered in the banded docs-hero (mirrors azul-doc docs_chrome.rs).
             close_blocks()
-            out.append(f"<h1>{inline(s[2:])}</h1>")
-        elif s.startswith("## "):
+            continue
+        if s.startswith("## "):
             close_blocks()
-            out.append(f"<h2>{inline(s[3:])}</h2>")
+            heading_txt = s[3:].strip()
+            hid = unique_id(heading_txt)
+            toc.append((hid, re.sub(r"[`*]", "", heading_txt)))
+            out.append(f'<h2 id="{hid}">{inline(heading_txt)}</h2>')
         elif s.startswith("### "):
             close_blocks()
-            out.append(f"<h3>{inline(s[4:])}</h3>")
+            heading_txt = s[4:].strip()
+            hid = unique_id(heading_txt)
+            out.append(f'<h3 id="{hid}">{inline(heading_txt)}</h3>')
         elif s.startswith("- ") or s.startswith("* "):
             if in_table:
                 close_blocks()
@@ -490,11 +718,46 @@ def render_markdown(md: str) -> str:
             out.append(f"<p>{inline(s)}</p>")
     close_blocks()
     if in_code and code_buf:
-        out.append(f'<pre class="snippet"><code>{html.escape(chr(10).join(code_buf))}</code></pre>')
-    return "\n".join(out)
+        code_html = html.escape(chr(10).join(code_buf))
+        out.append(
+            '<div class="docs-pre">'
+            f'<pre class="snippet"><code>{code_html}</code></pre>'
+            '<button class="code-copy" type="button">Copy</button>'
+            "</div>"
+        )
+    return "\n".join(out), toc, saw_shot
 
 
-def page_shell(title: str, description: str, body_html: str) -> str:
+def page_shell(
+    *,
+    slug: str | None,
+    group_name: str,
+    title: str,
+    description: str,
+    body_html: str,
+    toc: list[tuple[str, str]],
+    pager_html: str,
+    version: str,
+) -> str:
+    crumb = (
+        f'<p class="docs-breadcrumb"><a href="/docs/">Docs</a> · {html.escape(group_name)} · v{html.escape(version)}</p>'
+        if slug is not None
+        else f'<p class="docs-breadcrumb">Kraut Code Documentation · v{html.escape(version)}</p>'
+    )
+    toc_html = ""
+    if toc:
+        items = "\n".join(
+            f'          <li><a href="#{hid}">{html.escape(label)}</a></li>'
+            for hid, label in toc
+        )
+        toc_html = (
+            '      <aside class="pd-toc" aria-label="On this page">\n'
+            '        <p class="pd-toc-title">On this page</p>\n'
+            "        <ol>\n"
+            f"{items}\n"
+            "        </ol>\n"
+            "      </aside>"
+        )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -521,15 +784,25 @@ def page_shell(title: str, description: str, body_html: str) -> str:
     </div>
   </header>
 
+  <section class="docs-hero">
+    <div class="container">
+      {crumb}
+      <h1>{html.escape(title)}</h1>
+      <p class="docs-hero-lead">{html.escape(description)}</p>
+    </div>
+  </section>
+
   <main class="docs-main">
     <div class="container docs-layout">
-      <aside class="docs-sidebar">
-        <a class="docs-home" href="/docs/">All Docs</a>
-        {sidebar_html()}
+      <aside class="docs-sidebar" aria-label="Documentation">
+        <a class="docs-home" href="/docs/"{' aria-current="page"' if slug is None else ''}>All Docs</a>
+        {sidebar_html(slug)}
       </aside>
-      <article class="docs-content">
+      <article class="docs-content pd-content">
         {body_html}
+        {pager_html}
       </article>
+{toc_html}
     </div>
   </main>
 
@@ -544,50 +817,161 @@ def page_shell(title: str, description: str, body_html: str) -> str:
       </span>
     </div>
   </footer>
+  <script>{SPY_JS}{COPY_JS}</script>
 </body>
 </html>
 """
 
 
-def sidebar_html() -> str:
-    return "\n".join(
-        f'        <a href="/docs/{slug}">{html.escape(title)}</a>'
-        for slug, title, _, _ in PAGES
-    )
+def sidebar_html(active_slug: str | None) -> str:
+    by_slug = {s: (s, t) for s, t, _, _ in PAGES}
+    placed: set[str] = set()
+    lines: list[str] = []
+    for group_name, slugs in NAV_GROUPS:
+        lines.append(f'        <span class="docs-nav-group">{html.escape(group_name)}</span>')
+        for s in slugs:
+            if s in by_slug:
+                placed.add(s)
+                _, title = by_slug[s]
+                cur = ' aria-current="page"' if s == active_slug else ""
+                lines.append(f'        <a href="/docs/{s}"{cur}>{html.escape(title)}</a>')
+    extras = [p for p in PAGES if p[0] not in placed]
+    if extras:
+        lines.append('        <span class="docs-nav-group">More</span>')
+        for s, title, _, _ in extras:
+            cur = ' aria-current="page"' if s == active_slug else ""
+            lines.append(f'        <a href="/docs/{s}"{cur}>{html.escape(title)}</a>')
+    return "\n".join(lines)
+
+
+def group_of(slug: str) -> str:
+    for group_name, slugs in NAV_GROUPS:
+        if slug in slugs:
+            return group_name
+    return "Guide"
+
+
+def scan_site_screenshots(site_root: pathlib.Path, *, strict: bool) -> list[str]:
+    """Mirror azul-doc site_pictures::scan_pages: verify every screenshot reference and orphan."""
+    shots_dir = site_root / "screenshots"
+    on_disk = {
+        f"/screenshots/{p.name}"
+        for p in shots_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".svg"}
+    }
+    shown: set[str] = set()
+    problems: list[str] = []
+    for page in sorted(site_root.rglob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        for m in re.finditer(r"/screenshots/[A-Za-z0-9._-]+", text):
+            url = m.group(0)
+            if url not in on_disk:
+                problems.append(f"{page.relative_to(site_root)} references missing {url}")
+            shown.add(url)
+    for url in sorted(on_disk - shown):
+        msg = f"{url} is on disk but no page displays it"
+        if strict:
+            problems.append(msg)
+        else:
+            print(f"warning: {msg}")
+    return problems
 
 
 def main() -> None:
+    import sys
+
+    strict = "--strict" in sys.argv
+    version = read_workspace_version()
     SITE_DOCS.mkdir(parents=True, exist_ok=True)
+    by_slug = {s: (s, t, d, c) for s, t, d, c in PAGES}
+    ordered_slugs: list[str] = []
+    for _, slugs in NAV_GROUPS:
+        for s in slugs:
+            if s in by_slug and s not in ordered_slugs:
+                ordered_slugs.append(s)
+    for s, _, _, _ in PAGES:
+        if s not in ordered_slugs:
+            ordered_slugs.append(s)
+
     cards = []
-    for slug, title, summary, content in PAGES:
+    for idx, slug in enumerate(ordered_slugs):
+        _, title, summary, content = by_slug[slug]
         if content.startswith("guide:"):
             md = (GUIDE_DIR / content.removeprefix("guide:")).read_text(encoding="utf-8")
         else:
             md = content
-        body = render_markdown(md)
+        body, toc, saw_shot = render_markdown(md, version=version)
+        shot_key = PAGE_DEFAULT_SHOT.get(slug, "archive")
+        if not saw_shot and shot_key in SHOTS:
+            body = render_figure(shot_key) + "\n" + body
+        pager_parts = []
+        if idx > 0:
+            ps = ordered_slugs[idx - 1]
+            _, pt, _, _ = by_slug[ps]
+            pager_parts.append(
+                f'<a class="prev" href="/docs/{ps}"><span>Previous</span><strong>← {html.escape(pt)}</strong></a>'
+            )
+        if idx + 1 < len(ordered_slugs):
+            ns = ordered_slugs[idx + 1]
+            _, nt, _, _ = by_slug[ns]
+            pager_parts.append(
+                f'<a class="next" href="/docs/{ns}"><span>Next</span><strong>{html.escape(nt)} →</strong></a>'
+            )
+        pager_html = (
+            f'<nav class="docs-pager" aria-label="Pagination">{"".join(pager_parts)}</nav>'
+            if pager_parts
+            else ""
+        )
         out_dir = SITE_DOCS / slug
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "index.html").write_text(
-            page_shell(title, summary, body), encoding="utf-8"
+            page_shell(
+                slug=slug,
+                group_name=group_of(slug),
+                title=title,
+                description=summary,
+                body_html=body,
+                toc=toc,
+                pager_html=pager_html,
+                version=version,
+            ),
+            encoding="utf-8",
         )
+        thumb_src, _, thumb_alt = SHOTS.get(shot_key, SHOTS["archive"])
+        if not (ROOT / "site" / thumb_src.lstrip("/")).is_file():
+            thumb_src, _, thumb_alt = SHOTS["archive"]
         cards.append(
             f'<a class="feature-card doc-card" href="/docs/{slug}">'
+            f'<img class="doc-card-thumb" src="{thumb_src}" alt="{html.escape(thumb_alt)}" loading="lazy" />'
             f"<h3>{html.escape(title)}</h3><p>{html.escape(summary)}</p></a>"
         )
 
     index_body = (
-        "<h1>Kraut Code Documentation</h1>"
-        "<p>Mirrored and rewritten for Kraut Code — compatible with Claude Code workflows, "
-        "plus 32 providers, OS keyring auth, sandboxing, session archiving, PQC signing, "
-        "and direct LAN iroh QR pairing. Browse offline anytime via <code>kraut docs</code> "
-        "or <code>/help</code> → <strong>Docs</strong>.</p>"
+        "<p>Complete documentation rewritten for Kraut Code — compatible with Claude Code "
+        "workflows, plus 32 providers, OS keyring auth, sandboxing, session archiving, "
+        "PQC signing, and direct LAN iroh QR pairing. Browse offline anytime via "
+        "<code>kraut docs</code> or <code>/help</code> → <strong>Docs</strong>.</p>"
         '<div class="features-grid">' + "\n".join(cards) + "</div>"
     )
     (SITE_DOCS / "index.html").write_text(
-        page_shell("Documentation", "Complete documentation for Kraut Code.", index_body),
+        page_shell(
+            slug=None,
+            group_name="Docs",
+            title="Kraut Code Documentation",
+            description="Guides, screenshots, CLI flags, slash commands, providers, and security posture.",
+            body_html=index_body,
+            toc=[],
+            pager_html="",
+            version=version,
+        ),
         encoding="utf-8",
     )
-    print(f"Generated {len(PAGES) + 1} HTML pages in {SITE_DOCS}")
+    problems = scan_site_screenshots(ROOT / "site", strict=strict)
+    print(f"Generated {len(ordered_slugs) + 1} HTML pages (v{version}) in {SITE_DOCS}")
+    if problems:
+        for p in problems:
+            print(f"ERROR: {p}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

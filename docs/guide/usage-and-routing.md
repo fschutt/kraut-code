@@ -4,6 +4,8 @@ Every completed turn is logged locally in `~/.kraut/usage.jsonl` with input, out
 
 ## Color-Coded Views
 
+<!-- insert:screenshot:usage -->
+
 - **`/usage`** (aliases `/cost`, `/stats`): opens the scrollable Usage & Cost modal showing:
   - Current session tokens, cache read/write, cost, and context percentage
   - Local spend across **Today**, **Last 7 days**, **This month**, and **All-time**
@@ -13,6 +15,8 @@ Every completed turn is logged locally in `~/.kraut/usage.jsonl` with input, out
 - **`kraut usage --json`**: outputs machine-readable JSON totals.
 
 ## Deterministic Retro Cost Analysis
+
+<!-- insert:screenshot:usage-retro -->
 
 ```sh
 kraut usage --retro
